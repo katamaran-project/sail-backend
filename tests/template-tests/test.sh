@@ -4,9 +4,10 @@
 # (such as Machine/ for preserve-file-structure) must not get other .v files, also not in subdirectories.
 SAIL=${SAIL:-sail}
 
-SAIL_SOURCES=model.sail
+# An absolute path, as the expected outputs must not depend on where the checkout is
+SAIL_SOURCES="$PWD/model.sail"
 
-$SAIL --katamaran --katamaran-config configuration.lisp $SAIL_SOURCES || exit 1
+$SAIL --katamaran --katamaran-config configuration.lisp "$SAIL_SOURCES" || exit 1
 
 failed=0
 for file in $(cd expected && find . -type f | sort); do

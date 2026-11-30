@@ -105,7 +105,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
     =
     ProgramModule.generate_files
       ~declarations_library
-      ~library_directories:(FileStructure.library_directories ())
+      ~library_directories:(SourcePaths.library_directories ())
       ~current_directory:(Stdlib.Sys.getcwd ())
       ~sail_files_directory:(FileStructure.directory ())
       ~root:(match Configuration.(get preserve_file_structure_root) with "" -> None | root -> Some root)

@@ -24,26 +24,6 @@ let test_module_name_of_path =
   ]
 
 
-let test_components_of_path =
-  let test (path : string) (expected : string list) =
-    path >:: fun _ -> begin
-        assert_equal
-          ~printer:(String.concat ~sep:"/")
-          ~cmp:(List.equal String.equal)
-          expected
-          (FileStructure.components_of_path ~current_directory:"/work/model" path)
-      end
-  in
-  "components_of_path" >::: [
-    test "foo.sail"                  [ "work"; "model"; "foo.sail" ];
-    test "./foo.sail"                [ "work"; "model"; "foo.sail" ];
-    test "src/./foo.sail"            [ "work"; "model"; "src"; "foo.sail" ];
-    test "../src/foo.sail"           [ "work"; "src"; "foo.sail" ];
-    test "/abs//dir/../foo.sail"     [ "abs"; "foo.sail" ];
-    test "/../foo.sail"              [ "foo.sail" ];
-  ]
-
-
 let test_root_directory =
   let test (description : string) (root : string option) (files : string list) (expected : string list) =
     description >:: fun _ -> begin
@@ -102,36 +82,6 @@ let test_destination_of_file =
     end;
   ]
 
-
-let test_file_of_location =
-  let position_in (handle : Libsail.Sail_file.handle) : Libsail.Sail_file.position =
-    { pos_fname = handle; pos_lnum = 1; pos_bol = 0; pos_cnum = 0 }
-  in
-  let check (expected : string option) (location : Libsail.Parse_ast.l) : unit =
-    assert_equal
-      ~printer:(Option.value ~default:"<none>")
-      ~cmp:(Option.equal String.equal)
-      expected
-      (FileStructure.file_of_location location)
-  in
-  "file_of_location" >::: [
-    "unknown location" >:: (fun _ -> check None Libsail.Parse_ast.Unknown);
-    "Sail's virtual file EMPTY" >:: begin fun _ ->
-      let position = position_in Libsail.Sail_file.dummy
-      in
-      check None (Libsail.Parse_ast.Range (position, position))
-    end;
-    "a Sail file, also through Generated" >:: begin fun _ ->
-      let path = Stdlib.Filename.temp_file "file-structure" ".sail"
-      in
-      Stdio.Out_channel.write_all path ~data:"default Order dec\n";
-      let position = position_in @@ Libsail.Sail_file.open_file (Libsail.Sail_file.Path.actual path)
-      in
-      check (Some path) (Libsail.Parse_ast.Range (position, position));
-      check (Some path) (Libsail.Parse_ast.Generated (Libsail.Parse_ast.Range (position, position)));
-      Stdlib.Sys.remove path
-    end;
-  ]
 
 
 let test_type_of_generated_function =
@@ -278,10 +228,8 @@ let test_suite =
     test_module_name_of_path;
     test_is_valid_name;
     test_directory_setting;
-    test_components_of_path;
     test_root_directory;
     test_destination_of_file;
-    test_file_of_location;
     test_type_of_generated_function;
     test_group;
     test_group_failures;

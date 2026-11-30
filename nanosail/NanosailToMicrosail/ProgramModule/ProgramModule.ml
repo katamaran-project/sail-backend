@@ -269,7 +269,7 @@ let generate_files
     let root : string list =
       let model_files =
         List.filter_map function_definitions ~f:file_of
-        |> List.filter ~f:(fun file -> not @@ FileStructure.is_library_file ~library_directories file)
+        |> List.filter ~f:(fun file -> not @@ SourcePaths.is_library_file ~library_directories file)
       in
       FileStructure.root_directory ~current_directory ~root model_files
     in

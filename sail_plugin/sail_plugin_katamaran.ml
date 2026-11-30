@@ -59,6 +59,8 @@ let katamaran_target
       let _context, ast, _effect_info, env =
         Libsail.Rewrites.rewrite state.ctx state.effect_info state.env Rewrites.plugin_rewrites state.ast
       in
+      (* the translation writes the paths of the model's files relative to the model *)
+      Nanosail.SourcePaths.set_model (Nanosail.SourcePaths.of_ast ast);
       (* translate the Sail code into nanosail *)
       let translation : Nanosail.Ast.Program.t =
         Nanosail.SailToNanosail.translate ast env

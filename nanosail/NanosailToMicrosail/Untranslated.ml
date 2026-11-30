@@ -43,7 +43,7 @@ let generate
   } : Ast.Definition.Untranslated.t = untranslated_definition
   in
   let ocaml_location_string = Printf.sprintf "OCaml location: %s line %d" filename line_number
-  and sail_location_string  = Printf.sprintf "Sail location: %s" (pp_sail_location sail_location)
+  and sail_location_string  = Printf.sprintf "Sail location: %s" (SourcePaths.rewrite_text_of_model @@ pp_sail_location sail_location)
   in
   let message_string =
     match message with

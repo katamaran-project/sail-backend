@@ -392,6 +392,8 @@ let plugin_rewrites : R.rewrite_sequence =
   *)
   ("fold_early_returns", Nanosail.SailRewrites.EarlyReturns.rewrite)
   :: ("fold_constant_type_conditionals", Nanosail.SailRewrites.ConstantTypeConditionals.rewrite)
+  (* Writes the paths of the model's Sail files in string literals relative to the model (see SourcePaths) *)
+  :: ("relative_source_paths", Nanosail.SailRewrites.RelativeSourcePaths.rewrite)
   :: R.instantiate_rewrites [
          ("recheck_defs", []);
          ("attach_effects", []);
