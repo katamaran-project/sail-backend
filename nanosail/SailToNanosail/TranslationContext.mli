@@ -36,8 +36,8 @@ val set_evaluated_top_level_values   : (Libsail.Ast.value, string) Result.t Libs
 val lookup_evaluated_top_level_value : Libsail.Ast.id -> (Libsail.Ast.value, string) Result.t option t
 val set_union_instances              : UnionInstances.t -> unit t
 val union_instances                  : UnionInstances.t t
-val with_locally_bound_identifiers   : Ast.Identifier.Set.t -> 'a t -> 'a t
-val refers_to_top_level_value        : Ast.Identifier.t -> bool option t
+val with_locals_in_scope             : Libsail.Ast.id list -> 'a t -> 'a t
+val refers_to_top_level_value        : Libsail.Ast.id -> Ast.Identifier.t -> bool t
 val start_loop_functions             : Ast.Identifier.t -> int -> unit t
 val generate_loop_function_identifier : Ast.Identifier.t option t
 val add_loop_function                : Ast.Definition.Function.t -> unit t

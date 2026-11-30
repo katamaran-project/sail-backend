@@ -69,26 +69,22 @@ let create_if_statement
 (*
    Translates a reference to an identifier that Sail considers local (Local in lvar).
    Sail also uses Local for references to top-level lets: those are translated
-   as references to the top-level value (exp_val <type> <identifier> in muSail).
+   as references to the top-level value (exp_val <type> <identifier> in muSail),
+   unless a local variable of the same name is in scope (see TC.refers_to_top_level_value).
 *)
 let expression_of_local_identifier
-    (identifier : Ast.Identifier.t)
-    (typ        : Ast.Type.t      )
-    (location   : S.l             ) : Ast.Expression.t TC.t
+    (sail_identifier : S.id            )
+    (identifier      : Ast.Identifier.t)
+    (typ             : Ast.Type.t      ) : Ast.Expression.t TC.t
   =
-  let* refers_to_top_level_value = TC.refers_to_top_level_value identifier
+  let* refers_to_top_level_value = TC.refers_to_top_level_value sail_identifier identifier
   in
-  match refers_to_top_level_value with
-  | Some true  -> TC.return @@ Ast.Expression.TopLevelValue (identifier, typ)
-  | Some false -> TC.return @@ Ast.Expression.Variable (identifier, typ)
-  | None       -> begin
-      let message =
-        Printf.sprintf
-          "%s is both a top-level value and a local variable of this function (shadowing)"
-          (Ast.Identifier.to_string identifier)
-      in
-      TC.not_yet_implemented ~message [%here] location
-    end
+  if
+    refers_to_top_level_value
+  then
+    TC.return @@ Ast.Expression.TopLevelValue (identifier, typ)
+  else
+    TC.return @@ Ast.Expression.Variable (identifier, typ)
 
 
 (*
@@ -111,15 +107,16 @@ let statement_of_register_read
 
 
 let statement_of_lvar
-    (identifier : Ast.Identifier.t     )
-    (lvar       : S.typ S.Ast_util.lvar)
-    (location   : S.l                  ) : Ast.Statement.t TC.t
+    (sail_identifier : S.id                 )
+    (identifier      : Ast.Identifier.t     )
+    (lvar            : S.typ S.Ast_util.lvar)
+    (location        : S.l                  ) : Ast.Statement.t TC.t
   =
   match lvar with
   | Local (_mutability, typ) -> begin
       let* typ' = Type.translate_type typ
       in
-      let* expression = expression_of_local_identifier identifier typ' location
+      let* expression = expression_of_local_identifier sail_identifier identifier typ'
       in
       TC.return @@ Ast.Statement.Expression expression
     end
@@ -358,7 +355,7 @@ let rec expression_of_aval
           Type.translate_type typ
         in
         let* expression =
-          expression_of_local_identifier id' typ' location
+          expression_of_local_identifier identifier id' typ'
         in
         TC.return (expression, typ', [])
       end
@@ -641,9 +638,11 @@ let with_destructured_record
       (body_generator : with_destructured_record_data -> Ast.Statement.t TC.t) : Ast.Statement.t TC.t
   =
   match value with
-  | AV_id (record_identifier, lvar) -> begin
+  | AV_id (record_name, lvar) -> begin
+      let sail_record_identifier = Sail.id_of_name record_name
+      in
       let* record_identifier =
-        Identifier.translate_identifier [%here] @@ Sail.id_of_name record_identifier
+        Identifier.translate_identifier [%here] sail_record_identifier
       and* S.Typ_aux (t, _loc) =
         sail_type_of_lvar lvar location
       in
@@ -683,7 +682,7 @@ let with_destructured_record
               }
             in
             let* destructured_record =
-              statement_of_lvar record_identifier lvar location
+              statement_of_lvar sail_record_identifier record_identifier lvar location
             in
             TC.return begin
               Ast.Statement.DestructureRecord {
@@ -965,6 +964,23 @@ type loop_kind =
   | Until   of S.typ S.aexp      (* repeat body until condition *)
 
 
+(* The variables that a pattern (in ANF) binds *)
+let rec pattern_identifiers (pattern : S.typ S.apat) : S.id list =
+  let S.AP_aux (unwrapped_pattern, _) = pattern
+  in
+  match unwrapped_pattern with
+  | AP_tuple patterns            -> List.concat_map ~f:pattern_identifiers patterns
+  | AP_id (name, _)              -> [ Sail.id_of_name name ]
+  | AP_global (_, _)             -> []
+  | AP_app (_, pattern, _)       -> pattern_identifiers pattern
+  | AP_cons (head, tail)         -> List.append (pattern_identifiers head) (pattern_identifiers tail)
+  | AP_as (pattern, name, _)     -> Sail.id_of_name name :: pattern_identifiers pattern
+  | AP_struct (fields, _)        -> List.concat_map ~f:(fun (_, pattern) -> pattern_identifiers pattern) fields
+  | AP_vector_concat (parts, _)  -> List.concat_map ~f:(fun (_, pattern) -> pattern_identifiers pattern) parts
+  | AP_nil _                     -> []
+  | AP_wild _                    -> []
+
+
 (*
    The local variables that a loop (its condition and body) uses without binding them (see statement_of_loop):
    each with its Sail type and whether the body assigns it, in order of first use.
@@ -980,21 +996,6 @@ let free_loop_variables
     (expressions   : S.typ S.aexp list) : (S.id * S.typ * bool) list
   =
   let module IdSet = Libsail.Ast_compare.IdSet
-  in
-  let rec pattern_identifiers (pattern : S.typ S.apat) : S.id list =
-    let S.AP_aux (unwrapped_pattern, _) = pattern
-    in
-    match unwrapped_pattern with
-    | AP_tuple patterns            -> List.concat_map ~f:pattern_identifiers patterns
-    | AP_id (name, _)              -> [ Sail.id_of_name name ]
-    | AP_global (_, _)             -> []
-    | AP_app (_, pattern, _)       -> pattern_identifiers pattern
-    | AP_cons (head, tail)         -> List.append (pattern_identifiers head) (pattern_identifiers tail)
-    | AP_as (pattern, name, _)     -> Sail.id_of_name name :: pattern_identifiers pattern
-    | AP_struct (fields, _)        -> List.concat_map ~f:(fun (_, pattern) -> pattern_identifiers pattern) fields
-    | AP_vector_concat (parts, _)  -> List.concat_map ~f:(fun (_, pattern) -> pattern_identifiers pattern) parts
-    | AP_nil _                     -> []
-    | AP_wild _                    -> []
   in
   let rec of_aval (bound : IdSet.t) (value : S.typ S.aval) : (S.id * S.typ * bool) list =
     match value with
@@ -1194,7 +1195,10 @@ let rec statement_of_aexp
         | None                -> None
         | Some field_bindings -> Some begin
             with_destructured_record location matched @@ fun { fields; binders; _ } -> begin
-              let* body = statement_of_aexp None body
+              let* body =
+                let bound = List.filter_map field_bindings ~f:(fun (_, name) -> Option.map ~f:Sail.id_of_name name)
+                in
+                TC.with_locals_in_scope bound @@ statement_of_aexp None body
               in
               TC.fold_left (List.rev field_bindings) ~init:body ~f:(fun body (field, name) ->
                   match name with
@@ -1237,7 +1241,7 @@ let rec statement_of_aexp
       Type.translate_type output_type
     and* cases_with_translated_bodies =
       let translate_case_body (pattern, condition, body) =
-        let* translated_body = statement_of_aexp (Some output_type) body
+        let* translated_body = TC.with_locals_in_scope (pattern_identifiers pattern) @@ statement_of_aexp (Some output_type) body
         in
         TC.return (pattern, condition, translated_body)
       in
@@ -1627,7 +1631,7 @@ let rec statement_of_aexp
     let* binder                 = Identifier.translate_identifier [%here] identifier
     and* binding_statement_type = Type.translate_type expression_type
     and* binding_statement      = statement_of_aexp (Some expression_type) expression
-    and* body_statement         = statement_of_aexp (Some body_type) body
+    and* body_statement         = TC.with_locals_in_scope [ identifier ] @@ statement_of_aexp (Some body_type) body
     in
     let translation : Ast.Statement.t =
       Let {
@@ -1993,27 +1997,24 @@ let rec statement_of_aexp
     in
     let* variables : (Ast.Identifier.t * Ast.Type.t * bool) list =
       TC.filter_map (free_loop_variables bound_by_loop scanned_expressions) ~f:(fun (identifier, typ, assigned) ->
-          let* identifier = Identifier.translate_identifier [%here] identifier
+          let* translated_identifier = Identifier.translate_identifier [%here] identifier
           in
-          let* refers_to_top_level_value = TC.refers_to_top_level_value identifier
-          and* is_register               = TC.is_register identifier
+          (* free in the loop, so in scope or not as at the loop *)
+          let* refers_to_top_level_value = TC.refers_to_top_level_value identifier translated_identifier
+          and* is_register               = TC.is_register translated_identifier
           in
-          match refers_to_top_level_value with
-          | Some true  -> TC.return None
-          | Some false when is_register -> TC.return None   (* an assignment to a register (AL_id) *)
-          | Some false -> begin
-              let* typ = Type.translate_type typ
-              in
-              TC.return @@ Some (identifier, typ, assigned)
-            end
-          | None       -> begin
-              let message =
-                Printf.sprintf
-                  "%s is both a top-level value and a local variable of this function (shadowing)"
-                  (Ast.Identifier.to_string identifier)
-              in
-              TC.not_yet_implemented ~message [%here] location
-            end
+          if
+            refers_to_top_level_value
+          then
+            TC.return None
+          else if
+            is_register
+          then
+            TC.return None   (* an assignment to a register (AL_id) *)
+          else
+            let* typ = Type.translate_type typ
+            in
+            TC.return @@ Some (translated_identifier, typ, assigned)
         )
     in
     let read_variables     = List.filter_map variables ~f:(fun (identifier, typ, assigned) -> if assigned then None else Some (identifier, typ))
@@ -2064,7 +2065,7 @@ let rec statement_of_aexp
       | _ :: _ :: _       -> Tuple (List.map ~f:variable assigned_variables)
     in
     let* helper =
-      let* translated_body = statement_of_aexp (Some Libsail.Ast_util.unit_typ) body
+      let* translated_body = TC.with_locals_in_scope bound_by_loop @@ statement_of_aexp (Some Libsail.Ast_util.unit_typ) body
       in
       let* function_body =
         match loop, counter_parameters with
@@ -2241,9 +2242,6 @@ type sail_function_parts =
     parameter_bindings : Sail.type_annotation Libsail.Ast.pat;
     body               : Libsail.Ast.typ Libsail.Anf.aexp;
     return_type        : Libsail.Ast.typ;
-
-    (* Identifiers bound in the parameters and body (see TC.refers_to_top_level_value) *)
-    locally_bound_identifiers : Ast.Identifier.Set.t;
   }
 
 
@@ -2352,33 +2350,6 @@ let drop_run_time_assert_messages (expression : Sail.type_annotation S.exp) : Sa
 (*
    Helper function that extracts all relevant data from Sail's AST.
 *)
-(*
-   Identifiers bound in an expression: in patterns (let, match, ...), as loop variables, and by var.
-*)
-let locally_bound_sail_identifiers (expression : Sail.type_annotation S.exp) : Libsail.Ast_compare.IdSet.t =
-  let open Libsail.Rewriter
-  in
-  let module IdSet = Libsail.Ast_compare.IdSet
-  in
-  let pat_alg =
-    {
-      (pure_pat_alg IdSet.empty IdSet.union) with
-      p_id = IdSet.singleton;
-      p_as = (fun (ids, id) -> IdSet.add id ids)
-    }
-  in
-  let exp_alg =
-    {
-      (pure_exp_alg IdSet.empty IdSet.union) with
-      pat_alg;
-      e_for  = (fun (id, from, until, step, _order, body) -> IdSet.add id (IdSet.union (IdSet.union from until) (IdSet.union step body)));
-      le_id  = IdSet.singleton;
-      le_typ = (fun (_typ, id) -> IdSet.singleton id);
-    }
-  in
-  fold_exp exp_alg expression
-
-
 (* The called function and the arguments, if the expression is a function call *)
 let sail_application_of (expression : Sail.type_annotation S.exp) : (string * Sail.type_annotation S.exp list) option =
   let S.E_aux (unwrapped_expression, _) = expression
@@ -3071,25 +3042,11 @@ let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.f
        (* the body's type, with widths that Sail proves equal to a size variable replaced by it (see normalise_widths) *)
        and return_type = normalise_widths (Libsail.Type_check.env_of raw_body) (Libsail.Type_check.typ_of raw_body)
        in
-       let* locally_bound_identifiers =
-         let sail_identifiers =
-           List.fold
-             ~init:Libsail.Ast_compare.IdSet.empty
-             ~f:Libsail.Ast_compare.IdSet.union
-             [
-               Libsail.Ast_util.pat_ids original_parameter_bindings;
-               Libsail.Ast_util.pat_ids parameter_bindings;
-               locally_bound_sail_identifiers raw_body;
-             ]
-         in
-         TC.map ~f:(Identifier.translate_identifier [%here]) (Libsail.Ast_compare.IdSet.elements sail_identifiers)
-       in
        TC.return @@ {
          identifier;
          parameter_bindings;
          body;
          return_type;
-         locally_bound_identifiers = Ast.Identifier.Set.of_list locally_bound_identifiers;
        }
      end
 
@@ -3488,7 +3445,7 @@ let translate_function_definition
         in
         let* parameters    = translate_parameter_bindings parts.parameter_bindings
         and* return_type   = translate_return_type parts.return_type
-        and* function_body = TC.with_locally_bound_identifiers parts.locally_bound_identifiers (translate_body parts.body parts.return_type)
+        and* function_body = TC.with_locals_in_scope (Libsail.Ast_compare.IdSet.elements @@ Libsail.Ast_util.pat_ids parts.parameter_bindings) (translate_body parts.body parts.return_type)
         and* type_constraints =
           (* the quantifier of the function's val spec, as Sail's type checker saw it *)
           let environment = Libsail.Type_check.env_of_pat parts.parameter_bindings
