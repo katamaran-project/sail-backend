@@ -101,7 +101,9 @@ let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
           end
         | Bitvector _ -> GC.not_yet_implemented [%here]
         | Record _
-        | Enum _ as v -> begin
+        | Enum _
+        | Union _
+        | Sum _ as v -> begin
             let* pp_value_type = Type.pp_type (Ast.Value.type_of_value v)
             and* pp_value'     = ValueDefinitions.pp_value v
             in
@@ -422,6 +424,8 @@ let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
       | Value (Ast.Value.Prod _)          -> None
       | Value (Ast.Value.Record _)        -> None
       | Value (Ast.Value.Enum _)          -> None
+      | Value (Ast.Value.Union _)         -> None
+      | Value (Ast.Value.Sum _)           -> None
       | Variable _
       | TopLevelValue _
       | List _

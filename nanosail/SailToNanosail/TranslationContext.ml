@@ -66,10 +66,10 @@ module Context = struct
       top_level_values : Ast.Identifier.Set.t;
 
       (*
-         Identifiers bound locally (parameters, let, match, loop variables) in the function being translated.
-         A local binding can shadow a top-level value.
+         The local variables in scope in the expression being translated (as in Sail),
+         which shadow top-level values of the same name (see refers_to_top_level_value).
       *)
-      locally_bound_identifiers : Ast.Identifier.Set.t;
+      locals_in_scope : Libsail.Ast_compare.IdSet.t;
 
       (*
          The unions with type parameters that are translated to one monomorphic copy per type argument,
@@ -108,7 +108,7 @@ module Context = struct
       polymorphic_argtypes = Ast.Identifier.Map.empty;
       evaluated_top_level_values = Libsail.Ast_compare.Bindings.empty;
       top_level_values           = Ast.Identifier.Set.empty;
-      locally_bound_identifiers  = Ast.Identifier.Set.empty;
+      locals_in_scope            = Libsail.Ast_compare.IdSet.empty;
       union_instances            = UnionInstances.empty;
       loop_functions             = no_loop_functions;
     }
@@ -171,14 +171,14 @@ module Context = struct
     in
     (get, set)
 
-  let locally_bound_identifiers =
-    let get (context : t) : Ast.Identifier.Set.t =
-      context.locally_bound_identifiers
+  let locals_in_scope =
+    let get (context : t) : Libsail.Ast_compare.IdSet.t =
+      context.locals_in_scope
     and set
-        (context                   : t                   )
-        (locally_bound_identifiers : Ast.Identifier.Set.t) : t
+        (context         : t                          )
+        (locals_in_scope : Libsail.Ast_compare.IdSet.t) : t
       =
-      { context with locally_bound_identifiers }
+      { context with locals_in_scope }
     in
     (get, set)
 
@@ -378,20 +378,21 @@ let lookup_evaluated_top_level_value (identifier : Libsail.Ast.id) : (Libsail.As
 
 
 (*
-   Runs the given action with the given identifiers marked as locally bound
-   (the parameters and local variables of the function being translated).
+   Runs the given action with the given local variables in scope, in addition to those already in scope:
+   the translation of an expression in which they are bound (the parameters of the function,
+   the variables of a let in its body, those of a pattern in its case, a loop variable in the loop's body).
 *)
-let with_locally_bound_identifiers
-    (identifiers : Ast.Identifier.Set.t)
-    (action      : 'a t                ) : 'a t
+let with_locals_in_scope
+    (identifiers : Libsail.Ast.id list)
+    (action      : 'a t               ) : 'a t
   =
-  let* previous = Monad.get Context.locally_bound_identifiers
+  let* previous = Monad.get Context.locals_in_scope
   in
-  let* () = Monad.put Context.locally_bound_identifiers identifiers
+  let* () = Monad.put Context.locals_in_scope (List.fold identifiers ~init:previous ~f:(fun scope identifier -> Libsail.Ast_compare.IdSet.add identifier scope))
   in
   let* result = action
   in
-  let* () = Monad.put Context.locally_bound_identifiers previous
+  let* () = Monad.put Context.locals_in_scope previous
   in
   return result
 
@@ -452,23 +453,27 @@ let take_loop_functions : Ast.Definition.Function.t list t =
 
 
 (*
-   Checks whether a reference to the given identifier refers to a translated top-level value.
+   Checks whether a reference to the given identifier, in the expression being translated,
+   refers to a translated top-level value rather than to a local variable.
+   Sail's type checker does not tell (both are Local in lvar, and its environments list top-level values
+   among the local variables), so the translation keeps track of the local variables in scope
+   (see with_locals_in_scope): a local variable shadows a top-level value of the same name only where it is in scope.
 
-   Returns
-   - Some true if it does;
-   - Some false if it refers to a local variable;
-   - None if it is ambiguous: the identifier is both a top-level value and bound locally
-     somewhere in the function being translated, so it may refer to either.
+     let x : int = 1
+     function f(b : bool) -> int = match b { true => x, false => { let x : int = 2 in x } }
+
+   The first x refers to the top-level value, the second to the local variable.
+
+   The identifier is given both as in Sail (as the scope holds Sail's identifiers) and as translated.
 *)
-let refers_to_top_level_value (identifier : Ast.Identifier.t) : bool option t =
-  let* top_level_values          = Monad.get Context.top_level_values
-  and* locally_bound_identifiers = Monad.get Context.locally_bound_identifiers
+let refers_to_top_level_value
+    (sail_identifier : Libsail.Ast.id  )
+    (identifier      : Ast.Identifier.t) : bool t
+  =
+  let* top_level_values = Monad.get Context.top_level_values
+  and* locals_in_scope  = Monad.get Context.locals_in_scope
   in
-  match Ast.Identifier.Set.mem top_level_values identifier, Ast.Identifier.Set.mem locally_bound_identifiers identifier with
-  | true , false -> return @@ Some true
-  | true , true  -> return None
-  | false, true  -> return @@ Some false
-  | false, false -> return @@ Some false
+  return @@ (Ast.Identifier.Set.mem top_level_values identifier && not (Libsail.Ast_compare.IdSet.mem sail_identifier locals_in_scope))
 
 
 (*
