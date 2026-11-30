@@ -29,6 +29,7 @@ let tests =
     AdditionalFilesTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;
     StatementEqualityTests.test_suite;
+    FExprTests.test_suite;
   ]
 
 
