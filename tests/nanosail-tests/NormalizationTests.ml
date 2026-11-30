@@ -114,6 +114,18 @@ let test_normalize_expressions =
       Tuple [ mkgenvar 1; mkgenvar 1; mkgenvar 3; mkgenvar 1 ],
       Tuple [ mkgenvar 0; mkgenvar 0; mkgenvar 1; mkgenvar 0 ]
     );
+    (
+      List [ mkgenvar 3; mkgenvar 1 ],
+      List [ mkgenvar 0; mkgenvar 1 ]
+    );
+    (
+      Bitvector [ Value (Ast.Value.Bit true) ],
+      Bitvector [ Value (Ast.Value.Bit true) ]
+    );
+    (
+      Bitvector [ mkgenvar ~t:Ast.Type.Bit 3; Value (Ast.Value.Bit false); mkgenvar ~t:Ast.Type.Bit 1 ],
+      Bitvector [ mkgenvar ~t:Ast.Type.Bit 0; Value (Ast.Value.Bit false); mkgenvar ~t:Ast.Type.Bit 1 ]
+    );
   ]
 
 

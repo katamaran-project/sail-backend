@@ -146,7 +146,7 @@ let rec normalize_expression (expression : Ast.Expression.t) : Ast.Expression.t 
   | Bitvector elements -> begin
       let* elements = map ~f:normalize_expression elements
       in
-      return @@ Ast.Expression.List elements
+      return @@ Ast.Expression.Bitvector elements
     end
 
   | Injection { side; left_type; right_type; value } -> begin
