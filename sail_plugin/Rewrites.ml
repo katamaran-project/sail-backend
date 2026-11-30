@@ -248,8 +248,9 @@ let katamaran_rewrites =
 
         function f(x) = if x < 0 then 0 else { let y = x + 1; y }
 
-      A return that cannot be pulled out becomes a call to the builtin early_return,
-      which the translator does not support (see Function.statement_of_application).
+      A return that cannot be pulled out becomes a call to the builtin early_return.
+      The plugin's own fold_early_returns (see plugin_rewrites) removes most of these;
+      the translator does not support the remaining ones (see Function.statement_of_application).
       Functions without return are left alone.
     *)
     ("early_return", []);                                              (* From Coq backend *)
@@ -384,7 +385,13 @@ let katamaran_rewrites =
   itself, with Libsail.Rewrites.rewrite; --ddump-rewrite-ast dumps them too.
 *)
 let plugin_rewrites : R.rewrite_sequence =
-  ("fold_constant_type_conditionals", Nanosail.SailRewrites.ConstantTypeConditionals.rewrite)
+  (*
+    Removes the early returns that Sail's early_return rewrite leaves, by moving the code after
+    a statement into its branches that do not return (see SailRewrites.EarlyReturns). It runs first,
+    as it type-checks the functions it changes against the environment, which must agree with the AST.
+  *)
+  ("fold_early_returns", Nanosail.SailRewrites.EarlyReturns.rewrite)
+  :: ("fold_constant_type_conditionals", Nanosail.SailRewrites.ConstantTypeConditionals.rewrite)
   :: R.instantiate_rewrites [
          ("recheck_defs", []);
          ("attach_effects", []);

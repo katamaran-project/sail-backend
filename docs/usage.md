@@ -598,6 +598,59 @@ Definition fun_foo : Stm [ "x" ∷ ty.int ] (ty.int) :=
 
 See the test `tests/coq-tests/try-catch-dropped`.
 
+### Early returns
+
+µSail has no early return, so a function's result must be the value of its body.
+Sail's `early_return` rewrite removes the returns after which nothing else runs, and the returns in an `if` whose other branch can take the rest of the block.
+The plugin's own rewrite `fold_early_returns` removes most of the others: the code after a statement moves into the branches of that statement that do not return,
+and each `return v` becomes `v`.
+
+```sail
+function f(x : option(int)) -> int = {
+  match x {
+    Some(n) => return n,
+    None()  => ()
+  };
+  let y : int = 1;
+  y + 1
+}
+```
+
+becomes
+
+```sail
+function f(x : option(int)) -> int =
+  match x {
+    Some(n) => n,
+    None()  => { let y : int = 1; y + 1 }
+  }
+```
+
+- The same holds for the branches of an `if`, the bodies of `let` and `var`, nested blocks, and returns nested in these.
+- A return in the value that a `let` (or `var`) binds moves the `let`, with the code after it, into the branches of that value that do not return:
+
+  ```sail
+  let y : int = match x { Some(n) => n, None() => return 0 };
+  y + 1
+  ```
+
+  becomes `match x { Some(n) => let y : int = n in y + 1, None() => 0 }`.
+- Code after a `return` (or in a branch after which the function always returns, exits or throws) is dropped: it never runs.
+- When several branches do not return, each gets a copy of the code after the statement.
+- A variable that a branch binds, and that the moved code also uses for an outer variable, is renamed in that branch (`n` becomes `n_1`, the first such name not in use),
+  so that the moved code still refers to the outer variable (the same holds for the variables of a branch that a `let` moves into):
+
+  ```sail
+  match x { Some(n) => use(n), None() => return 0 };
+  n
+  ```
+
+  becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
+- A function whose rewritten body does not type-check keeps its returns, with a warning.
+
+The returns that remain (inside a loop, in an argument, in the value assigned to a variable, ...) are not supported: the function is not translated.
+See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
+
 ### Loops
 
 A loop (`foreach`, `while`, `repeat`) becomes a call to a *helper function* that runs it by recursion; the loop is not unrolled.
