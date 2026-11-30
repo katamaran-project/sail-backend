@@ -8,7 +8,7 @@ Translates the core of the [CHERIoT Sail model](https://github.com/microsoft/che
 - `base.template.v`, `machine.template.v`: templates for the generated `base.v` (types, registers) and `machine.v` (functions).
 - `output/`: the output of `make cheriot-translate` (not tracked).
 - `printvar.mak`: prints a variable of cheriot-sail's Makefile; the loop uses it to get the model's sources (`SAIL_SRCS`).
-- `docs/`: completeness, design, roadmap, progress and the loop's manual (below).
+- `docs/`: completeness, design and the loop's manual (below); `docs/archive/`: the progress history, roadmap and translator bugs up to the complete translation.
 
 ## Running
 
@@ -33,7 +33,5 @@ make cheriot-compare                                             # output/compar
 
 - [completeness.md](docs/completeness.md): what the translation covers (instructions, machine, semantics), the assumptions a proof makes, and how it is checked.
 - [design.md](docs/design.md): scope and translation choices, with examples.
-- [roadmap.md](docs/roadmap.md): what is still missing for a full translation, and what each gap blocks.
-- [progress.md](docs/progress.md): current numbers and their history; `docs/history.csv` has one line per loop run.
 - [loop.md](docs/loop.md): the loop: running it, scope file, metrics, ratchet.
-- [translator-bugs.md](docs/translator-bugs.md): translator bugs the loop found, fixed and open.
+- [archive/](docs/archive/): kept as they were when the translation became complete: `progress.md` (numbers and their history), `history.csv` (one line per loop run), `roadmap.md`, `translator-bugs.md`.

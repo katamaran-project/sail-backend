@@ -1,7 +1,8 @@
 # CHERIoT translation: completeness
 
 What of CHERIoT the µSail model covers, how faithfully, and how that is checked.
-The choices and why: [design](design.md); current numbers: [progress](progress.md); what is missing: [roadmap](roadmap.md).
+The choices and why: [design](design.md); running the loop and its numbers: [loop](loop.md).
+The progress history, roadmap and translator bugs from the way here are in [archive/](archive/).
 
 ## In short
 
@@ -48,7 +49,7 @@ Some translated clauses are never decoded on CHERIoT: the RV64-only forms, and `
 | externs | a µSail operation, a foreign function with a semantics (`emod_int`, `pow2`, ...), or unconstrained | the semantics is given only where Sail's library fixes it |
 | loops | recursive helper functions | yes, not unrolled |
 | size-polymorphic functions | one `Fun` with implicit widths; Sail's constraints as implicit hypotheses ([no monomorphisation](design.md#no-monomorphisation)) | yes |
-| casts | dropped, with a warning | not yet checked one by one ([roadmap](roadmap.md#rocq-output)) |
+| casts | dropped, with a warning | not yet checked one by one ([below](#what-is-missing)) |
 | printing, tracing | removed with their uses ([policy exclusions](design.md#policy-exclusions)) | no effect on the state |
 
 ## Assumptions a proof must make
@@ -69,6 +70,7 @@ Some translated clauses are never decoded on CHERIoT: the RV64-only forms, and `
 
 ## What is missing
 
-- Ignored casts: check that dropping each is sound ([roadmap](roadmap.md)).
+- Ignored casts: 160 warnings in 27 in-scope definitions; check that dropping each cast is sound.
+- Uncaught exceptions as values: only if a proof must tell `Error_not_implemented` and `Error_internal_error` apart from assertion failures.
 - Katamaran contracts for the generated functions, and a memory model for memory and tags.
 - More evidence: `riscv-tests` traces, random 32-bit encodings, the 47 uncalled live functions.

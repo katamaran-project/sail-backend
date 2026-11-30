@@ -2,8 +2,8 @@
 
 How much of the CHERIoT core translates to µSail and compiles in Rocq.
 
-- The core: the scope in [`tests/cheriot/scope.toml`](../../../tests/cheriot/scope.toml) (147 instructions and everything they reach; [design](design.md#scope)).
-- Numbers: from `gmake cheriot CHERIOT_SAIL_DIR=<cheriot-sail>` ([loop](loop.md)): the report, `metrics.json`, `progress.json`; [`history.csv`](history.csv) has a line per run.
+- The core: the scope in [`tests/cheriot/scope.toml`](../../../../tests/cheriot/scope.toml) (147 instructions and everything they reach; [design](../design.md#scope)).
+- Numbers: from `gmake cheriot CHERIOT_SAIL_DIR=<cheriot-sail>` ([loop](../loop.md)): the report, `metrics.json`, `progress.json`; [`history.csv`](history.csv) has a line per run.
 - *Clean* instruction: everything it reaches translates without holes and calls no missing function; ready for Rocq.
 - A commit that changes the numbers updates *Now* and adds a row to *History* (usually the commit that runs `CHERIOT_ARGS=--update-baseline`).
 
@@ -19,10 +19,10 @@ Measured on `803a7301`+ (caught exceptions as values); cheriot-sail `518813e`, K
 | untranslated definitions | 0 |
 | `NYI` holes | 0 |
 | hard failures | 0 |
-| calls to missing functions | 0; `execute` has no failure arms ([design](design.md#scope)) |
-| raising functions | 131 return `ty.sum τ (ty.union Uexception)`: `Error_not_rv32e_register`, caught by `try_execute` ([design](design.md#caught-exceptions-are-values)) |
+| calls to missing functions | 0; `execute` has no failure arms ([design](../design.md#scope)) |
+| raising functions | 131 return `ty.sum τ (ty.union Uexception)`: `Error_not_rv32e_register`, caught by `try_execute` ([design](../design.md#caught-exceptions-are-values)) |
 | foreign functions | 38 externs in `FunX` (337 `stm_foreign` calls): 18 with a semantics (`emod_int`, `pow2`, `count_leading_zeros`, `length`, `vector_subrange`, ...), 20 unconstrained (memory, tags, platform settings CHERIoT leaves open, ...) |
-| policy exclusions | 44, removed with their uses (plus the pattern `undefined_*`, which matches nothing in scope yet): 10 no-op, 7 failure, 18 unconstrained, 6 value, 3 registers (`tests/cheriot/scope.toml`, [design](design.md#policy-exclusions)) |
+| policy exclusions | 44, removed with their uses (plus the pattern `undefined_*`, which matches nothing in scope yet): 10 no-op, 7 failure, 18 unconstrained, 6 value, 3 registers (`tests/cheriot/scope.toml`, [design](../design.md#policy-exclusions)) |
 | Rocq, plain | all of `base.v` and `machine.v` compile (slowest: `fundef_bindfree` 18.9 s, `encdec_backwards` 4.3 s) |
 | Rocq, probe (`NYI` as an axiom) | same as plain: nothing to axiomatise |
 
@@ -30,7 +30,7 @@ The baseline (`tests/cheriot/baseline.json`) holds these numbers and the status 
 
 ## Known limitations
 
-- PMP is absent, virtual memory excluded; see [design](design.md#scope). Platform settings are CHERIoT's where it fixes them ([design](design.md#platform-settings)).
+- PMP is absent, virtual memory excluded; see [design](../design.md#scope). Platform settings are CHERIoT's where it fixes them ([design](../design.md#platform-settings)).
 - Details and what each blocks: [roadmap](roadmap.md).
 
 ## History

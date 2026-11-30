@@ -72,7 +72,7 @@ coqc machine.v
 ```
 
 - Both compile: `base.v` in about 7 seconds, `machine.v` in about a minute.
-  Current state: [progress](../case-studies/cheriot/docs/progress.md).
+  What is covered: [completeness](../case-studies/cheriot/docs/completeness.md).
 - `make cheriot CHERIOT_SAIL_DIR=...` does steps 4 and 5 and measures the result: [the loop](../case-studies/cheriot/docs/loop.md).
 
 ## Configuration File
