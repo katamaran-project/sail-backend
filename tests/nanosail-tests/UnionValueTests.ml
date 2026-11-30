@@ -63,7 +63,7 @@ let store_unions : unit TC.t =
       | _ -> TC.return ())
 
 let load_configuration (contents : string) : unit =
-  let path = Stdlib.Filename.temp_file "union-values" ".lisp"
+  let path = Stdlib.Filename.temp_file "union-values" ".sexp"
   in
   Stdio.Out_channel.write_all path ~data:contents;
   Nanosail.Configuration.load_configuration path;
@@ -126,7 +126,7 @@ let bitvector (digits : string) : Value.t =
 
 
 let test_suite =
-  load_configuration {| (translate-union-as-sum "uv_option" "UvSome" "UvNone") |};
+  load_configuration {| (union-as-sum (uv_option UvSome UvNone)) |};
   "union values" >::: [
     "Rocq terms" >::: [
       test_rocq "constructor of unit, no arguments"     "uv_result" (constructor "UvSuccess" [ S.V_unit ])                      "UvSuccess";
