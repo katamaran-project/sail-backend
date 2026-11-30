@@ -2,7 +2,7 @@
 
 What is still missing for a full translation of the CHERIoT core into Katamaran, and what each gap blocks.
 The loop ranks blockers per instruction (`progress.json`, the report); [progress.md](progress.md) has the current numbers.
-All 147 instructions are clean.
+All 147 instructions are clean; what is covered and how it is checked: [completeness](completeness.md).
 
 ## Memory path
 
