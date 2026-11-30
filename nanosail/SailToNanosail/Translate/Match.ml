@@ -3420,6 +3420,59 @@ let translate_bool_match
 
 
 (*
+   The cases of a match on a tuple, with each case that matches the whole tuple at once (a wildcard or a variable)
+   replaced by a tuple of wildcards, as the tuple match expects a tuple pattern in every case.
+   The tuple is matched through the variable v that holds it (matched_identifier); a variable case binds v itself,
+   so the tuple is not computed again:
+
+     match v { (red, y) => y, _ => 0 }       becomes   match v { (red, y) => y, (_, _) => 0 }
+     match v { (red, y) => y, t => f(t) }    becomes   match v { (red, y) => y, (_, _) => let t = v in f(t) }
+*)
+let expand_whole_tuple_cases
+    (matched_identifier : Ast.Identifier.t                  )
+    (matched_type       : Ast.Type.t                        )
+    (element_types      : Ast.Type.t list                   )
+    (cases              : (Pattern.t * Ast.Statement.t) list) : (Pattern.t * Ast.Statement.t) list TC.t
+  =
+  let wildcards : Pattern.t list TC.t =
+    TC.map element_types ~f:(fun (_ : Ast.Type.t) ->
+        let* binder = Binder.generate_wildcard
+        in
+        TC.return @@ Pattern.Binder binder)
+  in
+  let expand ((pattern, statement) : Pattern.t * Ast.Statement.t) : (Pattern.t * Ast.Statement.t) TC.t =
+    match pattern with
+    | Binder { identifier = _; wildcard = true } -> begin
+        let* subpatterns = wildcards
+        in
+        TC.return (Pattern.Tuple subpatterns, statement)
+      end
+    | Binder { identifier; wildcard = false } -> begin
+        let* subpatterns = wildcards
+        in
+        let statement =
+          Ast.Statement.Let {
+            binder                 = identifier;
+            binding_statement_type = matched_type;
+            binding_statement      = Ast.Statement.Expression (Ast.Expression.Variable (matched_identifier, matched_type));
+            body_statement         = statement;
+          }
+        in
+        TC.return (Pattern.Tuple subpatterns, statement)
+      end
+    | Tuple _            -> TC.return (pattern, statement)
+    | ListCons (_, _)    -> TC.return (pattern, statement)
+    | ListNil            -> TC.return (pattern, statement)
+    | EnumCase _         -> TC.return (pattern, statement)
+    | VariantCase (_, _) -> TC.return (pattern, statement)
+    | SumCase (_, _)     -> TC.return (pattern, statement)
+    | BoolCase _         -> TC.return (pattern, statement)
+    | Unit               -> TC.return (pattern, statement)
+  in
+  TC.map cases ~f:expand
+
+
+(*
    Translates a match on matched_identifier, whose cases have been translated to our own patterns.
 *)
 let rec translate_cases
@@ -3435,7 +3488,11 @@ let rec translate_cases
   | Unit                         -> translate_unit_match location matched_identifier cases output_type
   | Enum enum_identifier         -> translate_enum_match location matched_identifier enum_identifier cases output_type
   | Variant variant_identifier   -> translate_variant_match ~translate_field_match:translate_cases location matched_identifier variant_identifier cases output_type
-  | Tuple element_types          -> translate_tuple_match_splitting_unions location matched_identifier element_types cases output_type
+  | Tuple element_types          -> begin
+      let* cases = expand_whole_tuple_cases matched_identifier matched_type element_types cases
+      in
+      translate_tuple_match_splitting_unions location matched_identifier element_types cases output_type
+    end
   | Sum (left_type, right_type)  -> translate_sum_match location matched_identifier left_type right_type cases output_type
   | Int _                        -> TC.not_yet_implemented [%here] location
   | Bool                         -> translate_bool_match location matched_identifier cases output_type

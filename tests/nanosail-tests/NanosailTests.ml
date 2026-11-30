@@ -24,6 +24,7 @@ let tests =
     BranchConstraintsTests.test_suite;
     UnionValueTests.test_suite;
     TopLevelValueScopeTests.test_suite;
+    EarlyReturnsTests.test_suite;
     FileStructureTests.test_suite;
     AdditionalFilesTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;

@@ -580,19 +580,88 @@ See the tests `tests/coq-tests/size-parameters-implicit` and `tests/coq-tests/si
 
 ### Exceptions
 
-- `throw e` is `stm_fail τ "failure"`: µSail has no exceptions.
-- `try { e } catch { ... }` is the translation of `e`; the handlers are dropped (one warning per `try`).
-  A `throw` inside `e` fails instead of being caught.
+µSail has no exceptions. An exception that a `try` catches is a value; any other `throw` fails.
+
+- The *caught constructors*: those that the handlers of some `try` may catch.
+  A handler pattern names its constructor (`Error_bad() => ...`); a catch-all that only rethrows (`e => throw e`) catches nothing, any other catch-all catches every constructor.
+- A function *raises* if a call from the body of a `try` reaches it and a caught exception can leave it:
+  it throws a caught constructor, or calls a raising function, outside a `try`.
+- A raising function returns `ty.sum τ E` (`E` the exception type) instead of `τ`: `inl v` for a result, `inr e` for an exception.
+  After each call to a raising function, `inr e` returns `inr e`: the rest of the function is skipped.
+- `try { e } catch { ... }` matches the result of `e`: `inl v` is `v`, `inr e` runs the handlers.
+  A constructor that no handler matches is rethrown.
+- Fails (`stm_fail τ "failure"`), as before: a `throw` of a constructor no `try` catches, any `throw` in a function that does not raise, and `inr e` from a raising call in a function that does not raise.
+- A function that does not raise keeps its type. With no `try`, every `throw` fails and nothing changes type.
 
 ```sail
+function check(x) = { if x > 15 then throw(Error_bad()); x + 1 }
 function foo(x) = try check(x) catch { Error_bad() => 0 }
 ```
 ```coq
-Definition fun_foo : Stm [ "x" ∷ ty.int ] (ty.int) :=
-  stm_call check (env.snoc (env.nil) (_::_) ((exp_var "x"))%exp).
+Definition fun_check : Stm [ "x" ∷ ty.int ] (ty.sum ty.int (ty.union Uexception)) :=
+  stm_match_sum (stm_if (x > 15) (inr Error_bad) (inl tt))     (* simplified *)
+    "u" (stm_exp (inl (x + 1)))
+    "e" (stm_exp (inr e)).
+Definition fun_foo : Stm [ "x" ∷ ty.int ] ty.int :=
+  stm_match_sum (stm_call check [x])
+    "v" (stm_exp v)
+    "e" (match e with Error_bad => 0 end).
 ```
 
-See the test `tests/coq-tests/try-catch-dropped`.
+See the tests `tests/coq-tests/exception-*`.
+
+### Early returns
+
+µSail has no early return, so a function's result must be the value of its body.
+Sail's `early_return` rewrite removes the returns after which nothing else runs, and the returns in an `if` whose other branch can take the rest of the block.
+The plugin's own rewrite `fold_early_returns` removes most of the others: the code after a statement moves into the branches of that statement that do not return,
+and each `return v` becomes `v`.
+
+```sail
+function f(x : option(int)) -> int = {
+  match x {
+    Some(n) => return n,
+    None()  => ()
+  };
+  let y : int = 1;
+  y + 1
+}
+```
+
+becomes
+
+```sail
+function f(x : option(int)) -> int =
+  match x {
+    Some(n) => n,
+    None()  => { let y : int = 1; y + 1 }
+  }
+```
+
+- The same holds for the branches of an `if`, the bodies of `let` and `var`, nested blocks, and returns nested in these.
+- A return in the value that a `let` (or `var`) binds moves the `let`, with the code after it, into the branches of that value that do not return:
+
+  ```sail
+  let y : int = match x { Some(n) => n, None() => return 0 };
+  y + 1
+  ```
+
+  becomes `match x { Some(n) => let y : int = n in y + 1, None() => 0 }`.
+- Code after a `return` (or in a branch after which the function always returns, exits or throws) is dropped: it never runs.
+- When several branches do not return, each gets a copy of the code after the statement.
+- A variable that a branch binds, and that the moved code also uses for an outer variable, is renamed in that branch (`n` becomes `n_1`, the first such name not in use),
+  so that the moved code still refers to the outer variable (the same holds for the variables of a branch that a `let` moves into):
+
+  ```sail
+  match x { Some(n) => use(n), None() => return 0 };
+  n
+  ```
+
+  becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
+- A function whose rewritten body does not type-check keeps its returns, with a warning.
+
+The returns that remain (inside a loop, in an argument, in the value assigned to a variable, ...) are not supported: the function is not translated.
+See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
 
 ### Loops
 
