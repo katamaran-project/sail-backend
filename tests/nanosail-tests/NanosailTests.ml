@@ -28,6 +28,7 @@ let tests =
     FileStructureTests.test_suite;
     AdditionalFilesTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;
+    StatementEqualityTests.test_suite;
   ]
 
 

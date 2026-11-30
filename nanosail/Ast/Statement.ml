@@ -355,22 +355,18 @@ let rec equal
       | _                       -> false
     end
 
-  | Call (_, _) -> begin
+  | Call (identifier_1, arguments_1) -> begin
       match statement_2 with
-      | Call (identifier_1, arguments_1) -> begin
-          match statement_2 with
-          | Call (identifier_2, arguments_2) -> begin
-              Identifier.equal
-                identifier_1
-                identifier_2
-              &&
-              List.equal Expression.equal
-                arguments_1
-                arguments_2
-            end
-          | _ -> false
+      | Call (identifier_2, arguments_2) -> begin
+          Identifier.equal
+            identifier_1
+            identifier_2
+          &&
+          List.equal Expression.equal
+            arguments_1
+            arguments_2
         end
-      | _           -> false
+      | _ -> false
     end
 
   | Let data_1 -> begin
