@@ -2,7 +2,7 @@
 
 ## Environment
 
-- Nix: the flake (`.envrc` runs `use flake`) pins OCaml 5.2.1, Sail 0.20.3, Rocq 9.2 and Katamaran main.
+- Nix: the flake (`.envrc` runs `use flake`) pins OCaml 5.5.1, Sail 0.20.3, Rocq 9.2 and Katamaran main.
 - opam: see [installation](docs/installation.md).
 - Keep the versions in `flake.nix` and the CI workflow (`.github/workflows/build.yaml`) in sync.
 - Use GNU make 4 or later (`gmake` on macOS); macOS's `make` 3.81 cannot parse some of the Makefiles.
@@ -10,6 +10,10 @@
 ## Build
 
 - `make build` (`dune build`): a cold build takes a few seconds.
+- In a worktree inside another checkout (such as `.claude/worktrees/NAME`), a bare `dune build` builds the outer checkout,
+  because dune takes the outermost directory with a `dune-project` as the workspace root.
+  The Makefile sets `DUNE_ROOT` to its own directory, so `make` targets build the right checkout;
+  run dune itself as `dune build --root .` (or with `DUNE_ROOT` set).
 - `make install` (`dune install`) overwrites the plugin in the opam switch, which other checkouts may share.
   To test this checkout's plugin without installing it, use `bin/sail-local`, a drop-in `sail` that loads `_build/default/sail_plugin/sail_plugin_katamaran.cmxs`.
   The test targets do this by default.
@@ -23,8 +27,9 @@ Details in [tests](docs/tests.md).
 | command | what |
 |---|---|
 | `make test` | unit tests (OUnit2, `tests/nanosail-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
-| `make e2e` | end-to-end tests: translate each `tests/coq-tests/*/model.sail`, compile with `coqc` |
+| `make e2e` | end-to-end tests: translate each `tests/coq-tests/*/model.sail` (and `tests/coq-tests/expected-failing/*/model.sail`), compile with `coqc` |
 | `make template-tests` | template tests |
+| `make cheriot-lib-tests` | unit tests of the CHERIoT loop's library |
 | `make msp430-tests` | MSP430 tests |
 
 - A new unit test suite is registered in the top-level list in `NanosailTests.ml`.
@@ -33,8 +38,14 @@ Details in [tests](docs/tests.md).
   - `--no-coq`: translation only; `--no-dump`: skip the rewrite dumps; `-j N`: jobs (default: one per CPU, each `coqc` needs about 650 MB);
   - `coqc` verdicts are cached in `~/.cache/sail-backend/coq-cache`, shared by all checkouts (`--no-coq-cache` disables it);
   - output: `tests/coq-tests/test-output/<timestamp>-<commit>[-dirty]/<test>/`, with `latest` pointing at the newest run;
-  - some tests fail on purpose: they track features that are not implemented yet.
+  - tests that fail on purpose, because they track features that are not implemented yet, live in `tests/coq-tests/expected-failing`:
+    they are reported as `XFAIL`; one that passes is an `XPASS`, which fails the run like a `FAIL` does;
+  - an `XPASS` means the test must be moved out of `expected-failing` (`git mv`, printed by the runner);
+    a new test for a missing feature goes into it, with a line in its `README.md` saying why it fails;
+  - `--no-expected-failing` skips the expected failures.
 - Each test's `configuration.lisp` does `$include ../shared-configuration.lisp`.
+- CI (`.github/workflows/build.yaml`) runs the unit tests, the template tests and the end-to-end tests, including the expected failures;
+  it fails on any `FAIL` or `XPASS` ([details](docs/tests.md#continuous-integration)).
 
 ## Coding conventions
 

@@ -19,6 +19,23 @@ type t =
                    fields                 : (Identifier.t * t) list }
   | Enum      of { type_identifier        : Identifier.t;
                    constructor_identifier : Identifier.t }
+  (*
+     A value of a union (muSail's ty.union): a constructor applied to its fields.
+     The fields are flattened as in the union's definition (Ast.Definition.Type.Variant):
+     none for a constructor of unit, one per element for a constructor of a tuple.
+     Values of this kind are produced only by evaluating top-level lets (see ValueDefinition.ml).
+  *)
+  | Union     of { type_identifier        : Identifier.t;
+                   constructor_identifier : Identifier.t;
+                   fields                 : t list }
+  (*
+     A value of a union translated as a sum (muSail's ty.sum, see translate-union-as-sum), such as an option.
+     Both types are kept: the type of the value mentions the side that the value is not on.
+  *)
+  | Sum       of { side                   : SumSide.t;
+                   left_type              : Type.t;
+                   right_type             : Type.t;
+                   value                  : t }
 
 
 let mk_bool (value : bool) =
@@ -42,6 +59,8 @@ let rec type_of_value (value : t) : Type.t =
   | Bitvector bs  -> Bitvector (Numeric.Expression.Constant (Z.of_int @@ List.length bs))
   | Record { type_identifier; fields = _ }                 -> Record type_identifier
   | Enum { type_identifier; constructor_identifier = _ }   -> Enum type_identifier
+  | Union { type_identifier; constructor_identifier = _; fields = _ } -> Variant type_identifier
+  | Sum { side = _; left_type; right_type; value = _ }    -> Sum (left_type, right_type)
 
 
 let rec to_fexpr (value : t) : FExpr.t =
@@ -69,6 +88,27 @@ let rec to_fexpr (value : t) : FExpr.t =
      end
    | Enum { type_identifier; constructor_identifier } -> begin
        FExpr.mk_application ~positional:[Identifier.to_fexpr type_identifier; Identifier.to_fexpr constructor_identifier] "Enum"
+     end
+   | Union { type_identifier; constructor_identifier; fields } -> begin
+       let keyword =
+         [
+           ("type"       , Identifier.to_fexpr type_identifier);
+           ("constructor", Identifier.to_fexpr constructor_identifier);
+           ("fields"     , FExpr.mk_list @@ List.map ~f:to_fexpr fields);
+         ]
+       in
+       FExpr.mk_application ~keyword "Union"
+     end
+   | Sum { side; left_type; right_type; value } -> begin
+       let keyword =
+         [
+           ("side" , SumSide.to_fexpr side);
+           ("left" , Type.to_fexpr left_type);
+           ("right", Type.to_fexpr right_type);
+           ("value", to_fexpr value);
+         ]
+       in
+       FExpr.mk_application ~keyword "Sum"
      end
 
 
@@ -108,3 +148,23 @@ let rec equal
        Identifier.equal constructor_identifier_1 constructor_identifier_2
      end
    | Enum _              , _                    -> false
+   | Union { type_identifier = type_identifier_1; constructor_identifier = constructor_identifier_1; fields = fields_1 },
+     Union { type_identifier = type_identifier_2; constructor_identifier = constructor_identifier_2; fields = fields_2 } -> begin
+       Identifier.equal type_identifier_1 type_identifier_2
+       &&
+       Identifier.equal constructor_identifier_1 constructor_identifier_2
+       &&
+       List.equal equal fields_1 fields_2
+     end
+   | Union _             , _                    -> false
+   | Sum { side = side_1; left_type = left_type_1; right_type = right_type_1; value = value_1 },
+     Sum { side = side_2; left_type = left_type_2; right_type = right_type_2; value = value_2 } -> begin
+       SumSide.equal side_1 side_2
+       &&
+       Type.equal left_type_1 left_type_2
+       &&
+       Type.equal right_type_1 right_type_2
+       &&
+       equal value_1 value_2
+     end
+   | Sum _               , _                    -> false

@@ -21,7 +21,7 @@ Needs opam, git, Python 3.11 or later, make, GNU make 4 or later for cheriot-sai
 ### 1. Create an opam switch with the dependencies
 
 ```bash
-opam switch create sail-backend --packages=ocaml.5.2.1,sail.0.20.3,dune,base,stdio,pprint,ppx_here,ocaml_intrinsics_kernel,ounit2
+opam switch create sail-backend --packages=ocaml.5.5.1,sail.0.20.3,dune,base,stdio,pprint,ppx_here,ocaml_intrinsics_kernel,ounit2
 eval $(opam env --switch=sail-backend)
 ```
 
@@ -124,6 +124,74 @@ If no call to `base-name` is made, the default name (`"UntitledBase"`) will be u
 Sets the name of the program module.
 If no call to `program-name` is made, the default name of `"ModelProgram"` will be used.
 
+### `preserve-file-structure`
+
+```lisp
+(preserve-file-structure)
+```
+
+Gives every Sail file with functions its own Rocq file with the bodies of those functions, instead of putting all bodies in the output of `(program-translation)`.
+Off by default.
+
+Below, `base.v` stands for the output of the template with `(base-translation)` and `machine.v` for that of the template with `(program-translation)`;
+their names come from the `template` calls. The translator writes:
+
+| file | contents |
+|---|---|
+| `base.v` | unchanged: all types, constants and registers |
+| `machine_decl.v` | named after `machine.v` (`model.v` gives `model_decl.v`); the module `ModelProgramDecl` (the program name followed by `Decl`): the declarations of the functions (`Fun`, `FunX`) and `Stm` |
+| `Machine/dir/foo.v` | for each Sail file `dir/foo.sail` with functions: the bodies of its functions (`Definition fun_f`) |
+| `machine.v` | the bodies of the functions of Sail's library, and the program module, which includes `ModelProgramDecl` and whose `FunDef` refers to the bodies, as in `Machine.dir.foo.fun_f` |
+
+The declarations need a file of their own because of how Katamaran is built: every body needs `Fun`, which lists all functions, and `FunDef`, a match over `Fun`, needs all bodies.
+The bodies only refer to each other through `Fun`, so the files in `Machine/` do not depend on each other.
+
+`Machine/` mirrors the directories of the Sail files, relative to a root: by default the longest common directory of the model's files.
+For CHERIoT, whose files are in `src/` and `sail-riscv/model/` of the cheriot-sail checkout, `src/cheri_insts.sail` becomes `Machine/src/cheri_insts.v`
+and `sail-riscv/model/riscv_insts_base.sail` becomes `Machine/sail_riscv/model/riscv_insts_base.v`.
+`preserve-file-structure-root` sets the root instead, relative to the directory in which Sail runs:
+
+```lisp
+(preserve-file-structure-root "../cheriot-sail")
+```
+
+`preserve-file-structure-directory` names the directory instead of `Machine` (default), which also changes the libraries' names, e.g. `Model.src.cheri_insts`:
+
+```lisp
+(preserve-file-structure-directory "Model")
+```
+
+It must be a name that Rocq allows: a letter followed by letters, digits, `_` and `'`; another name is an error.
+
+The names of directories and files are changed where Rocq does not allow them: other characters than letters, digits, `_` and `'` become `_`
+(`sail-riscv` becomes `sail_riscv`), and a name that does not start with a letter gets the prefix `sail_`.
+
+* A function goes to the file of its clauses.
+  The functions that Sail's `split` rewrite makes from the clauses of a scattered function (`execute_ADD`) go to the files of those clauses.
+  A function whose clauses come from several files (the merged `execute`, the functions of a scattered mapping) goes to the file where Sail puts it, which is the file that declares it (`scattered function execute`).
+* The functions that Sail generates for a bitfield `B` (`Mk_B`, `_get_B_F`, `_update_B_F`, ...) go to the file of `B`.
+* The functions of Sail's library (the files included with `$include <...>`), and functions without a source location, go to `machine.v`.
+* A Sail file without functions gets no file in `Machine/`.
+  `.v` files in `Machine/` and its subdirectories that are no longer generated (for example, after renaming a Sail file) are removed; directories are not.
+* `base.v` and `machine.v` must be in the same directory.
+  A Sail file outside the root, two Sail files that become the same Rocq file (such as `foo-bar.sail` and `foo_bar.sail`),
+  and a Sail file with the name of one of the generated files (`base`, `machine`, `machine_decl`) are errors:
+  with `-R` (see below), `Require base` would then match both `base.v` and `Machine/base.v`.
+
+Compile in dependency order: `base.v`, `machine_decl.v`, the files in `Machine/` (in any order, or in parallel), and `machine.v`.
+`machine.v` Requires the files in `Machine/` as `Machine.dir.foo`, so the output directory must be on the load path, e.g.:
+
+```bash
+coqc -Q . "" base.v
+coqc -Q . "" machine_decl.v
+find Machine -name '*.v' | while read -r file; do coqc -Q . "" "$file"; done
+coqc -Q . "" machine.v
+```
+
+The generated files `Require` each other by their names relative to the output directory (`base`, `machine_decl`, `Machine.dir.foo`).
+So map the output directory to the empty prefix (`-Q . ""`, as above), or use `-R` with any prefix, which also finds libraries by these partial names;
+`-Q` with a prefix does not work, since it only finds libraries by their full names.
+
 ### `include-original-code`
 
 ```lisp
@@ -153,6 +221,48 @@ Definition fun_double : Stm [
                             (ty.int) :=
   stm_exp (((exp_int 2%Z))*((exp_var "x"))).
 ```
+
+### `pretty-print-function-calls`
+
+```lisp
+(pretty-print-function-calls)    ; on
+(pretty-print-function-calls #t) ; on
+(pretty-print-function-calls #f) ; off
+```
+
+This option is off by default.
+It determines how calls are printed: calls to Sail functions (`stm_call`) and calls to externs, which become foreign calls (`stm_foreign`).
+On, they use Katamaran's `call` and `foreign` notations, which take the arguments one after another:
+
+```coq
+(call foo (exp_int 1%Z) (exp_false) (exp_val (ty.bvec 4) ([bv 1])))%exp
+(foreign combine (exp_var "a") (exp_var "b"))%exp
+(call baz)%exp                                      (* no arguments *)
+```
+
+Off, the arguments form an environment, a chain of `env.snoc`:
+
+```coq
+stm_call foo (env.snoc (env.snoc (env.snoc (env.nil)
+                                           (_::_)
+                                           ((exp_int 1%Z))%exp)
+                                 (_::_)
+                                 ((exp_false))%exp)
+                       (_::_)
+                       ((exp_val (ty.bvec 4) ([bv 1])))%exp)
+stm_foreign combine (env.snoc (env.snoc (env.nil)
+                                        (_::_)
+                                        ((exp_var "a"))%exp)
+                              (_::_)
+                              ((exp_var "b"))%exp)
+```
+
+Both denote the same term: the notations stand for `stm_call` and `stm_foreign` with such an environment.
+
+The notations only accept a name as the function, so two kinds of calls use `stm_call` and `stm_foreign` even when the option is on:
+
+* calls to a function with a size variable that Rocq cannot infer and that is passed by name, such as `stm_call (store_bytes (kid__n := 4)) (env.snoc ...)`;
+* the foreign calls that produce an unconstrained value, `stm_foreign (unconstrained (ty.int)) env.nil`.
 
 ### `annotate-functions-with-ast`
 
@@ -504,6 +614,59 @@ Definition fun_foo : Stm [ "x" ∷ ty.int ] ty.int :=
 
 See the tests `tests/coq-tests/exception-*`.
 
+### Early returns
+
+µSail has no early return, so a function's result must be the value of its body.
+Sail's `early_return` rewrite removes the returns after which nothing else runs, and the returns in an `if` whose other branch can take the rest of the block.
+The plugin's own rewrite `fold_early_returns` removes most of the others: the code after a statement moves into the branches of that statement that do not return,
+and each `return v` becomes `v`.
+
+```sail
+function f(x : option(int)) -> int = {
+  match x {
+    Some(n) => return n,
+    None()  => ()
+  };
+  let y : int = 1;
+  y + 1
+}
+```
+
+becomes
+
+```sail
+function f(x : option(int)) -> int =
+  match x {
+    Some(n) => n,
+    None()  => { let y : int = 1; y + 1 }
+  }
+```
+
+- The same holds for the branches of an `if`, the bodies of `let` and `var`, nested blocks, and returns nested in these.
+- A return in the value that a `let` (or `var`) binds moves the `let`, with the code after it, into the branches of that value that do not return:
+
+  ```sail
+  let y : int = match x { Some(n) => n, None() => return 0 };
+  y + 1
+  ```
+
+  becomes `match x { Some(n) => let y : int = n in y + 1, None() => 0 }`.
+- Code after a `return` (or in a branch after which the function always returns, exits or throws) is dropped: it never runs.
+- When several branches do not return, each gets a copy of the code after the statement.
+- A variable that a branch binds, and that the moved code also uses for an outer variable, is renamed in that branch (`n` becomes `n_1`, the first such name not in use),
+  so that the moved code still refers to the outer variable (the same holds for the variables of a branch that a `let` moves into):
+
+  ```sail
+  match x { Some(n) => use(n), None() => return 0 };
+  n
+  ```
+
+  becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
+- A function whose rewritten body does not type-check keeps its returns, with a warning.
+
+The returns that remain (inside a loop, in an argument, in the value assigned to a variable, ...) are not supported: the function is not translated.
+See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
+
 ### Loops
 
 A loop (`foreach`, `while`, `repeat`) becomes a call to a *helper function* that runs it by recursion; the loop is not unrolled.
@@ -544,6 +707,30 @@ stm_exp (exp_var "count")
   instead of executing every iteration (an unrolled `foreach` over 32 bits whose body branches has up to 2^32 paths).
 
 See the tests `tests/coq-tests/loops-*`.
+
+### Patterns in function parameters
+
+A parameter that is a pattern rather than a name, such as a constructor, a struct or a nested tuple,
+becomes a fresh parameter `arg#0`, `arg#1`, …, and the body starts by matching it against the pattern.
+Parameters that are names keep their names.
+
+```sail
+newtype regidx = Regidx : bits(5)
+
+function wX_bits (Regidx(i) : regidx, data : bits(32)) = sail_zero_extend(i, 32) + data
+```
+```coq
+Definition fun_wX_bits : Stm [ "arg#0" ∷ ty.union Uregidx; "data" ∷ ty.bvec 32 ] (ty.bvec 32) :=
+  stm_match_union_alt_list Uregidx (stm_exp (exp_var "arg#0"))
+    [ existT Kregidx (MkAlt (pat_var "i") (* the body *)) ]
+    Logic.I.
+```
+
+- A `newtype` is a union with one constructor, here `Uregidx`; it is not erased.
+- Patterns that can fail to match (a literal, one constructor of several) never reach this step:
+  Sail's own rewrites turn them into a match with a failure branch, on a parameter `merge#var` or `p0#`.
+
+See the tests `tests/coq-tests/parameter-pattern-*`.
 
 ### `$include`
 

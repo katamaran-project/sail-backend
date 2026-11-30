@@ -15,12 +15,14 @@ A Sail plugin (`sail --katamaran`) that translates Sail ISA models to µSail, th
 - **In a multi-repository workspace**, use the sibling worktrees, not the main checkouts, and pass their paths explicitly.
 - **No bare `git stash`**: the stash is shared by all worktrees. Use a WIP commit instead.
 - **No macOS `make`**: always `gmake` (GNU make 4 or later).
+- **No bare `dune` in a worktree** under `.claude/worktrees`: it builds the outer checkout. Use `gmake build` or `dune build --root .`.
 
 ## Habits
 
 - After a change: `dune build`, `make test`, and `make e2e` (or `tests/coq-tests/run-tests.py --test NAME` for one test).
   `--no-coq` translates only, which is much faster.
 - E2E `coqc` verdicts are cached across checkouts, so a new worktree needs no cold run.
-- Some e2e tests are expected to fail (unimplemented features); compare pass/fail counts with `tests/coq-tests/test-output/test-history.csv`.
+- E2E tests that are expected to fail (unimplemented features) live in `tests/coq-tests/expected-failing`; `make e2e` succeeds only without `FAIL` or `XPASS`.
+  An `XPASS` means: move the test out of `expected-failing` and update its `README.md`. CI runs all of this.
 - New dependency of `nanosail`: add it to `embed_in_plugin_libraries` in `sail_plugin/dune` too (order matters).
 - Logging level: `VERBOSE=0..4` (default 2).

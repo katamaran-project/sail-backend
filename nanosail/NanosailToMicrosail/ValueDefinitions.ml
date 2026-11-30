@@ -16,6 +16,8 @@ end
      {| Capability_tag := false; Capability_address := @bv.mk 32 0 I; ... |}
 
    Enum values are the constructors of the enum's inductive type.
+   Union values are the constructors of the union's inductive type, applied to the fields,
+   and values of a union translated as a sum are injections (inl or inr).
 *)
 let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
   match value with
@@ -41,6 +43,25 @@ let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
     end
   | Enum { type_identifier = _; constructor_identifier } -> begin
       GC.return @@ PP.annotate [%here] @@ Identifier.pp constructor_identifier
+    end
+  | Union { type_identifier = _; constructor_identifier; fields } -> begin
+      let* pp_fields = GC.map ~f:pp_value fields
+      in
+      let pp_constructor = Identifier.pp constructor_identifier
+      in
+      match pp_fields with
+      | [] -> GC.return @@ PP.annotate [%here] @@ pp_constructor
+      | _  -> GC.return @@ PP.annotate [%here] @@ PP.separate_horizontally ~separator:PP.space (pp_constructor :: List.map ~f:PP.(surround parens) pp_fields)
+    end
+  | Sum { side; left_type = _; right_type = _; value } -> begin
+      let* pp_inner_value = pp_value value
+      in
+      let injection =
+        match side with
+        | Left  -> "inl"
+        | Right -> "inr"
+      in
+      GC.return @@ PP.annotate [%here] @@ PP.separate_horizontally ~separator:PP.space [ PP.string injection; PP.(surround parens) pp_inner_value ]
     end
 
 

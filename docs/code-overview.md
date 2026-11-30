@@ -26,13 +26,19 @@ This top level logic resides in the `sail_plugin` project.
 
 Where things are:
 
-* `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation.
+* `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation, and lists the plugin's own rewrites, which run after Sail's.
+* `nanosail/SailRewrites/`: the plugin's own Sail-to-Sail rewrites: `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`) and `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return).
 * `nanosail/SailToNanosail/Translate/`: one translator per Sail construct. The largest is `Function.ml`, which turns Sail expressions into muSail statements and carries the expected type along.
   A loop becomes a recursive helper function (`statement_of_loop`); the `TranslationContext` collects the helpers of the function being translated, and `Translation.translate_definition_and_loop_functions` emits them before it.
+  A parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on (`ParameterPatterns.ml`).
+  For every branch, `specialise_branch` asks Sail's solver whether the branch is dead and which size variables it fixes; `BranchConstraints.ml` limits these queries to what the branch's added constraints can change (each query starts `z3`).
 * `nanosail/Ast/`: the nanosail IR. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
+  With `preserve-file-structure`, `FileStructure.ml` decides which Sail file each function belongs to and which file in `Machine/` that becomes,
+  and `ProgramModule.generate_files` splits the program into declarations, one file per Sail file, and the program module.
 * `nanosail/Configuration.ml`: the configuration options. `nanosail/Slang/`: the configuration language ([Slang](slang.md)).
 * `nanosail/Templates/`: evaluates the `(*< ... >*)` blocks in templates; `Prelude.ml` defines the Slang functions they call (`base-translation`, `program-translation`, ...).
+  `AdditionalFiles.ml` writes the files of `preserve-file-structure` that no template produces (`machine_decl.v`, `Machine/*.v`), once all templates are processed.
 * `nanosail/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
 
 ## `Ast` Module
