@@ -70,6 +70,8 @@ and value_of_bitvector_expression
      | Bitvector _ -> TC.not_yet_implemented [%here] location
      | Record _    -> TC.not_yet_implemented [%here] location
      | Enum _      -> TC.not_yet_implemented [%here] location
+     | Union _     -> TC.not_yet_implemented [%here] location
+     | Sum _       -> TC.not_yet_implemented [%here] location
   in
   let* bitvector_values = TC.map ~f:value_of_expression bitvector_elements
   in
@@ -159,7 +161,157 @@ let rec value_of_sail_value
   | V_list _         -> TC.not_yet_implemented ~message:"list value"   [%here] location
   | V_real _         -> TC.not_yet_implemented ~message:"real value"   [%here] location
   | V_ref _          -> TC.not_yet_implemented ~message:"reference"    [%here] location
-  | V_ctor (_, _)    -> TC.not_yet_implemented ~message:"union value"  [%here] location
+  | V_ctor (constructor_identifier, arguments) -> value_of_union_value env location typ constructor_identifier arguments
+
+
+(*
+   Converts a constructor value computed by Sail's interpreter.
+
+   The interpreter gives the constructor's arguments as a list, one per element of a tuple payload
+   ([V_unit] for a constructor of unit). A union translated as a sum (translate-union-as-sum, such as option)
+   gives a Sum value; other unions give a Union value, whose fields are flattened as in the union's definition.
+*)
+and value_of_union_value
+      (env                    : Libsail.Type_check.env)
+      (location               : S.l                   )
+      (typ                    : S.typ                 )
+      (constructor_identifier : S.id                  )
+      (arguments              : S.value list          ) : Ast.Value.t TC.t
+  =
+  let S.Typ_aux (unwrapped_type, _) = Libsail.Type_check.Env.expand_synonyms env typ
+  in
+  let union_type : (S.id * S.typ_arg list) option =
+    match unwrapped_type with
+    | Typ_id identifier                -> Some (identifier, [])
+    | Typ_app (identifier, arguments)  -> Some (identifier, arguments)
+    | Typ_internal_unknown
+    | Typ_var _
+    | Typ_fn (_, _)
+    | Typ_bidir (_, _)
+    | Typ_tuple _
+    | Typ_exist (_, _, _)              -> None
+  in
+  match union_type with
+  | None -> TC.fail [%here] "union value whose type is not a union type"
+  | Some (union_identifier, type_arguments) -> begin
+      match Libsail.Ast_compare.Bindings.find_opt union_identifier (Libsail.Type_check.Env.get_variants env) with
+      | None -> TC.fail [%here] "union value whose type is not a union type"
+      | Some (type_quantifier, constructors) -> begin
+          let has_identifier (S.Tu_aux (Tu_ty_id (_, identifier), _) : S.type_union) : bool =
+            Libsail.Ast_compare.Id.compare identifier constructor_identifier = 0
+          in
+          (* the payload's type, with the union's type parameters replaced by the type's arguments *)
+          let* payload_type : S.typ =
+            match List.find_opt has_identifier constructors with
+            | None -> TC.fail [%here] "union value with an unknown constructor"
+            | Some (S.Tu_aux (Tu_ty_id (payload_type, _), _)) -> begin
+                let parameters = List.map Libsail.Ast_util.kopt_kid (Libsail.Ast_util.quant_kopts type_quantifier)
+                in
+                if
+                  List.length parameters <> List.length type_arguments
+                then
+                  TC.fail [%here] "union type with a different number of arguments than its definition has parameters"
+                else
+                  TC.return @@ List.fold_left2 (fun payload_type kid argument -> Libsail.Ast_util.typ_subst kid argument payload_type) payload_type parameters type_arguments
+              end
+          in
+          (* flattened as the union's definition flattens them (Variant.translate_regular_variant), by the translated type *)
+          let* field_types : S.typ list =
+            let* translated_payload_type = Type.translate_type payload_type
+            in
+            match translated_payload_type with
+            | Unit     -> TC.return []
+            | Tuple _  -> begin
+                let S.Typ_aux (unwrapped_payload_type, _) = Libsail.Type_check.Env.expand_synonyms env payload_type
+                in
+                match unwrapped_payload_type with
+                | Typ_tuple types      -> TC.return types
+                | Typ_internal_unknown
+                | Typ_id _
+                | Typ_var _
+                | Typ_fn (_, _)
+                | Typ_bidir (_, _)
+                | Typ_app (_, _)
+                | Typ_exist (_, _, _)  -> TC.fail [%here] "union constructor whose payload translates to a tuple but is no Sail tuple"
+              end
+            | Int _
+            | Bool
+            | String
+            | Bit
+            | List _
+            | Enum _
+            | Bitvector _
+            | Sum (_, _)
+            | Variant _
+            | Record _
+            | Application (_, _)
+            | Alias (_, _)
+            | Range (_, _)
+            | Function _
+            | TypeVariable _
+            | Nat
+            | Vector (_, _)
+            | Implicit _ -> TC.return [ payload_type ]
+          in
+          let* field_values : S.value list =
+            match field_types, arguments with
+            | [], []                                                               -> TC.return []
+            | [], [ V_unit ]                                                       -> TC.return []
+            | _ , _ when List.length field_types = List.length arguments           -> TC.return arguments
+            | _ , [ V_tuple elements ] when List.length field_types = List.length elements -> TC.return elements
+            | _ , _                                                                -> TC.fail [%here] "union value whose arguments do not match its constructor"
+          in
+          let* fields : Ast.Value.t list =
+            TC.map ~f:(fun (field_type, field_value) -> value_of_sail_value env location field_type field_value) (List.combine field_types field_values)
+          in
+          let* type_identifier        = Identifier.translate_identifier [%here] union_identifier
+          and* constructor_identifier = Identifier.translate_identifier [%here] constructor_identifier
+          in
+          match Configuration.sum_union_for type_identifier with
+          | Some sum_union -> begin
+              let* side : Ast.SumSide.t =
+                if Ast.Identifier.equal constructor_identifier sum_union.left_constructor then TC.return Ast.SumSide.Left
+                else if Ast.Identifier.equal constructor_identifier sum_union.right_constructor then TC.return Ast.SumSide.Right
+                else TC.fail [%here] "value of a union translated as a sum with a constructor that is neither side"
+              in
+              (* each side of the sum holds one value: unit for a constructor of unit (see Variant.translate_sum) *)
+              let* value : Ast.Value.t =
+                match fields with
+                | []        -> TC.return Ast.Value.Unit
+                | [ field ] -> TC.return field
+                | _         -> TC.not_yet_implemented ~message:"value of a sum whose side holds a tuple" [%here] location
+              in
+              let* translated_type = Type.translate_type typ
+              in
+              match translated_type with
+              | Sum (left_type, right_type) -> TC.return @@ Ast.Value.Sum { side; left_type; right_type; value }
+              | Int _
+              | Bool
+              | String
+              | Bit
+              | List _
+              | Unit
+              | Enum _
+              | Bitvector _
+              | Tuple _
+              | Variant _
+              | Record _
+              | Application (_, _)
+              | Alias (_, _)
+              | Range (_, _)
+              | Function _
+              | TypeVariable _
+              | Nat
+              | Vector (_, _)
+              | Implicit _ -> TC.fail [%here] "value of a union translated as a sum whose type is not a sum"
+            end
+          | None -> begin
+              match type_arguments with
+              | [] -> TC.return @@ Ast.Value.Union { type_identifier; constructor_identifier; fields }
+              | _  -> TC.not_yet_implemented ~message:"value of a parameterised union type" [%here] location
+            end
+        end
+    end
 
 
 (*

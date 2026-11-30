@@ -23,6 +23,7 @@ let tests =
     ConstantTypeConditionalsTests.test_suite;
     ParameterPatternsTests.test_suite;
     BranchConstraintsTests.test_suite;
+    UnionValueTests.test_suite;
     FileStructureTests.test_suite;
     AdditionalFilesTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;
