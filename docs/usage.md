@@ -760,6 +760,28 @@ Definition fun_wX_bits : Stm [ "arg#0" ∷ ty.union Uregidx; "data" ∷ ty.bvec 
 
 See the tests `tests/coq-tests/parameter-pattern-*`.
 
+### Source locations
+
+Sail puts the paths of its files into strings, as it got them on its command line: `__FILE__`, `__LOC__`, the message of an `assert` without one,
+and the `assert` it adds to a match that is not exhaustive (`"Pattern match failure at ..."`).
+The translation writes these paths relative to the model, so that the generated Rocq is the same wherever the Sail files are:
+
+- a file of Sail's library (included with `$include <...>`) as in its `$include`: `<vector_dec.sail>`;
+- any other file relative to the model's root: the longest common directory of the model's files (those with definitions or expressions, other than the library's).
+  The root is not where Sail runs, so that the output also does not depend on how the files are given (absolute, or relative to some directory).
+
+```coq
+(* sail --katamaran ... /home/user/cheriot-sail/src/*.sail /home/user/cheriot-sail/sail-riscv/model/main.sail *)
+stm_assert (exp_var "ga#3328") (exp_string "sail-riscv/model/riscv_insts_zbkb.sail:47.27-47.28")
+```
+
+- The plugin's rewrite `relative_source_paths` does this in the string literals of the AST.
+  The Sail location of an untranslated definition (the template variable `untranslated-definitions`) is written the same way.
+- A path counts only as a whole, not as part of a longer file name.
+- Sail's and the plugin's own messages (errors, warnings, logs) and the AST of [`annotate-functions-with-ast`](#annotate-functions-with-ast) keep the paths as given.
+
+See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/nanosail-tests/SourcePathsTests.ml`.
+
 ## Template Files
 
 The option [`templates`](#templates) names the template files; each one produces an output file.

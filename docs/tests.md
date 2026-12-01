@@ -206,7 +206,7 @@ The run directories are not tracked by Git.
 
 ## Template Tests
 
-`tests/template-tests` holds one test per subdirectory: Sail translates its `model.sail`, and every file in its `expected/`
+`tests/template-tests` holds one test per subdirectory: Sail translates its `model.sail` (given by its absolute path, so that the output must not depend on where the checkout is), and every file in its `expected/`
 (usually just `microsail.v`) must be generated identically.
 A directory in `expected/` (such as `Machine/` for [`preserve-file-structure`](usage.md#preserve-file-structure), in test `006`)
 must not get other `.v` files.

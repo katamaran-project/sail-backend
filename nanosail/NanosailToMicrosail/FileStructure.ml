@@ -118,44 +118,6 @@ let module_name_of_path (path : string) : string =
 
 
 (*
-   The components of a path, made absolute with current_directory if it is relative,
-   without . and with .. resolved (without looking at the file system, so not through symbolic links).
-*)
-let components_of_path
-    ~(current_directory : string)
-    (path               : string) : string list
-  =
-  let absolute =
-    if Stdlib.Filename.is_relative path then Stdlib.Filename.concat current_directory path else path
-  in
-  List.rev @@ List.fold (String.split absolute ~on:'/') ~init:[] ~f:(fun reversed component ->
-      match component with
-      | ""   -> reversed
-      | "."  -> reversed
-      | ".." -> Option.value ~default:[] @@ List.tl reversed
-      | name -> name :: reversed
-    )
-
-
-let rec common_prefix (components_1 : string list) (components_2 : string list) : string list =
-  match components_1, components_2 with
-  | first_1 :: rest_1, first_2 :: rest_2 when String.equal first_1 first_2 -> first_1 :: common_prefix rest_1 rest_2
-  | _ :: _, _ :: _ -> []
-  | [], _          -> []
-  | _ :: _, []     -> []
-
-
-(* The longest common directory of files, given as components *)
-let common_directory (files : string list list) : string list =
-  let directory (file : string list) : string list =
-    Option.value ~default:[] @@ List.drop_last file
-  in
-  match List.map files ~f:directory with
-  | []                   -> []
-  | first :: directories -> List.fold directories ~init:first ~f:common_prefix
-
-
-(*
    The root that the directories of the Sail files are relative to: root if it is given
    (relative to the current directory), and otherwise the longest common directory of the files.
 *)
@@ -165,43 +127,8 @@ let root_directory
     (files              : string list  ) : string list
   =
   match root with
-  | Some root -> components_of_path ~current_directory root
-  | None      -> common_directory @@ List.map files ~f:(components_of_path ~current_directory)
-
-
-(*
-   The directories that hold Sail's library (the files included with $include <...>).
-   Sail looks for them in $SAIL_DIR/lib, or else in the share/sail/lib directory of its
-   installation, which is next to the share/libsail directory that holds its plugins.
-*)
-let library_directories () : string list =
-  let from_environment =
-    match Stdlib.Sys.getenv_opt "SAIL_DIR" with
-    | Some sail_directory -> [ Stdlib.Filename.concat sail_directory "lib" ]
-    | None                -> []
-  and from_installation =
-    (* each plugin directory is <prefix>/share/libsail/plugins *)
-    List.map Libsail.Libsail_sites.Sites.plugins ~f:(fun plugin_directory ->
-        let share_directory = Stdlib.Filename.dirname @@ Stdlib.Filename.dirname plugin_directory
-        in
-        Stdlib.Filename.concat (Stdlib.Filename.concat share_directory "sail") "lib"
-      )
-  in
-  List.append from_environment from_installation
-
-
-let is_in_directory ~(directory : string) (path : string) : bool =
-  let directory =
-    if String.is_suffix directory ~suffix:"/" then directory else directory ^ "/"
-  in
-  String.is_prefix path ~prefix:directory
-
-
-let is_library_file
-    ~(library_directories : string list)
-    (path                 : string     ) : bool
-  =
-  List.exists library_directories ~f:(fun directory -> is_in_directory ~directory path)
+  | Some root -> SourcePaths.components_of_path ~current_directory root
+  | None      -> SourcePaths.common_directory @@ List.map files ~f:(SourcePaths.components_of_path ~current_directory)
 
 
 (*
@@ -218,11 +145,11 @@ let destination_of_file
   | None      -> Assembly
   | Some path -> begin
       if
-        is_library_file ~library_directories path
+        SourcePaths.is_library_file ~library_directories path
       then
         Assembly
       else begin
-        let components = components_of_path ~current_directory path
+        let components = SourcePaths.components_of_path ~current_directory path
         in
         let relative =
           if List.is_prefix components ~prefix:root ~equal:String.equal
@@ -244,23 +171,6 @@ let destination_of_file
             path (String.concat ~sep:"/" root)
       end
     end
-
-
-(*
-   The Sail file of a location, if any. A location in one of Sail's virtual files
-   (e.g. EMPTY, which Sail uses for some definitions it generates, such as Mk_B for a bitfield B)
-   does not count.
-*)
-let file_of_location (location : Libsail.Parse_ast.l) : string option =
-  match Libsail.Reporting.loc_file location with
-  | Some handle -> begin
-      let path = Libsail.Sail_file.to_path handle
-      in
-      if Libsail.Sail_file.Path.is_virtual path
-      then None
-      else Some (Libsail.Sail_file.Path.to_string path)
-    end
-  | None -> None
 
 
 (*
@@ -327,7 +237,7 @@ let match_arm_locations (body : Sail.type_annotation Libsail.Ast.exp) : Libsail.
 let file_of_sail_definition (sail_definition : Sail.sail_definition) : string option =
   let Libsail.Ast.DEF_aux (unwrapped_definition, annotation) = sail_definition
   in
-  let file_of_definition = file_of_location annotation.loc
+  let file_of_definition = SourcePaths.file_of_location annotation.loc
   in
   let files_of_parts : string list =
     match unwrapped_definition with
@@ -339,7 +249,7 @@ let file_of_sail_definition (sail_definition : Sail.sail_definition) : string op
               clause_annotation.loc :: match_arm_locations body
             )
         in
-        List.dedup_and_sort ~compare:String.compare @@ List.filter_map locations ~f:file_of_location
+        List.dedup_and_sort ~compare:String.compare @@ List.filter_map locations ~f:SourcePaths.file_of_location
       end
     | DEF_type _                 -> []
     | DEF_mapdef _               -> []
