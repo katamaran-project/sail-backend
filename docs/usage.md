@@ -310,6 +310,8 @@ Annotates functions with the nanosail AST.
 - `(inline-definitions-in-notations false)`: on by default. Inlines definitions; added because Coq could not derive `NoConfusionHom` for `Reg` automatically (see `tests/coq-tests/no-confusion-hom`).
 - `(pattern-tree-max-permutations 10000)`: the number of orderings tried when translating a `match`; see `SailToNanosail.Translate.Match`.
 - `(polymorphic-function-max-copies 2)`: a function polymorphic in a union's type parameter (`forall ('a : Type). MemoryAccessType('a) -> bool`) that is called at no more types than this is copied once per type; called at more, each call is inlined. 2 by default; 0 inlines every call. See [functions polymorphic in a width or a type](#functions-polymorphic-in-a-width-or-a-type) and `SailToNanosail.UnionInstances`.
+- `(enumerate-runtime-sizes)` or `(enumerate-runtime-sizes execute_LOAD execute_STORE)`: copies the statements that depend on a size known only at run time once per value of the size, in every function or only in the listed ones. Off by default. See [sizes known only at run time](#sizes-known-only-at-run-time).
+- `(enumerate-runtime-sizes-max-values 8)`: the most values such a size may take to be enumerated; 8 by default.
 - `(template-block-delimiters "(*<" ">*)")`: the lines that start and end a template block.
 
 ### `monomorphize`
@@ -581,6 +583,47 @@ See the tests `tests/coq-tests/records-width-family` and `tests/coq-tests/bitvec
 
 Explicit monomorphisation (`monomorphize`) is unaffected.
 See the tests `tests/coq-tests/size-parameters-implicit` and `tests/coq-tests/size-constraints-hypotheses`.
+
+### Sizes known only at run time
+
+A size can be known only at run time, such as the width of sail-riscv's LOAD instruction, a field of type `word_width = {1, 2, 4, 8}`.
+Sail gives it an existential size variable (`int('ex#)`), which Rocq cannot name: the function gets an implicit argument `{kid__ex…# : nat}`
+that no caller can supply, and whose `#` Rocq does not accept.
+
+With `(enumerate-runtime-sizes)`, the statements that depend on such a size are copied once per value it can take, with the value in place of the variable,
+as Katamaran's hand-written RiscvPmp case study does with `mem_read 1`, `mem_read 2` and `mem_read 4`:
+
+```sail
+function clause execute LOAD(imm, width) = {
+  let addr : bits(64) = sail_sign_extend(imm, 64);
+  let value = read_mem(addr, width);                // bits(8 * width)
+  x1 = sail_zero_extend(value, 64);
+  true
+}
+```
+
+becomes
+
+```sail
+function execute_LOAD(imm, width) = {
+  let addr : bits(64) = sail_sign_extend(imm, 64);
+  if width == 1 then { let value = read_mem(addr, 1); x1 = sail_zero_extend(value, 64); true }
+  else if width == 2 then { ... 2 ... }
+  else if width == 4 then { ... 4 ... }
+  else if width == 8 then { ... 8 ... }
+  else { assert(false, "unreachable: width has no other value"); exit(()) }
+}
+```
+
+- Only in the listed functions, if the option lists any (the names of the Sail functions: the clause `execute LOAD` is the function `execute_LOAD`).
+- The sizes considered are those of variables that a parameter, a `let` or a match arm binds, and that appear in a type other than an integer or a boolean (a bitvector, the result of a call).
+  A size used only as an integer is left as it is: `ty.int` has no index.
+- The copies cover the statements from the first one that uses the variable to the end of the one that contains its last use (inside the body of a `let` if all uses are there).
+- The values are those Sail's solver does not rule out between the bounds it proves, at most `(enumerate-runtime-sizes-max-values N)` (8 by default).
+- A size with more values or without bounds, a variable that the copied statements bind again, or copies that do not type-check leave the function as it is, with a warning;
+  if the function is then not translated, the reason is added to its message in the list of untranslated definitions.
+
+See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed` and `tests/nanosail-tests/RuntimeSizesTests.ml`.
 
 ### Exceptions
 

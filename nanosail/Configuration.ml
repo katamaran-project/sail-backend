@@ -197,6 +197,39 @@ let pattern_tree_maximum_permutations = Setting.mk 1000
 let polymorphic_function_maximum_copies = Setting.mk 2
 
 (*
+   Which functions get their sizes that are only known at run time enumerated (see SailRewrites.RuntimeSizes).
+   Such a size, like the width of sail-riscv's LOAD instruction (width : {1, 2, 4, 8}), is an existential
+   that Rocq cannot name; the statements that depend on it are then copied once per value it can take:
+
+     (enumerate-runtime-sizes)                              every function
+     (enumerate-runtime-sizes execute_LOAD execute_STORE)   only these functions
+
+   Off by default.
+*)
+module RuntimeSizeEnumeration = struct
+  type t =
+    | Off
+    | AllFunctions
+    | Functions of Base.Set.M(Base.String).t
+
+  let applies_to (enumeration : t) (function_name : string) : bool =
+    match enumeration with
+    | Off                 -> false
+    | AllFunctions        -> true
+    | Functions functions -> Base.Set.mem functions function_name
+end
+
+let runtime_size_enumeration = Setting.mk RuntimeSizeEnumeration.Off
+
+(*
+   The most values a size may take for enumerate-runtime-sizes to copy the statements that depend on it;
+   a size with more values is left as it is, with a warning.
+
+     (enumerate-runtime-sizes-max-values 16)
+*)
+let runtime_size_maximum_values = Setting.mk 8
+
+(*
    Annotate muSail definitions with their corresponding Sail definition.
 
    The following Sail code
@@ -594,6 +627,17 @@ module Reader = struct
             in
             if maximum < 0 then error location @@ Printf.sprintf "%s takes a number of copies, at least 0, not %d" option maximum;
             Setting.set polymorphic_function_maximum_copies maximum
+          end
+        | "enumerate-runtime-sizes" -> begin
+            match names arguments with
+            | []        -> Setting.set runtime_size_enumeration AllFunctions
+            | functions -> Setting.set runtime_size_enumeration (Functions (Base.Set.of_list (module Base.String) functions))
+          end
+        | "enumerate-runtime-sizes-max-values" -> begin
+            let maximum = integer option location arguments
+            in
+            if maximum < 1 then error location @@ Printf.sprintf "%s takes a number of values, at least 1, not %d" option maximum;
+            Setting.set runtime_size_maximum_values maximum
           end
         | "template-block-delimiters"     -> begin
             match arguments with

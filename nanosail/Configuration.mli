@@ -26,6 +26,11 @@ module FunctionExclusion :
     val equal : t -> t -> bool
     val configuration_name : t -> string
   end
+module RuntimeSizeEnumeration :
+  sig
+    type t = Off | AllFunctions | Functions of Base.Set.M(Base.String).t
+    val applies_to : t -> string -> bool
+  end
 module ForeignFunctionSemantics :
   sig
     type t = Given of string | Unconstrained
@@ -41,6 +46,8 @@ val verbosity_level_environment_variable : string
 val verbosity_level : LogLib.VerbosityLevel.t Setting.t
 val pattern_tree_maximum_permutations : int Setting.t
 val polymorphic_function_maximum_copies : int Setting.t
+val runtime_size_enumeration : RuntimeSizeEnumeration.t Setting.t
+val runtime_size_maximum_values : int Setting.t
 val include_original_code : bool Setting.t
 val ignore_overloads : bool Setting.t
 val ignore_default_order : bool Setting.t

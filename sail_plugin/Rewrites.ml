@@ -390,7 +390,13 @@ let plugin_rewrites : R.rewrite_sequence =
     a statement into its branches that do not return (see SailRewrites.EarlyReturns). It runs first,
     as it type-checks the functions it changes against the environment, which must agree with the AST.
   *)
-  ("fold_early_returns", Nanosail.SailRewrites.EarlyReturns.rewrite)
+  (*
+    Copies the statements that depend on a size known only at run time once per value of the size,
+    when the configuration asks for it (enumerate-runtime-sizes, see SailRewrites.RuntimeSizes).
+    It comes before fold_early_returns, so that the copies cover the statements as written.
+  *)
+  ("enumerate_runtime_sizes", Nanosail.SailRewrites.RuntimeSizes.rewrite)
+  :: ("fold_early_returns", Nanosail.SailRewrites.EarlyReturns.rewrite)
   :: ("fold_constant_type_conditionals", Nanosail.SailRewrites.ConstantTypeConditionals.rewrite)
   (* Writes the paths of the model's Sail files in string literals relative to the model (see SourcePaths) *)
   :: ("relative_source_paths", Nanosail.SailRewrites.RelativeSourcePaths.rewrite)

@@ -33,6 +33,7 @@ let tests =
     FExprTests.test_suite;
     UnionInstancesTests.test_suite;
     ExceptionsTests.test_suite;
+    RuntimeSizesTests.test_suite;
   ]
 
 

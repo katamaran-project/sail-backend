@@ -171,6 +171,35 @@ let test_polymorphic_function_max_copies =
     end
 
 
+let test_enumerate_runtime_sizes =
+  "enumerate-runtime-sizes" >:: fun _ -> begin
+      let original_enumeration = Configuration.(get runtime_size_enumeration)
+      and original_maximum     = Configuration.(get runtime_size_maximum_values)
+      in
+      Exn.protect
+        ~finally:(fun () ->
+          Configuration.(set runtime_size_enumeration) original_enumeration;
+          Configuration.(set runtime_size_maximum_values) original_maximum)
+        ~f:(fun () ->
+          let applies_to name = Configuration.(RuntimeSizeEnumeration.applies_to (get runtime_size_enumeration) name)
+          and maximum () = Configuration.(get runtime_size_maximum_values)
+          and contains message part = check_bool (Printf.sprintf "%S contains %S" message part) true (String.is_substring message ~substring:part)
+          in
+          check_bool "off by default" false (applies_to "execute_LOAD");
+          assert_equal ~printer:Int.to_string ~msg:"default maximum" 8 original_maximum;
+          load_configuration "(enumerate-runtime-sizes)";
+          check_bool "without a list: every function" true (applies_to "execute_LOAD" && applies_to "anything");
+          load_configuration "(enumerate-runtime-sizes execute_LOAD execute_STORE)";
+          check_bool "a listed function" true (applies_to "execute_STORE");
+          check_bool "a function that is not listed" false (applies_to "transform");
+          load_configuration "(enumerate-runtime-sizes-max-values 16)";
+          assert_equal ~printer:Int.to_string ~msg:"maximum set" 16 (maximum ());
+          contains (failure_message (fun () -> load_configuration "(enumerate-runtime-sizes-max-values 0)")) "at least 1";
+          contains (failure_message (fun () -> load_configuration "(enumerate-runtime-sizes-max-values many)")) "takes an integer";
+          assert_equal ~printer:Int.to_string ~msg:"an invalid value changes nothing" 16 (maximum ()))
+    end
+
+
 let test_suite =
   "configuration" >::: [
     test_patterns;
@@ -180,4 +209,5 @@ let test_suite =
     test_include;
     test_errors;
     test_polymorphic_function_max_copies;
+    test_enumerate_runtime_sizes;
   ]
