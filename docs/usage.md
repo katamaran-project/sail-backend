@@ -542,6 +542,9 @@ Sail's constraints on the widths become one implicit hypothesis, a boolean over 
 - Only the conjuncts that mention a width; their other size variables (`kid__n`, only in `int('n)`) become parameters too.
 - Rocq proves the hypothesis at each call by type class search: Katamaran's hint computes it at concrete widths; the generated hint `sail_constraint` proves it with `lia` from the hypotheses in scope. It proves side conditions in the body the same way (a slice `data[15 .. 0]`).
 - A size variable that Rocq cannot infer is passed by name, from the argument of type `int('n)`: `stm_call (store_bytes (kid__n := 4)) ...`.
+  So is a size variable that only the result type mentions, when its size is known: Rocq would infer it from the type the context expects, but a `match` on the result fixes none.
+  Its size comes from an argument or from an equation of the constraints: `vmem_read(..., 1, ...)` with `'p8_times_width == 8 * 'width` becomes `stm_call (vmem_read (kid__p8_times_width := 8) (kid__width := 1)) ...`.
+  It is passed only at a constant size: a size over the caller's own size variables (`8 * kid__n`) need not be the same term as the type the context expects (`kid__p8_times_n`).
 - In a branch where Sail's flow typing fixes a size variable (`if width == 4`), the branch is translated at that value:
   a `match` on `PeanoNat.Nat.eq_dec kid__n 4` gives the equality, each variable whose type mentions it is rebound with `sail_cast`, and the other arm (unreachable for Sail) is `stm_fail`.
   A branch fact that fixes no value (`if width <= 8`) is decided with `sail_decide`, so that `lia` can use it.

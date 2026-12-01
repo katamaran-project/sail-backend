@@ -30,6 +30,18 @@ let pp_callee_term (callee : callee) : PP.t =
 
      (store_bytes (kid__n := 4))
 
+   A size variable that only the callee's result type mentions is passed by name too, at a constant size:
+   Rocq would infer it from the type the context expects, but not every context fixes one. With
+
+     val read : forall 'n 'p, 'n in {1, 2, 4} & 'p == 8 * 'n. int('n) -> option(bits('p))
+
+   the result of read(2) may be matched (stm_match_sum) and its value passed to a function that is
+   polymorphic in the width of its argument, neither of which fixes 'p. The call becomes
+
+     (read (kid__p := 16) (kid__n := 2))
+
+   with the size of 'p computed from the equation 'p == 8 * 'n.
+
    A size variable whose instantiation is not known this way (or mentions a size variable that is not
    in scope) is left to Rocq, which reports it.
 *)
@@ -48,9 +60,13 @@ let pp_callee
       let signature =
         TypeLevelParameters.of_function function_definition
       in
-      let not_inferable =
+      let in_parameter_types : Ast.Identifier.t list =
+        List.map ~f:fst @@ TypeLevelParameters.of_types (List.map ~f:snd function_definition.function_type.parameters)
+      in
+      (* the size variables that no parameter type mentions: not inferable at all, or only from the result type *)
+      let passed =
         List.filter signature.parameters ~f:(fun (identifier, _) ->
-            not (List.mem signature.inferable identifier ~equal:Ast.Identifier.equal)
+            not (List.mem in_parameter_types identifier ~equal:Ast.Identifier.equal)
           )
       in
       (* the sizes of the callee's size variables that its parameter types show, from the arguments' types *)
@@ -76,14 +92,50 @@ let pp_callee
         List.Assoc.find shown ~equal:Ast.Identifier.equal identifier
       in
       (*
-         The instantiation of a size variable Rocq cannot infer, printed: shown by an int('n) argument,
-         or derived from an equation 'p == c * 'n of the callee's hypotheses and a shown 'p, as p / c.
+         The size of 'p from an equation 'p == e of the callee's hypotheses, such as 'p == 8 * 'width,
+         if every size variable of e is shown: e with their sizes.
+      *)
+      let computed_size (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t option =
+        let compute (variable_side : Ast.Numeric.Expression.t) (expression_side : Ast.Numeric.Expression.t) : Ast.Numeric.Expression.t option =
+          match variable_side with
+          | Var identifier' when Ast.Identifier.equal identifier identifier' -> begin
+              let sizes = List.map (TypeLevelParameters.numeric_variables expression_side) ~f:(fun variable -> (variable, shown_size variable))
+              in
+              if
+                List.for_all sizes ~f:(fun (_, size) -> Option.is_some size)
+              then
+                Some (Ast.Numeric.Expression.simplify @@ Ast.Numeric.Expression.substitute (fun variable ->
+                    match List.Assoc.find sizes ~equal:Ast.Identifier.equal variable with
+                    | Some (Some size)  -> size
+                    | Some None | None  -> Ast.Numeric.Expression.Var variable
+                  ) expression_side)
+              else
+                None
+            end
+          | Constant _ | BinaryOperation (_, _, _) | Neg _ | PowerOf2 _ | Var _ | Id _ -> None
+        in
+        List.find_map signature.hypotheses ~f:(fun hypothesis ->
+            match hypothesis with
+            | Equal (NumericExpression left, NumericExpression right) -> begin
+                match compute left right with
+                | Some size -> Some size
+                | None      -> compute right left
+              end
+            | Equal ((Type _ | Bool _ | NumericExpression _), _)
+            | True | False | NotEqual (_, _) | GreaterThanOrEqualTo (_, _) | GreaterThan (_, _) | LessThanOrEqualTo (_, _)
+            | LessThan (_, _) | Set (_, _) | Or (_, _) | And (_, _) | App (_, _) | Var _ -> None
+          )
+      in
+      (*
+         The instantiation of a size variable passed by name, printed: shown by an argument;
+         derived from an equation 'p == c * 'n of the callee's hypotheses and a shown 'p, as p / c;
+         or computed from an equation 'p == e (see computed_size).
       *)
       let instantiation (identifier : Ast.Identifier.t) : (Ast.Numeric.Expression.t * Z.t option) option =
         match shown_size identifier with
         | Some size -> Some (size, None)
         | None      -> begin
-            List.find_map signature.hypotheses ~f:(fun hypothesis ->
+            let derived = List.find_map signature.hypotheses ~f:(fun hypothesis ->
                 let derive (product_side : Ast.Numeric.Expression.t) (other_side : Ast.Numeric.Expression.t) =
                   match product_side, other_side with
                   | (BinaryOperation (Mul, Constant factor, Var identifier') | BinaryOperation (Mul, Var identifier', Constant factor)), Var multiple
@@ -105,6 +157,10 @@ let pp_callee
                   end
                 | _ -> None
               )
+            in
+            match derived with
+            | Some derived -> Some derived
+            | None         -> Option.map (computed_size identifier) ~f:(fun size -> (size, None))
           end
       in
       let* bound = GC.get_bound_type_level_identifiers
@@ -116,10 +172,27 @@ let pp_callee
             | None       -> false
           )
       in
+      (*
+         A size variable that only the result type mentions is passed only at a constant size.
+         Rocq checks the size against the type the context expects, and a size over the caller's
+         own size variables need not be the same term. In
+
+           val read_bytes : forall 'n 'p, 'n in {1, 2, 4} & 'p == 8 * 'n. int('n) -> option(bits('p))
+           function read_bytes(width) = read(width)
+
+         the context expects ty.bvec kid__p, the caller's result type, while read's size would be
+         (kid__p := 8 * kid__n): equal only by the caller's hypothesis, not by computation.
+         Rocq infers such a size from the context.
+      *)
+      let is_result_only (identifier : Ast.Identifier.t) : bool =
+        List.mem signature.inferable identifier ~equal:Ast.Identifier.equal
+      and is_constant (size : Ast.Numeric.Expression.t) : bool =
+        List.is_empty (TypeLevelParameters.numeric_variables size)
+      in
       let* named_arguments =
-        GC.map not_inferable ~f:(fun (identifier, _) ->
+        GC.map passed ~f:(fun (identifier, _) ->
             match instantiation identifier with
-            | Some (size, divisor) when in_scope size -> begin
+            | Some (size, divisor) when in_scope size && (is_constant size || not (is_result_only identifier)) -> begin
                 let* pp_size = Numeric.Expression.pp size
                 in
                 let pp_size =
