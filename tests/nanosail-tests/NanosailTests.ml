@@ -30,6 +30,7 @@ let tests =
     FunctionCallPrettyPrintingTests.test_suite;
     StatementEqualityTests.test_suite;
     FExprTests.test_suite;
+    UnionInstancesTests.test_suite;
   ]
 
 

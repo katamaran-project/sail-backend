@@ -280,6 +280,22 @@ let translate_definition (sail_definition : Sail.sail_definition) : (Sail.sail_d
         in
         TC.log [%here] Logging.info message
       in
+      (* a function used at one or two types is copied per type; inlining is only the fallback *)
+      let* () =
+        match Option.bind (UnionInstances.definition_name sail_definition) ~f:(fun name -> UnionInstances.copy_error union_instances (Libsail.Ast_util.mk_id name)) with
+        | None        -> TC.return ()
+        | Some reason -> begin
+            let message = lazy begin
+              PP.vertical [
+                PP.string "Could not copy this function per type, so its calls are inlined instead";
+                PP.string reason;
+                pp_sail_definition
+              ]
+            end
+            in
+            TC.log [%here] Logging.warning message
+          end
+      in
       TC.return (sail_definition, Ast.Definition.IgnoredDefinition)
     else begin
       translate_with_recovery sail_definition begin
@@ -413,7 +429,10 @@ let translate_indexed_definition ((index, sail_definition) : int * Sail.sail_def
   in
   let* copies = TC.map ~f:translate_union_instance (UnionInstances.instances_after union_instances index)
   in
-  TC.return @@ translated @ List.concat copies
+  (* copies of functions whose type is defined by this definition, after the union's copy at that type *)
+  let* function_copies = TC.map ~f:translate_definition_and_loop_functions (UnionInstances.copies_after union_instances index)
+  in
+  TC.return @@ translated @ List.concat copies @ List.concat function_copies
 
 
 (*

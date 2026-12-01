@@ -3065,18 +3065,37 @@ let replace_calls_by_values (expression : Sail.type_annotation S.exp) : Sail.typ
 
 
 (*
-   Inlines each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect):
+   Rewrites each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect),
+   which muSail cannot define once for all types:
 
-     MemoryOpResult_drop_meta(r)    becomes    let r' : ... = r in match r' { MemValue((v, m)) => MemValue(v), ... }
+   - The function has two copies, one per type: the call goes to the copy at the call's type.
 
-   with the function's parameter pattern and body, type-checked again at the call's type in the call's
-   environment, so that the union instances are those of the call. A call that does not type-check stays.
+       is_val(r)    with r : Res(bool)    becomes    is_val_bool(r)
+
+   - The function's calls are inlined: the call becomes the function's parameter pattern and body,
+
+       MemoryOpResult_drop_meta(r)    becomes    let r' : ... = r in match r' { MemValue((v, m)) => MemValue(v), ... }
+
+     type-checked again at the call's type in the call's environment, so that the union instances are those
+     of the call. The function's type variables are replaced by the call's type arguments in the annotations
+     of the pattern and body (see UnionInstances.substitute_in_pattern_annotations).
+
+   - The function has one copy: the call stays, as the copy keeps the function's name.
+
+   A call that does not type-check, inlined or as a call to a copy, stays as it is, but no definition has its name:
+   the result lists these calls with Sail's reason, so that the caller is reported as not translated.
 *)
-let inline_calls
+let specialise_polymorphic_calls
     (union_instances : UnionInstances.t                  )
-    (expression      : Sail.type_annotation S.exp        ) : Sail.type_annotation S.exp
+    (expression      : Sail.type_annotation S.exp        ) : Sail.type_annotation S.exp * string list
   =
   let module TypeCheck = Libsail.Type_check
+  in
+  let failures : string list ref = ref []
+  in
+  let fail (identifier : S.id) (what : string) (exception_ : exn) (original : Sail.type_annotation S.exp) : Sail.type_annotation S.exp =
+    failures := Printf.sprintf "%s %s: %s" what (S.string_of_id identifier) (UnionInstances.describe_exception exception_) :: !failures;
+    original
   in
   let rewrite
       (unwrapped_expression : Sail.type_annotation S.exp_aux)
@@ -3096,7 +3115,7 @@ let inline_calls
             let environment = TypeCheck.Env.update_val_spec copy_identifier (type_quantifier, typ) (TypeCheck.env_of_annot annotation)
             in
             try TypeCheck.check_exp environment (Libsail.Ast_util.mk_exp (S.E_app (copy_identifier, List.map ~f:typed arguments))) (TypeCheck.typ_of_annot annotation)
-            with _ -> original
+            with exception_ -> fail identifier "the call to a copy of" exception_ original
           end
       end
     | S.E_app (identifier, arguments) -> begin
@@ -3112,16 +3131,37 @@ let inline_calls
               | [ single ] -> typed single
               | several    -> Libsail.Ast_util.mk_exp (S.E_tuple (List.map ~f:typed several))
             in
+            (* the type arguments of the call, e.g., 'a := payload for is_load(x) with x : Access(payload) *)
+            let type_arguments : (S.kid * S.typ_arg) list =
+              let instantiation =
+                try Libsail.Ast_compare.KBindings.bindings (TypeCheck.instantiation_of original) with _ -> []
+              in
+              List.filter instantiation ~f:(fun (_kid, S.A_aux (argument, _location)) ->
+                  match argument with
+                  | A_typ _            -> true
+                  | A_nexp _ | A_bool _ -> false
+                )
+            in
+            let pattern =
+              List.fold type_arguments ~init:(TypeCheck.strip_pat pattern) ~f:(fun pattern (kid, argument) ->
+                  UnionInstances.substitute_in_pattern_annotations kid argument pattern)
+            and body =
+              List.fold type_arguments ~init:(TypeCheck.strip_exp body) ~f:(fun body (kid, argument) ->
+                  UnionInstances.substitute_in_expression_annotations kid argument body)
+            in
             let inlined =
-              Libsail.Ast_util.mk_exp (S.E_let (TypeCheck.strip_pat pattern, argument, TypeCheck.strip_exp body))
+              Libsail.Ast_util.mk_exp (S.E_let (pattern, argument, body))
             in
             try TypeCheck.check_exp (TypeCheck.env_of_annot annotation) inlined (TypeCheck.typ_of_annot annotation)
-            with _ -> original
+            with exception_ -> fail identifier "the inlined call to" exception_ original
           end
       end
     | _ -> original
   in
-  Libsail.Rewriter.fold_exp { Libsail.Rewriter.id_exp_alg with e_aux = (fun (unwrapped_expression, annotation) -> rewrite unwrapped_expression annotation) } expression
+  let result =
+    Libsail.Rewriter.fold_exp { Libsail.Rewriter.id_exp_alg with e_aux = (fun (unwrapped_expression, annotation) -> rewrite unwrapped_expression annotation) } expression
+  in
+  (result, List.rev !failures)
 
 
 let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.funcl) : sail_function_parts TC.t =
@@ -3153,7 +3193,15 @@ let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.f
        in
        let* union_instances = TC.union_instances
        in
-       let body        = S.anf @@ ParameterPatterns.match_demoted_parameters demoted_parameters @@ rewrite_zero_extended_low_slice @@ rewrite_zero_extended_ones @@ rewrite_truncated_zero_padding @@ rewrite_constant_conditions @@ rewrite_solved_indices @@ replace_calls_by_values @@ inline_calls union_instances body_without_messages
+       let specialised_body, specialisation_failures = specialise_polymorphic_calls union_instances body_without_messages
+       in
+       (* a call that could be neither inlined nor renamed would call a function that has no translation *)
+       let* () =
+         match specialisation_failures with
+         | []           -> TC.return ()
+         | _ :: _ as failures -> TC.not_yet_implemented ~message:(String.concat ~sep:"; " failures) [%here] location
+       in
+       let body        = S.anf @@ ParameterPatterns.match_demoted_parameters demoted_parameters @@ rewrite_zero_extended_low_slice @@ rewrite_zero_extended_ones @@ rewrite_truncated_zero_padding @@ rewrite_constant_conditions @@ rewrite_solved_indices @@ replace_calls_by_values @@ specialised_body
        (* the body's type, with widths that Sail proves equal to a size variable replaced by it (see normalise_widths) *)
        and return_type = normalise_widths (Libsail.Type_check.env_of raw_body) (Libsail.Type_check.typ_of raw_body)
        in

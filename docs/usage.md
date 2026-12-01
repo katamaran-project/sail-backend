@@ -553,7 +553,10 @@ Still, inside such a function:
 A union with a type parameter used at a bitvector of open width (`MemoryOpResult(bits('n))`) is one family indexed by the width,
 `Inductive MemoryOpResult_bits (kid__n : nat)` with the tag `Umemoryopresult_bits (kid__n : nat)`; its uses at closed widths are the family at that width.
 A function polymorphic in a type that such a union takes (`forall ('t : Type). MemoryOpResult('t) -> ...`) is copied per type it is called at when there are one or two (a single copy keeps its name), and inlined at each call otherwise.
-See the test `tests/coq-tests/unions-width-family`.
+The type variable is replaced in the annotations of its parameters and body too, so a signature written inline
+(`function is_load_store forall ('a : Type) . (access : MemoryAccessType('a)) -> bool`) works as well.
+If a call can be neither inlined nor sent to a copy, the calling function is not translated, and the reason is listed with the untranslated definitions.
+See the tests `tests/coq-tests/unions-width-family` and `tests/coq-tests/unions-type-parameter-functions-*`.
 
 A struct with one numeric parameter is a record family indexed by it, as a union width family:
 
