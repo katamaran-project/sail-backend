@@ -929,7 +929,7 @@ let specialise_branch
                   if
                     Ast.Identifier.Set.mem free_variables identifier'
                   then
-                    let* typ' = Type.translate_type typ
+                    let* typ' = Type.translate_type (normalise_widths outer_environment typ)
                     in
                     TC.return @@ Some (identifier', typ')
                   else
