@@ -3068,7 +3068,7 @@ let replace_calls_by_values (expression : Sail.type_annotation S.exp) : Sail.typ
    Rewrites each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect),
    which muSail cannot define once for all types:
 
-   - The function has two copies, one per type: the call goes to the copy at the call's type.
+   - The function has several copies, one per type: the call goes to the copy at the call's type.
 
        is_val(r)    with r : Res(bool)    becomes    is_val_bool(r)
 

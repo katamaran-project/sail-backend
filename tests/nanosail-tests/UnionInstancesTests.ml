@@ -13,7 +13,8 @@ module Identifier     = Nanosail.Ast.Identifier
 
      function is_load_store forall ('a : Type) . (access : MemoryAccessType('a)) -> bool = ...
 
-   are copied per type they are called at (one or two types), or their calls are inlined (more types).
+   are copied per type they are called at (up to polymorphic-function-max-copies types, 2 by default),
+   or their calls are inlined (more types).
    Both type-check the function's parameter pattern and body again, where the type variable 'a is not in scope,
    so its annotations (access : MemoryAccessType('a)) must get the type argument. Without it, the copy and the
    inlined call both failed, the function was skipped, and its callers called a function without definition.
@@ -102,6 +103,13 @@ let assert_copies (union_instances : UnionInstances.t) (name : string) (expected
     | Some names -> "[" ^ String.concat ~sep:", " names ^ "]"
   in
   assert_equal ~printer ~cmp:(Option.equal (List.equal String.equal)) (Some expected) (copy_names union_instances name)
+
+(* Runs f with the setting polymorphic-function-max-copies at maximum, and restores it (settings are global) *)
+let with_maximum_copies (maximum : int) (f : unit -> unit) : unit =
+  let original = Nanosail.Configuration.(get polymorphic_function_maximum_copies)
+  in
+  Nanosail.Configuration.(set polymorphic_function_maximum_copies) maximum;
+  Exn.protect ~f ~finally:(fun () -> Nanosail.Configuration.(set polymorphic_function_maximum_copies) original)
 
 let is_inlined (union_instances : UnionInstances.t) (name : string) : bool =
   Option.is_some (UnionInstances.inlined_function union_instances (U.mk_id name))
@@ -326,6 +334,67 @@ let inline_tests =
   ]
 
 
+(* The callers of is_load at count types: use_payload, use_bool, use_int, use_unit *)
+let callers (count : int) : (string * string) list =
+  List.take [
+    ("use_payload", {| function use_payload(x : Access(payload)) -> bool = is_load(x) |});
+    ("use_bool"   , {| function use_bool(x : Access(bool)) -> bool = is_load(x) |});
+    ("use_int"    , {| function use_int(x : Access(int)) -> bool = is_load(x) |});
+    ("use_unit"   , {| function use_unit(x : Access(unit)) -> bool = is_load(x) |});
+  ] count
+
+(*
+   Each caller's call to is_load is specialised without failure. With a single copy, the copy keeps the name
+   is_load, so the call stays; with several copies or inlining, no call to is_load remains.
+*)
+let assert_specialised
+    (ast             : Libsail.Type_check.typed_ast)
+    (union_instances : UnionInstances.t            )
+    ~(single_copy    : bool                        )
+    (caller_names    : string list                 ) : unit
+  =
+  List.iter caller_names ~f:(fun caller ->
+      let body, failures = Function.specialise_polymorphic_calls union_instances (body_of caller ast)
+      in
+      assert_equal ~printer:(String.concat ~sep:"; ") ~cmp:(List.equal String.equal) [] failures;
+      if single_copy
+      then assert_bool (Printf.sprintf "%s no longer calls the single copy is_load: %s" caller (U.string_of_exp body)) (calls "is_load" body)
+      else assert_bool (Printf.sprintf "%s still calls is_load: %s" caller (U.string_of_exp body)) (not (calls "is_load" body)))
+
+let maximum_copies_test
+    (name       : string)
+    ~(maximum   : int  )
+    ~(types     : int  )
+    ~(copied    : bool ) : test
+  =
+  name >:: (fun _ -> Libsail.Parmap.toplevel_handler @@ fun () ->
+      with_maximum_copies maximum @@ fun () ->
+        let callers = callers types
+        in
+        let ast, union_instances = collect (is_load :: List.map ~f:snd callers)
+        in
+        assert_no_copy_error union_instances "is_load";
+        begin
+          match copied, copy_names union_instances "is_load" with
+          | true , Some names -> assert_equal ~printer:Int.to_string ~msg:"number of copies" types (List.length names)
+          | true , None       -> assert_failure "is_load is not copied"
+          | false, Some names -> assert_failure (Printf.sprintf "is_load is copied: %s" (String.concat ~sep:", " names))
+          | false, None       -> assert_bool "is_load is not inlined" (is_inlined union_instances "is_load")
+        end;
+        assert_specialised ast union_instances ~single_copy:(copied && types = 1) (List.map ~f:fst callers))
+
+let maximum_copies_tests =
+  "polymorphic-function-max-copies" >::: [
+    maximum_copies_test "default 2, used at 2 types: copied" ~maximum:2 ~types:2 ~copied:true;
+    maximum_copies_test "default 2, used at 3 types: inlined" ~maximum:2 ~types:3 ~copied:false;
+    maximum_copies_test "3, used at 3 types: copied" ~maximum:3 ~types:3 ~copied:true;
+    maximum_copies_test "3, used at 4 types: inlined" ~maximum:3 ~types:4 ~copied:false;
+    maximum_copies_test "1, used at 1 type: copied" ~maximum:1 ~types:1 ~copied:true;
+    maximum_copies_test "1, used at 2 types: inlined" ~maximum:1 ~types:2 ~copied:false;
+    maximum_copies_test "0, used at 1 type: inlined" ~maximum:0 ~types:1 ~copied:false;
+  ]
+
+
 let error_tests =
   "type errors" >::: [
     "the inner error is part of the description" >:: (fun _ -> Libsail.Parmap.toplevel_handler @@ fun () ->
@@ -340,5 +409,6 @@ let test_suite =
     substitution_tests;
     copy_tests;
     inline_tests;
+    maximum_copies_tests;
     error_tests;
   ]

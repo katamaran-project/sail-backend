@@ -150,6 +150,27 @@ let test_errors =
     end
 
 
+(* The setting is global: the test restores its value *)
+let test_polymorphic_function_max_copies =
+  "polymorphic-function-max-copies" >:: fun _ -> begin
+      let original = Configuration.(get polymorphic_function_maximum_copies)
+      in
+      Exn.protect ~finally:(fun () -> Configuration.(set polymorphic_function_maximum_copies) original) ~f:(fun () ->
+          let value () = Configuration.(get polymorphic_function_maximum_copies)
+          and contains message part = check_bool (Printf.sprintf "%S contains %S" message part) true (String.is_substring message ~substring:part)
+          in
+          assert_equal ~printer:Int.to_string ~msg:"default" 2 original;
+          load_configuration "(polymorphic-function-max-copies 5)";
+          assert_equal ~printer:Int.to_string ~msg:"set" 5 (value ());
+          load_configuration "(polymorphic-function-max-copies 0)";
+          assert_equal ~printer:Int.to_string ~msg:"0: inline every call" 0 (value ());
+          contains (failure_message (fun () -> load_configuration "(polymorphic-function-max-copies -1)")) "at least 0";
+          contains (failure_message (fun () -> load_configuration "(polymorphic-function-max-copies two)")) "takes an integer";
+          contains (failure_message (fun () -> load_configuration "(polymorphic-function-max-copies)")) "polymorphic-function-max-copies";
+          assert_equal ~printer:Int.to_string ~msg:"an invalid value changes nothing" 0 (value ()))
+    end
+
+
 let test_suite =
   "configuration" >::: [
     test_patterns;
@@ -158,4 +179,5 @@ let test_suite =
     test_ignore_by_name;
     test_include;
     test_errors;
+    test_polymorphic_function_max_copies;
   ]

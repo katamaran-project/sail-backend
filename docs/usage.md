@@ -309,6 +309,7 @@ Annotates functions with the nanosail AST.
 - `(literal-zeros-and-ones)`: `bv 0` instead of `Bitvector.bv.zero`, and likewise for ones.
 - `(inline-definitions-in-notations false)`: on by default. Inlines definitions; added because Coq could not derive `NoConfusionHom` for `Reg` automatically (see `tests/coq-tests/no-confusion-hom`).
 - `(pattern-tree-max-permutations 10000)`: the number of orderings tried when translating a `match`; see `SailToNanosail.Translate.Match`.
+- `(polymorphic-function-max-copies 2)`: a function polymorphic in a union's type parameter (`forall ('a : Type). MemoryAccessType('a) -> bool`) that is called at no more types than this is copied once per type; called at more, each call is inlined. 2 by default; 0 inlines every call. See [functions polymorphic in a width or a type](#functions-polymorphic-in-a-width-or-a-type) and `SailToNanosail.UnionInstances`.
 - `(template-block-delimiters "(*<" ">*)")`: the lines that start and end a template block.
 
 ### `monomorphize`
@@ -552,7 +553,7 @@ Still, inside such a function:
 
 A union with a type parameter used at a bitvector of open width (`MemoryOpResult(bits('n))`) is one family indexed by the width,
 `Inductive MemoryOpResult_bits (kid__n : nat)` with the tag `Umemoryopresult_bits (kid__n : nat)`; its uses at closed widths are the family at that width.
-A function polymorphic in a type that such a union takes (`forall ('t : Type). MemoryOpResult('t) -> ...`) is copied per type it is called at when there are one or two (a single copy keeps its name), and inlined at each call otherwise.
+A function polymorphic in a type that such a union takes (`forall ('t : Type). MemoryOpResult('t) -> ...`) is copied per type it is called at when there are at most `(polymorphic-function-max-copies N)` such types (2 by default; a single copy keeps its name), and inlined at each call otherwise.
 The type variable is replaced in the annotations of its parameters and body too, so a signature written inline
 (`function is_load_store forall ('a : Type) . (access : MemoryAccessType('a)) -> bool`) works as well.
 If a call can be neither inlined nor sent to a copy, the calling function is not translated, and the reason is listed with the untranslated definitions.

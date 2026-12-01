@@ -184,6 +184,19 @@ let verbosity_level =
 let pattern_tree_maximum_permutations = Setting.mk 1000
 
 (*
+   A function polymorphic in the type parameter of a union, such as sail-riscv's
+
+     function is_load_store forall ('a : Type) . (access : MemoryAccessType('a)) -> bool = ...
+
+   cannot be one muSail function, as Katamaran's unions cannot be indexed by a Ty.
+   Called at no more types than this setting, it is copied once per type (a single copy keeps its name);
+   called at more types, each call is inlined. 0 inlines every call. See SailToNanosail.UnionInstances.
+
+     (polymorphic-function-max-copies 4)
+*)
+let polymorphic_function_maximum_copies = Setting.mk 2
+
+(*
    Annotate muSail definitions with their corresponding Sail definition.
 
    The following Sail code
@@ -576,6 +589,12 @@ module Reader = struct
         | "preserve-file-structure-root"      -> Setting.set preserve_file_structure_root (name (single option location arguments))
         | "preserve-file-structure-directory" -> Setting.set preserve_file_structure_directory (name (single option location arguments))
         | "pattern-tree-max-permutations" -> Setting.set pattern_tree_maximum_permutations (integer option location arguments)
+        | "polymorphic-function-max-copies" -> begin
+            let maximum = integer option location arguments
+            in
+            if maximum < 0 then error location @@ Printf.sprintf "%s takes a number of copies, at least 0, not %d" option maximum;
+            Setting.set polymorphic_function_maximum_copies maximum
+          end
         | "template-block-delimiters"     -> begin
             match arguments with
             | [ left; right ] -> Setting.set template_block_left_delimiter (name left); Setting.set template_block_right_delimiter (name right)

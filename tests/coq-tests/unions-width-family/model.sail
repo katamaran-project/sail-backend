@@ -46,7 +46,8 @@ register last : Res(bits(16)) = Exc(0x0)
 /*
    A function polymorphic in a type over the union (Res('t)) cannot be one definition:
    Katamaran's unions cannot be indexed by a Ty.
-   - Used at one or two types (a width family counts as one): one copy per type; one copy keeps the name.
+   - Used at up to (polymorphic-function-max-copies N) types, 2 by default (a width family counts as one):
+     one copy per type; one copy keeps the name.
    - Used at more types: its calls are inlined.
 */
 val add_flag : forall ('t : Type). (Res('t), bool) -> Res(('t, bool))

@@ -280,7 +280,7 @@ let translate_definition (sail_definition : Sail.sail_definition) : (Sail.sail_d
         in
         TC.log [%here] Logging.info message
       in
-      (* a function used at one or two types is copied per type; inlining is only the fallback *)
+      (* a function used at few enough types is copied per type (see polymorphic-function-max-copies); inlining is only the fallback *)
       let* () =
         match Option.bind (UnionInstances.definition_name sail_definition) ~f:(fun name -> UnionInstances.copy_error union_instances (Libsail.Ast_util.mk_id name)) with
         | None        -> TC.return ()

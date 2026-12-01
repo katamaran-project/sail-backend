@@ -176,7 +176,7 @@ type t =
     instances   : Instance.t list                  ;
     inlined     : (Sail.type_annotation S.pat * Sail.type_annotation S.exp) Ast.Identifier.Map.t;  (* see inlined_function *)
     copies      : Copy.t list Ast.Identifier.Map.t;     (* see copies_of_definition and copies_after *)
-    copy_errors : string Ast.Identifier.Map.t;  (* why a function used at one or two types could not be copied; its calls are inlined instead *)
+    copy_errors : string Ast.Identifier.Map.t;  (* why a function used at few enough types to be copied could not be; its calls are inlined instead *)
   }
 
 
@@ -665,7 +665,8 @@ let collect
      The functions polymorphic in a type that a specialised union takes as argument in their signature
      (MemoryOpResult_drop_meta : forall ('t : Type). MemoryOpResult(('t, bool)) -> MemoryOpResult('t)).
      Unions cannot be indexed by a Ty in Katamaran, so such a function cannot be one definition.
-     - Used at one or two types (the shape of a width family counts as one type, see family_shape):
+     - Used at no more types than the setting polymorphic-function-max-copies (2 by default; the shape of a
+       width family counts as one type, see family_shape):
        one copy per type, type-checked again; with one type, the copy keeps the function's name.
      - Used at more types: its calls are inlined (see Function.specialise_polymorphic_calls).
   *)
@@ -862,7 +863,7 @@ let collect
     List.fold polymorphic_over_union ~init:(Ast.Identifier.Map.empty, [], Ast.Identifier.Map.empty) ~f:(fun (copies, inlined_names, copy_errors) ((identifier, _, _, _) as function_) ->
         let shapes = List.rev (Stdlib.Hashtbl.find_all call_types (S.string_of_id identifier))
         in
-        if List.length shapes >= 1 && List.length shapes <= 2
+        if List.length shapes >= 1 && List.length shapes <= Configuration.(get polymorphic_function_maximum_copies)
         then begin
           match make_copies function_ shapes with
           | Ok made      -> (Ast.Identifier.Map.overwrite copies ~key:(identifier_of_sail_id identifier) ~data:made, inlined_names, copy_errors)
@@ -1015,7 +1016,7 @@ let union_definition
   Option.map (Ast.Identifier.Map.find union_instances.unions instance.union_identifier) ~f:(fun (union : Union.t) -> union.definition)
 
 
-(* Why the function could not be copied per type, if it was used at one or two types and copying failed *)
+(* Why the function could not be copied per type, if it was used at few enough types to be copied and copying failed *)
 let copy_error
     (union_instances : t   )
     (identifier      : S.id) : string option
@@ -1086,7 +1087,7 @@ let copies_of_definition
 
 
 (*
-   A call to a function with two copies is a call to the copy at the call's type: its name, and its type scheme
+   A call to a function with several copies is a call to the copy at the call's type: its name, and its type scheme
    (which the call's environment does not know yet). None if the function has one copy (it keeps its name) or none.
 *)
 let renamed_call
