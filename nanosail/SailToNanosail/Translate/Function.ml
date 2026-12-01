@@ -1588,11 +1588,32 @@ let rec statement_of_aexp
     (*
        Sail's early_return rewrite (see sail_plugin/Rewrites.ml) removes the returns after which
        nothing else runs, and turns each remaining return into a call to the builtin early_return,
-       which it declares as an extern. Translating that call as a call (a foreign call, as for any
-       extern) would let the rest of the function run after the return, so it is not supported.
+       which it declares as an extern; SailRewrites.EarlyReturns removes most of the others.
+       A call that is left, such as a return inside a loop,
+
+         foreach (i from 0 to ('n - 1)) { if x[i] == b then return Some(i) };
+
+       becomes a Throw of the channel EarlyReturn f (f the function being translated), which
+       Exceptions.resolve_early_returns replaces once f and the helpers of its loops are translated.
     *)
+    let statement_of_early_return () : Ast.Statement.t TC.t =
+      let* enclosing_function = TC.enclosing_function
+      and* statement_type     = translate_return_type typ
+      in
+      match enclosing_function, argument_expressions, argument_expression_types with
+      | Some function_identifier, [ value ], [ value_type ] -> begin
+          TC.return @@ wrap @@ Ast.Statement.Throw {
+            value;
+            typ            = statement_type;
+            exception_type = value_type;
+            channel        = EarlyReturn function_identifier;
+          }
+        end
+      | None, _, _ -> TC.not_yet_implemented ~message:"early return outside of a function" [%here] location
+      | Some _, _, _ -> TC.fail [%here] "early_return should have exactly one argument"
+    in
     if is_early_return receiver_identifier
-    then TC.not_yet_implemented ~message:"early return that Sail's early_return rewrite could not remove" [%here] location
+    then statement_of_early_return ()
     else
     match Configuration.function_exclusion (Libsail.Ast_util.string_of_id receiver_identifier) with
     | Some exclusion -> statement_of_excluded_function_call exclusion
@@ -1934,7 +1955,7 @@ let rec statement_of_aexp
     in
     TC.return begin
       wrap_in_named_statements_context named_statements begin
-        Ast.Statement.Throw { value; typ = translated_type; exception_type }
+        Ast.Statement.Throw { value; typ = translated_type; exception_type; channel = SailException }
       end
     end
 
@@ -2064,6 +2085,7 @@ let rec statement_of_aexp
       exception_type;
       handler;
       caught;
+      channel = SailException;
     }
 
   (*
@@ -2092,6 +2114,9 @@ let rec statement_of_aexp
      * repeat body until c: body; if c then result else recursive call.
 
      The helper gets its enclosing function's constraints (see Translation.translate_definition_and_loop_functions).
+
+     A return inside the loop is a Throw in the helper's body; Exceptions.resolve_early_returns then makes the helper
+     return ty.sum, stopping the recursion at the return.
   *)
   and statement_of_loop
         (loop : loop_kind   )
@@ -3492,7 +3517,7 @@ let rewrite_bitvector_comparisons (statement : Ast.Statement.t) : Ast.Statement.
     | Specialize { equalities; facts; rebinds; result_type; body } -> Specialize { equalities; facts; rebinds; result_type; body = rewrite body }
     | Located (location, inner_statement) -> Located (location, rewrite inner_statement)
     | Throw _               -> statement
-    | Try { body; result_type; exception_binder; exception_type; handler; caught } -> Try { body = rewrite body; result_type; exception_binder; exception_type; handler = rewrite handler; caught }
+    | Try { body; result_type; exception_binder; exception_type; handler; caught; channel } -> Try { body = rewrite body; result_type; exception_binder; exception_type; handler = rewrite handler; caught; channel }
   in
   rewrite statement
 
@@ -3708,6 +3733,31 @@ let translate_function_definition
         in
         let function_body =
           Ast.Statement.simplify function_body
+        in
+        (*
+           The returns that Sail's rewrites leave, such as returns inside loops, are Throws of f's early-return channel
+           (see statement_of_early_return); they are resolved in f's body and its loop helpers before the monomorphs copy the body.
+        *)
+        let* function_body =
+          let enclosing : Ast.Definition.Function.t =
+            {
+              function_name;
+              function_type    = { parameters; return_type };
+              function_body;
+              polymorphic      = is_function_polymorphic;
+              monomorphs       = [];
+              type_constraints = [];
+            }
+          in
+          let* helpers = TC.loop_functions
+          in
+          match Exceptions.resolve_early_returns ~enclosing ~helpers with
+          | Ok (enclosing, helpers) -> begin
+              let* () = TC.set_loop_functions helpers
+              in
+              TC.return enclosing.function_body
+            end
+          | Error message -> TC.not_yet_implemented ~message [%here] (Libsail.Ast_util.id_loc parts.identifier)
         in
         let* monomorphs : Ast.Definition.Function.t list =
           match is_function_polymorphic, Configuration.requested_monomorphizations_for function_name with

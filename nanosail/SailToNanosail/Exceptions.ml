@@ -23,6 +23,29 @@
    A function that does not raise keeps its type and body, except for the raising calls it makes and its trys.
    With no try (or no try that catches anything), a throw is a failure and a try is its body.
 
+   The same pass also handles early returns (resolve_early_returns). Each Throw and Try has a channel
+   (Statement.Channel): SailException for Sail's exceptions, EarlyReturn f for the returns from f that Sail's
+   early_return rewrite and SailRewrites.EarlyReturns leave, such as a return inside a loop:
+
+     function lowest_index_of(x, b) = {
+       foreach (i from 0 to ('n - 1)) { if x[i] == b then return Some(i) };
+       None()
+     }
+
+   The loop's helper (see Translate.Function.statement_of_loop) throws Some(i) on the channel
+   Early_Return_Loop_lowest_index_of, and a try around the body of lowest_index_of catches it.
+   The helper then raises: it returns ty.sum τ T (T the return type of lowest_index_of),
+   and it calls itself only on inl, so the loop stops at the return:
+
+     lowest_index_of_loop i bound x b :=
+       if i <= bound
+       then match (if x[i] == b then inr (Some i) else inl tt) with inl _ => lowest_index_of_loop (i + 1) bound x b | inr r => inr r
+       else inl tt
+
+   Each run of the pass handles one channel and leaves the Throws and Trys of other channels as they are:
+   the early returns of a function are resolved when it is translated, Sail's exceptions once the
+   whole program is translated (transform).
+
 *)
 open ExtBase
 
@@ -37,10 +60,19 @@ module Id         = Ast.Identifier
 exception Unsupported of string
 
 
+(* The constructors that the trys of a channel catch: all, for an early return *)
+type caught =
+  | All
+  | Constructors of Id.Set.t
+
+
 type context =
   {
+    (* the channel this run handles; Throws and Trys of other channels are left as they are *)
+    channel        : Statement.Channel.t;
+
     (* the constructors of the exception type that some try may catch *)
-    caught         : Id.Set.t;
+    caught         : caught;
 
     (* the raising functions, with their original return types *)
     raising        : Type.t Id.Map.t;
@@ -64,9 +96,36 @@ let failure_message : string = "failure"
 
 let counter : int ref = ref 0
 
-let fresh (prefix : string) : Id.t =
+(* A fresh name, prefixed with the channel: exc_value3, or Early_Return_Loop_f_value3 for an early return from f *)
+let fresh
+    (context : context)
+    (prefix  : string ) : Id.t
+  =
   Int.incr counter;
-  Id.mk_generated @@ Printf.sprintf "exc_%s%d" prefix !counter
+  let channel_prefix =
+    match context.channel with
+    | SailException -> "exc_"
+    | EarlyReturn _ -> Statement.Channel.to_string context.channel ^ "_"
+  in
+  Id.mk_generated @@ Printf.sprintf "%s%s%d" channel_prefix prefix !counter
+
+
+(* Whether the trys of the run's channel catch the constructor *)
+let catches
+    (context     : context)
+    (constructor : Id.t   ) : bool
+  =
+  match context.caught with
+  | All                 -> true
+  | Constructors caught -> Id.Set.mem caught constructor
+
+
+(* Whether a Throw or Try of the given channel is handled by this run *)
+let is_own
+    (context : context            )
+    (channel : Statement.Channel.t) : bool
+  =
+  Statement.Channel.equal context.channel channel
 
 
 let rec strip (statement : Statement.t) : Statement.t =
@@ -113,7 +172,7 @@ let classify_throw
     (value       : Expression.t) : thrown
   =
   let of_constructor (constructor : Id.t) : thrown =
-    if Id.Set.mem context.caught constructor then Caught else Uncaught
+    if catches context constructor then Caught else Uncaught
   in
   let constructor : Id.t option =
     match value with
@@ -124,11 +183,15 @@ let classify_throw
   match constructor with
   | Some constructor -> of_constructor constructor
   | None -> begin
-      if Id.Set.is_empty context.caught
-      then Uncaught
-      else if List.for_all context.constructors ~f:(fun (constructor, _) -> Id.Set.mem context.caught constructor)
-      then Caught
-      else Unknown
+      match context.caught with
+      | All -> Caught
+      | Constructors caught -> begin
+          if Id.Set.is_empty caught
+          then Uncaught
+          else if List.for_all context.constructors ~f:(fun (constructor, _) -> Id.Set.mem caught constructor)
+          then Caught
+          else Unknown
+        end
     end
 
 
@@ -180,13 +243,28 @@ let rec may_raise
   let recurse = may_raise context environment
   in
   match statement with
-  | Throw { value; _ }                -> begin
-      match classify_throw context environment value with
-      | Caught | Unknown -> true
-      | Uncaught         -> false
+  | Throw { value; channel; _ }       -> begin
+      if
+        is_own context channel
+      then
+        match classify_throw context environment value with
+        | Caught | Unknown -> true
+        | Uncaught         -> false
+      else
+        false
     end
   | Call (identifier, _)              -> Id.Map.mem context.raising identifier
-  | Try { body; exception_binder; handler; _ } -> recurse body && may_raise context (bind environment exception_binder None None) handler
+  | Try { body; exception_binder; handler; channel; _ } -> begin
+      let handler_may_raise = may_raise context (bind environment exception_binder None None) handler
+      in
+      if
+        is_own context channel
+      then
+        recurse body && handler_may_raise
+      else
+        (* a try of another channel does not catch what this run raises *)
+        recurse body || handler_may_raise
+    end
   | Let { binder; binding_statement_type; binding_statement; body_statement } -> begin
       recurse binding_statement
       || may_raise context (bind environment binder (Some binding_statement_type) (Some binding_statement)) body_statement
@@ -228,12 +306,22 @@ let rec called_functions (statement : Statement.t) : Id.Set.t =
   | Unconstrained _                   -> Id.Set.empty
 
 
-(* The functions called in the bodies of trys *)
-let rec called_in_try_bodies (statement : Statement.t) : Id.Set.t =
-  let recurse = called_in_try_bodies
+(* The functions called in the bodies of the trys of the channel *)
+let rec called_in_try_bodies
+    (channel   : Statement.Channel.t)
+    (statement : Statement.t        ) : Id.Set.t
+  =
+  let recurse = called_in_try_bodies channel
   in
   match statement with
-  | Try { body; handler; _ }          -> Id.Set.union (called_functions body) (recurse handler)
+  | Try { body; handler; channel = try_channel; _ } -> begin
+      if
+        Statement.Channel.equal channel try_channel
+      then
+        Id.Set.union (called_functions body) (recurse handler)
+      else
+        Id.Set.union (recurse body) (recurse handler)
+    end
   | Call (_, _)                       -> Id.Set.empty
   | Throw _                           -> Id.Set.empty
   | Let { binding_statement; body_statement; _ } -> Id.Set.union (recurse binding_statement) (recurse body_statement)
@@ -251,12 +339,24 @@ let rec called_in_try_bodies (statement : Statement.t) : Id.Set.t =
   | Unconstrained _                   -> Id.Set.empty
 
 
-(* The trys of a statement: their caught constructors and exception types *)
-let rec trys (statement : Statement.t) : (Id.t list * Type.t) list =
-  let recurse = trys
+(* The trys of the channel in a statement: their caught constructors and exception types *)
+let rec trys
+    (channel   : Statement.Channel.t)
+    (statement : Statement.t        ) : (Id.t list * Type.t) list
+  =
+  let recurse = trys channel
   in
   match statement with
-  | Try { body; handler; caught; exception_type; _ } -> (caught, exception_type) :: List.append (recurse body) (recurse handler)
+  | Try { body; handler; caught; exception_type; channel = try_channel; _ } -> begin
+      let nested = List.append (recurse body) (recurse handler)
+      in
+      if
+        Statement.Channel.equal channel try_channel
+      then
+        (caught, exception_type) :: nested
+      else
+        nested
+    end
   | Call (_, _)                       -> []
   | Throw _                           -> []
   | Let { binding_statement; body_statement; _ } -> List.append (recurse binding_statement) (recurse body_statement)
@@ -315,7 +415,7 @@ let rec wrap
   | Expression (Value Unit), None      -> inject_left context None (Value Unit)
   | _, Some Unit                       -> Seq (statement, inject_left context result_type (Value Unit))
   | _, Some typ                        -> begin
-      let binder = fresh "value"
+      let binder = fresh context "value"
       in
       Let {
         binder;
@@ -363,7 +463,7 @@ let match_lifted
   then
     scrutinee
   else begin
-    let matched = fresh "result"
+    let matched = fresh context "result"
     in
     Let {
       binder                 = matched;
@@ -387,7 +487,7 @@ let propagate
     (context     : context      )
     (result_type : Type.t option) : Id.t * Statement.t
   =
-  let raised = fresh "raised"
+  let raised = fresh context "raised"
   in
   (raised, raise_value context result_type (Variable (raised, context.exception_type)))
 
@@ -403,12 +503,19 @@ let rec lower
   let recurse = lower context environment
   in
   match statement with
-  | Throw { typ; _ } -> Fail (typ, failure_message)
+  | Throw { typ; channel; _ } -> begin
+      if
+        is_own context channel
+      then
+        Fail (typ, failure_message)
+      else
+        statement
+    end
   | Call (identifier, _) -> begin
       match Id.Map.find context.raising identifier with
       | Some return_type -> begin
-          let value = fresh "value"
-          and raised = fresh "raised"
+          let value = fresh context "value"
+          and raised = fresh context "raised"
           in
           match_lifted context
             ~scrutinee:statement
@@ -419,11 +526,14 @@ let rec lower
         end
       | None -> statement
     end
+  | Try ({ channel; exception_binder; handler; _ } as data) when not (is_own context channel) -> begin
+      Try { data with body = recurse data.body; handler = lower context (bind environment exception_binder None None) handler }
+    end
   | Try { body; result_type; exception_binder; handler; _ } -> begin
       if
         may_raise context environment body
       then begin
-        let value = fresh "value"
+        let value = fresh context "value"
         in
         match_lifted context
           ~scrutinee:(lift context environment (Some result_type) body)
@@ -478,6 +588,8 @@ and lift
   match statement with
   | Located (location, inner) -> Located (location, lift context environment result_type inner)
 
+  | Throw { channel; _ } when not (is_own context channel) -> wrap context result_type statement
+
   | Throw { value; _ } -> begin
       match classify_throw context environment value with
       | Caught   -> raise_value context result_type value
@@ -493,7 +605,7 @@ and lift
             match value with
             | Variable (identifier, _) -> (identifier, Fn.id)
             | _ -> begin
-                let matched = fresh "thrown"
+                let matched = fresh context "thrown"
                 in
                 (matched, fun body -> Statement.Let { binder = matched; binding_statement_type = context.exception_type; binding_statement = Expression value; body_statement = body })
               end
@@ -503,10 +615,10 @@ and lift
                 (* a case binds one variable per field, and one for a constructor without fields *)
                 let binders =
                   match field_types with
-                  | [] -> [ fresh "field" ]
-                  | _  -> List.map field_types ~f:(fun _ -> fresh "field")
+                  | [] -> [ fresh context "field" ]
+                  | _  -> List.map field_types ~f:(fun _ -> fresh context "field")
                 and clause =
-                  if Id.Set.mem context.caught constructor
+                  if catches context constructor
                   then raise_value context result_type (Variable (matched, context.exception_type))
                   else Fail (lifted_type context result_type, failure_message)
                 in
@@ -525,17 +637,41 @@ and lift
           match_lifted context
             ~scrutinee:statement
             ~left_type:return_type
-            ~binder:(fresh "value")
+            ~binder:(fresh context "value")
             ~when_left:(inject_left context None (Value Unit))
             ~when_right:(propagate context None)
         end
+    end
+
+  | Try ({ channel; result_type = try_result_type; exception_binder; _ } as data) when not (is_own context channel) -> begin
+      (*
+         A try of another channel, such as a Sail try around a return of this run: its body and handler
+         are lifted, so the try has type ty.sum τ T; the run for its own channel handles it later.
+      *)
+      let handler_environment = bind environment exception_binder None None
+      in
+      let lifted_try : Statement.t =
+        Try {
+          data with
+          body        = lift_or_wrap context environment (Some try_result_type) data.body;
+          result_type = lifted_type context (Some try_result_type);
+          handler     = lift_or_wrap context handler_environment (Some try_result_type) data.handler;
+        }
+      and value = fresh context "value"
+      in
+      match_lifted context
+        ~scrutinee:lifted_try
+        ~left_type:try_result_type
+        ~binder:value
+        ~when_left:(wrap context result_type (Expression (Variable (value, try_result_type))))
+        ~when_right:(propagate context result_type)
     end
 
   | Try { body; result_type = try_result_type; exception_binder; handler; _ } -> begin
       if
         may_raise context environment body
       then begin
-        let value = fresh "value"
+        let value = fresh context "value"
         in
         match_lifted context
           ~scrutinee:(lift context environment (Some try_result_type) body)
@@ -575,7 +711,7 @@ and lift
         match_lifted context
           ~scrutinee:(lift context environment None left)
           ~left_type:Unit
-          ~binder:(fresh "unit")
+          ~binder:(fresh context "unit")
           ~when_left:(continue_with right)
           ~when_right:(propagate context result_type)
       else
@@ -591,7 +727,7 @@ and lift
         may_raise context environment data.destructured_record
       then begin
         let record_type : Type.t = Record data.record_type_identifier
-        and record = fresh "record"
+        and record = fresh context "record"
         in
         match_lifted context
           ~scrutinee:(lift context environment (Some record_type) data.destructured_record)
@@ -620,7 +756,7 @@ and lift
         | Some typ -> typ
         | None     -> raise (Unsupported (Printf.sprintf "raising assignment to %s, whose type is unknown" (Id.to_string variable_identifier)))
       in
-      let value = fresh "value"
+      let value = fresh context "value"
       in
       match_lifted context
         ~scrutinee:(lift context environment (Some variable_type) assigned_value)
@@ -688,7 +824,7 @@ let raising_functions
           end
         end
     in
-    close Id.Set.empty @@ Id.Set.to_list @@ Id.Set.unions @@ List.map functions ~f:(fun f -> called_in_try_bodies f.function_body)
+    close Id.Set.empty @@ Id.Set.to_list @@ Id.Set.unions @@ List.map functions ~f:(fun f -> called_in_try_bodies context.channel f.function_body)
   in
   let candidates =
     List.filter functions ~f:(fun f -> Id.Set.mem reachable f.function_name)
@@ -735,7 +871,7 @@ let transform
   =
   let functions = functions definitions
   in
-  let all_trys = List.concat_map functions ~f:(fun f -> trys f.function_body)
+  let all_trys = List.concat_map functions ~f:(fun f -> trys SailException f.function_body)
   in
   let exception_type : Type.t =
     match all_trys with
@@ -755,7 +891,8 @@ let transform
   in
   let context =
     {
-      caught         = Id.Set.of_list @@ List.concat_map ~f:fst all_trys;
+      channel        = SailException;
+      caught         = Constructors (Id.Set.of_list @@ List.concat_map ~f:fst all_trys);
       raising        = Id.Map.empty;
       exception_type;
       constructors;
@@ -788,3 +925,70 @@ let transform
     | UntranslatedDefinition _ | ValueDefinition _ | IgnoredDefinition -> (sail_definition, definition)
   in
   List.map ~f:transform_definition definitions
+
+
+(*
+   Resolves the early returns of a function f: the Throws of the channel EarlyReturn f, which the translation makes of
+   the returns of f that Sail's early_return rewrite and SailRewrites.EarlyReturns leave (see the comment at the top).
+
+   Parameters:
+   * enclosing: the definition of f itself, the function that the returns leave;
+   * helpers: the helper functions of f's loops (see Translate.Function.statement_of_loop), which contain
+     the returns that were inside those loops.
+
+   What changes:
+   * f's body gets a Try of the channel around it, whose handler returns the thrown value;
+     so f keeps its return type T, and its callers are unaffected.
+   * A helper that may return (it throws on the channel, or calls a helper that may return) gets the return
+     type ty.sum τ T instead of τ: inl when its loop finishes, inr v for a return of v.
+     It calls itself only on inl, so its loop stops at the return. Each call to it continues on inl and returns on inr.
+
+   Returns enclosing and helpers unchanged if f has no early return,
+   and an error message if the pass cannot handle a statement (Unsupported).
+*)
+let resolve_early_returns
+    ~(enclosing : Ast.Definition.Function.t     )
+    ~(helpers   : Ast.Definition.Function.t list) : (Ast.Definition.Function.t * Ast.Definition.Function.t list, string) Result.t
+  =
+  let channel : Statement.Channel.t = EarlyReturn enclosing.function_name
+  and return_type = enclosing.function_type.return_type
+  in
+  let context =
+    {
+      channel;
+      caught         = All;
+      raising        = Id.Map.empty;
+      exception_type = return_type;
+      constructors   = [];
+    }
+  in
+  let has_early_return (function_definition : Ast.Definition.Function.t) : bool =
+    may_raise context (initial_environment function_definition) function_definition.function_body
+  in
+  if
+    not (List.exists (enclosing :: helpers) ~f:has_early_return)
+  then
+    Ok (enclosing, helpers)
+  else begin
+    let returned = fresh context "returned"
+    in
+    let enclosing =
+      {
+        enclosing with
+        function_body = Try {
+            body             = enclosing.function_body;
+            result_type      = return_type;
+            exception_binder = returned;
+            exception_type   = return_type;
+            handler          = Expression (Variable (returned, return_type));
+            caught           = [];
+            channel;
+          }
+      }
+    in
+    let context = { context with raising = raising_functions context (enclosing :: helpers) }
+    in
+    try
+      Ok (transform_function context enclosing, List.map helpers ~f:(transform_function context))
+    with Unsupported message -> Error (Printf.sprintf "%s: %s" (Statement.Channel.to_string channel) message)
+  end

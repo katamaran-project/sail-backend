@@ -41,6 +41,9 @@ val refers_to_top_level_value        : Libsail.Ast.id -> Ast.Identifier.t -> boo
 val start_loop_functions             : Ast.Identifier.t -> int -> unit t
 val generate_loop_function_identifier : Ast.Identifier.t option t
 val add_loop_function                : Ast.Definition.Function.t -> unit t
+val enclosing_function               : Ast.Identifier.t option t
+val loop_functions                   : Ast.Definition.Function.t list t
+val set_loop_functions               : Ast.Definition.Function.t list -> unit t
 val take_loop_functions              : Ast.Definition.Function.t list t
 val lookup_variant_by_constructor  : Ast.Identifier.t -> Ast.Definition.Type.Variant.t option t
 val lookup_sum_by_constructor      : Ast.Identifier.t -> (Ast.Definition.Type.Sum.t * Ast.SumSide.t) option t

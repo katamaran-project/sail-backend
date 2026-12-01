@@ -31,6 +31,7 @@ let tests =
     StatementEqualityTests.test_suite;
     FExprTests.test_suite;
     UnionInstancesTests.test_suite;
+    ExceptionsTests.test_suite;
   ]
 
 

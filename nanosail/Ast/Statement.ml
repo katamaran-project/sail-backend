@@ -11,6 +11,40 @@ open ExtBase
 module Type = Recursive.Type
 
 
+(*
+   What a Throw raises and a Try catches; SailToNanosail.Exceptions replaces both, one channel at a time.
+
+   * SailException: an exception of the Sail model (Sail's throw, and try ... catch).
+   * EarlyReturn f: a return from the function f that Sail's early_return rewrite and
+     SailRewrites.EarlyReturns could not remove, such as a return inside a loop of f:
+
+       foreach (i from 0 to 7) if v[i] == bitone then return Some(i);
+
+     It is thrown as a value of f's return type and caught by a Try around f's body.
+*)
+module Channel = struct
+  type t =
+    | SailException
+    | EarlyReturn of Identifier.t
+
+  let equal (channel_1 : t) (channel_2 : t) : bool =
+    match channel_1, channel_2 with
+    | SailException         , SailException          -> true
+    | EarlyReturn function_1, EarlyReturn function_2 -> Identifier.equal function_1 function_2
+    | SailException         , EarlyReturn _          -> false
+    | EarlyReturn _         , SailException          -> false
+
+  (* The name used in generated identifiers and messages: Early_Return_Loop_f for EarlyReturn f *)
+  let to_string (channel : t) : string =
+    match channel with
+    | SailException                  -> "SailException"
+    | EarlyReturn function_identifier -> "Early_Return_Loop_" ^ Identifier.to_string function_identifier
+
+  let to_fexpr (channel : t) : FExpr.t =
+    FExpr.mk_string @@ to_string channel
+end
+
+
 type t =
   | Match             of match_pattern
   | Expression        of Expression.t
@@ -67,18 +101,20 @@ type t =
   | Located           of Libsail.Parse_ast.l * t
   (*
     throw <value>, where typ is the type of the throw statement and
-    exception_type the type of the thrown value.
+    exception_type the type of the thrown value; channel says what is thrown (see Channel).
     Only produced by the translation of a function body; SailToNanosail.Exceptions
     replaces it by a raised value or a failure (see there).
   *)
   | Throw             of { value          : Expression.t ;
                            typ            : Type.t       ;
-                           exception_type : Type.t       }
+                           exception_type : Type.t       ;
+                           channel        : Channel.t    }
   (*
     try { body } catch { handlers }, with result type result_type.
     The handler is a match on exception_binder (of type exception_type):
     the translation of Sail's handlers, plus a rethrow of what they do not catch.
     caught lists the constructors of exception_type that the handlers may catch.
+    channel says what the try catches (see Channel); a try of an EarlyReturn channel catches everything.
     Only produced by the translation of a function body; SailToNanosail.Exceptions
     replaces it (see there).
   *)
@@ -87,7 +123,8 @@ type t =
                            exception_binder : Identifier.t      ;
                            exception_type   : Type.t            ;
                            handler          : t                 ;
-                           caught           : Identifier.t list }
+                           caught           : Identifier.t list ;
+                           channel          : Channel.t         }
 
 and match_pattern =
   | MatchList    of { matched      : Identifier.t                    ;
@@ -527,6 +564,8 @@ let rec equal
           Type.equal data_1.typ data_2.typ
           &&
           Type.equal data_1.exception_type data_2.exception_type
+          &&
+          Channel.equal data_1.channel data_2.channel
         end
       | _ -> false
     end
@@ -545,6 +584,8 @@ let rec equal
           equal data_1.handler data_2.handler
           &&
           List.equal Identifier.equal data_1.caught data_2.caught
+          &&
+          Channel.equal data_1.channel data_2.channel
         end
       | _ -> false
     end
@@ -857,17 +898,18 @@ let rec to_fexpr (statement : t) : FExpr.t =
       in
       FExpr.mk_application ~keyword "Stm:Specialize"
     end
-  | Throw { value; typ; exception_type } -> begin
+  | Throw { value; typ; exception_type; channel } -> begin
       let keyword =
         [
           ("value"         , Expression.to_fexpr value    );
           ("type"          , Type.to_fexpr typ            );
           ("exception_type", Type.to_fexpr exception_type );
+          ("channel"       , Channel.to_fexpr channel     );
         ]
       in
       FExpr.mk_application ~keyword "Stm:Throw"
     end
-  | Try { body; result_type; exception_binder; exception_type; handler; caught } -> begin
+  | Try { body; result_type; exception_binder; exception_type; handler; caught; channel } -> begin
       let keyword =
         [
           ("body"            , to_fexpr body                                          );
@@ -876,6 +918,7 @@ let rec to_fexpr (statement : t) : FExpr.t =
           ("exception_type"  , Type.to_fexpr exception_type                           );
           ("handler"         , to_fexpr handler                                       );
           ("caught"          , FExpr.mk_list @@ List.map ~f:Identifier.to_fexpr caught);
+          ("channel"         , Channel.to_fexpr channel                               );
         ]
       in
       FExpr.mk_application ~keyword "Stm:Try"
@@ -1109,8 +1152,8 @@ class virtual ['a] visitor =
     method virtual visit_write_register     : register_identifier : Identifier.t -> written_value : Identifier.t -> 'a
     method virtual visit_assign_variable    : variable_identifier : Identifier.t -> assigned_value : t -> 'a
     method virtual visit_specialize         : equalities : (Identifier.t * Z.t) list -> facts : Numeric.Constraint.t list -> rebinds : (Identifier.t * Type.t) list -> result_type : Type.t -> body : t -> 'a
-    method virtual visit_throw              : value : Expression.t -> typ : Type.t -> exception_type : Type.t -> 'a
-    method virtual visit_try                : body : t -> result_type : Type.t -> exception_binder : Identifier.t -> exception_type : Type.t -> handler : t -> caught : Identifier.t list -> 'a
+    method virtual visit_throw              : value : Expression.t -> typ : Type.t -> exception_type : Type.t -> channel : Channel.t -> 'a
+    method virtual visit_try                : body : t -> result_type : Type.t -> exception_binder : Identifier.t -> exception_type : Type.t -> handler : t -> caught : Identifier.t list -> channel : Channel.t -> 'a
   end
 
 
@@ -1140,8 +1183,8 @@ class identity_rewriter =
       | Unconstrained typ                                                                                   -> self#visit_unconstrained ~typ
       | Located (location, statement)                                                                       -> Located (location, self#visit statement)
       | Specialize { equalities; facts; rebinds; result_type; body }                                        -> self#visit_specialize ~equalities ~facts ~rebinds ~result_type ~body
-      | Throw { value; typ; exception_type }                                                                -> self#visit_throw ~value ~typ ~exception_type
-      | Try { body; result_type; exception_binder; exception_type; handler; caught }                        -> self#visit_try ~body ~result_type ~exception_binder ~exception_type ~handler ~caught
+      | Throw { value; typ; exception_type; channel }                                                       -> self#visit_throw ~value ~typ ~exception_type ~channel
+      | Try { body; result_type; exception_binder; exception_type; handler; caught; channel }               -> self#visit_try ~body ~result_type ~exception_binder ~exception_type ~handler ~caught ~channel
 
     method visit_match ~(pattern : match_pattern) : t =
       match pattern with
@@ -1358,12 +1401,14 @@ class identity_rewriter =
     method visit_throw
         ~(value          : Expression.t)
         ~(typ            : Type.t      )
-        ~(exception_type : Type.t      ) : t
+        ~(exception_type : Type.t      )
+        ~(channel        : Channel.t   ) : t
       =
       Throw {
         value          = self#foreign_visit_expression value;
         typ            = self#foreign_visit_type typ;
         exception_type = self#foreign_visit_type exception_type;
+        channel;
       }
 
     method visit_try
@@ -1372,7 +1417,8 @@ class identity_rewriter =
         ~(exception_binder : Identifier.t     )
         ~(exception_type   : Type.t           )
         ~(handler          : t                )
-        ~(caught           : Identifier.t list) : t
+        ~(caught           : Identifier.t list)
+        ~(channel          : Channel.t        ) : t
       =
       Try {
         body             = self#visit body;
@@ -1381,6 +1427,7 @@ class identity_rewriter =
         exception_type   = self#foreign_visit_type exception_type;
         handler          = self#visit handler;
         caught;
+        channel;
       }
 
     (*
@@ -1661,7 +1708,7 @@ let simplify_aliases (statement : t) : t =
           }
         end
 
-      method! visit_try ~body ~result_type ~exception_binder ~exception_type ~handler ~caught =
+      method! visit_try ~body ~result_type ~exception_binder ~exception_type ~handler ~caught ~channel =
         Try {
           body             = self#visit body;
           result_type;
@@ -1669,6 +1716,7 @@ let simplify_aliases (statement : t) : t =
           exception_type;
           handler          = (rewriter @@ forget_substitution substitution exception_binder)#visit handler;
           caught;
+          channel;
         }
 
       method! foreign_visit_expression expression =

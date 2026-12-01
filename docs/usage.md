@@ -664,8 +664,36 @@ function f(x : option(int)) -> int =
   becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
 - A function whose rewritten body does not type-check keeps its returns, with a warning.
 
-The returns that remain (inside a loop, in an argument, in the value assigned to a variable, ...) are not supported: the function is not translated.
 See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
+
+The returns that remain, most often a return inside a loop, are handled as [exceptions](#exceptions) of their own,
+one channel per function (`Early_Return_Loop_f` for the returns of `f`, the prefix of the names the translation generates for them):
+
+- A remaining `return v` in `f` throws `v`; a `try` around the body of `f` catches it and returns it, so `f` keeps its type.
+- The helper of a loop that may return (it returns, or calls the helper of a loop that may) returns `ty.sum τ T`, with `T` the return type of `f`:
+  `inl` when the loop finishes, `inr v` when it returns `v`. It calls itself only on `inl`, so the loop stops at the return.
+- A call to the helper continues with the code after the loop on `inl`, and returns `inr v` on `inr v`.
+- This runs when `f` is translated, before Sail's exceptions are handled: a helper that also raises a Sail exception returns `ty.sum (ty.sum τ T) E`,
+  and a return inside a Sail `try` lifts that try's body and handler to `ty.sum τ T`.
+
+```sail
+function first_index_of(x, b) = {
+  foreach (i from 0 to 7) { if x[i] == b then return Some(i) };
+  None()
+}
+```
+```coq
+Definition fun_first_index_of_loop : Stm [ "i" ∷ ty.int; "bound" ∷ ty.int; "x" ∷ ty.bvec 8; "b" ∷ ty.bvec 1 ]
+                                         (ty.sum ty.unit (ty.sum ty.int ty.unit)) :=   (* simplified *)
+  stm_if (i <= bound)
+    (stm_match_sum (stm_if (x[i] = b) (inr (inl i)) (inl tt))
+       "u" (stm_call first_index_of_loop [i + 1; bound; x; b])
+       "r" (stm_exp (inr r)))
+    (stm_exp (inl tt)).
+```
+
+A function whose remaining returns the pass cannot handle (for example the assignment of a returning call to a variable whose type it does not know) is not translated, with a message that names the channel.
+See the tests `tests/coq-tests/loops-return-*` and `tests/nanosail-tests/ExceptionsTests.ml`.
 
 ### Loops
 

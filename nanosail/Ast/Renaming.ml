@@ -426,17 +426,17 @@ let rec rename_in_statement (statement : Statement.t) : Statement.t Monad.t =
       return @@ Statement.Located (location, new_statement)
     end
 
-  | Throw { value; typ; exception_type } -> begin
+  | Throw { value; typ; exception_type; channel } -> begin
       let* value = rename_in_expression value
       in
-      return @@ Statement.Throw { value; typ; exception_type }
+      return @@ Statement.Throw { value; typ; exception_type; channel }
     end
 
-  | Try { body; result_type; exception_binder; exception_type; handler; caught } -> begin
+  | Try { body; result_type; exception_binder; exception_type; handler; caught; channel } -> begin
       let* body    = rename_in_statement body
       and* handler = with_binders [exception_binder] @@ rename_in_statement handler
       in
-      return @@ Statement.Try { body; result_type; exception_binder; exception_type; handler; caught }
+      return @@ Statement.Try { body; result_type; exception_binder; exception_type; handler; caught; channel }
     end
 
 
