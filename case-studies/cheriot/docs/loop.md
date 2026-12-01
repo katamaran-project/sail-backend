@@ -121,7 +121,7 @@ All restricted to the scope (`metrics.json`):
   - a clean instruction is no longer clean;
   - plain or probe Rocq stops earlier: fewer files, or a definition accepted in the baseline is no longer accepted.
 - Notes, not failures: definitions entering or leaving the scope, newly excluded definitions, a changed `scope.toml` or cheriot-sail commit.
-- `CHERIOT_ARGS=--update-baseline` accepts the current state, in the commit that makes the progress; update [progress.md](progress.md) in the same commit.
+- `CHERIOT_ARGS=--update-baseline` accepts the current state, in the commit that makes the progress.
 
 ## Output
 
@@ -129,5 +129,6 @@ All restricted to the scope (`metrics.json`):
   - `base.v`, `machine.v`, `probe/`, `coqc-*.log`, `log.txt`, `dump/`;
   - `items.csv`, `dangling-calls.csv`, `piles.txt`, `metrics.json`, `progress.json`, `run.json`, `scope.json`, `scope-ignores.sexp`.
 - Only the 5 newest runs are kept (`--keep-runs N`).
-- Each run that gets through the analysis appends a line to [`history.csv`](history.csv) (tracked).
+- Each run that gets through the analysis appends a line to `tests/cheriot/output/history.csv` (not tracked); the report's *previous* column is its last line.
+  The history up to the complete translation is in [`archive/history.csv`](archive/history.csv).
 - `make cheriot-lib-tests`: unit tests of the library and of `run.py`, on the fixture run in `tests/cheriot/tests/fixtures`.

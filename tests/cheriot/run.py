@@ -58,8 +58,8 @@ The run has these stages; a stage that fails ends the run.
                 accepts the current state as the new baseline, in the commit that
                 makes the progress.
 
-Every run that gets through the analysis appends a line to case-studies/cheriot/docs/history.csv
-(tracked in git).
+Every run that gets through the analysis appends a line to <output-dir>/history.csv
+(not tracked; the report's "previous" column is its last line for the same scope).
 
 Everything goes to a fresh directory <output-dir>/<timestamp>-<commit>[-dirty]/,
 with <output-dir>/latest pointing to it (default output dir: tests/cheriot/output):
@@ -128,7 +128,7 @@ ROCQ_CACHE = Path(
 )
 SCOPE_INCLUDE = 'scope-ignores.sexp'
 BASELINE = HERE / 'baseline.json'
-HISTORY = CHECKOUT / 'case-studies' / 'cheriot' / 'docs' / 'history.csv'
+HISTORY = 'history.csv'  # in the output directory
 HISTORY_FIELDS = ['timestamp', 'commit', 'dirty', 'scope', 'instructions total', 'instructions clean',
                   'instructions generated', 'functions total', 'functions generated', 'untranslated definitions',
                   'NYI holes', 'hard failures', 'missing calls', 'rocq plain', 'rocq probe', 'result', 'run']
@@ -539,16 +539,16 @@ def ratchet(snapshot: progress.Snapshot, update: bool) -> tuple[Stage, Optional[
     return stage, comparison, baseline
 
 
-def previous_history_row(scope_name: str) -> Optional[dict[str, str]]:
+def previous_history_row(history: Path, scope_name: str) -> Optional[dict[str, str]]:
     """The last line of history.csv for the same scope, if any."""
-    if not HISTORY.exists():
+    if not history.exists():
         return None
-    with open(HISTORY, newline='') as handle:
+    with open(history, newline='') as handle:
         rows = [row for row in csv.DictReader(handle) if row['scope'] == scope_name]
     return rows[-1] if rows else None
 
 
-def append_history(result: metrics.Metrics, inputs: dict[str, Any], scope_name: str, outcome: str, identifier: str) -> None:
+def append_history(history: Path, result: metrics.Metrics, inputs: dict[str, Any], scope_name: str, outcome: str, identifier: str) -> None:
     row = {
         'timestamp': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
         'commit': inputs['sail-backend']['commit'],
@@ -562,8 +562,8 @@ def append_history(result: metrics.Metrics, inputs: dict[str, Any], scope_name: 
         'result': outcome,
         'run': identifier,
     }
-    exists = HISTORY.exists()
-    with open(HISTORY, 'a', newline='') as handle:
+    exists = history.exists()
+    with open(history, 'a', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=HISTORY_FIELDS)
         if not exists:
             writer.writeheader()
@@ -743,7 +743,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     baseline = previous = None
     if result is not None:
         scope_name = 'whole model' if arguments.no_scope else 'core'
-        previous = previous_history_row(scope_name)
+        previous = previous_history_row(output_dir / HISTORY, scope_name)
         outcome = ''
         if snapshot is not None:
             stage, comparison, baseline_snapshot = ratchet(snapshot, arguments.update_baseline)
@@ -752,7 +752,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             outcome = comparison.result if comparison else 'NO BASELINE'
             if arguments.update_baseline:
                 outcome += ' (baseline updated)'
-        append_history(result, inputs, scope_name, outcome, identifier)
+        append_history(output_dir / HISTORY, result, inputs, scope_name, outcome, identifier)
         (sandbox / 'metrics.json').write_text(json.dumps(result, indent=2) + '\n')
     (sandbox / 'run.json').write_text(json.dumps(
         {'identifier': identifier, 'inputs': inputs, 'stages': [asdict(s) for s in stages]}, indent=2) + '\n')

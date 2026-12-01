@@ -1,6 +1,6 @@
 """
 Sort items into piles: classes of root causes or missing features, named by a slug.
-case-studies/cheriot/docs/roadmap.md describes the open ones.
+case-studies/cheriot/docs/completeness.md lists what is still missing.
 
 The rules are ordered; the first match wins. They key on the item's construct
 (the nanosail match arm that raised it, see extract.NanosailSource) and on its message.

@@ -190,6 +190,13 @@ class PruneRunsTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
-    def test_history_is_tracked_next_to_the_case_study_docs(self):
-        self.assertEqual(run.HISTORY, run.CHECKOUT / 'case-studies' / 'cheriot' / 'docs' / 'history.csv')
-        self.assertTrue(run.HISTORY.is_file())
+    def test_previous_row_is_the_last_of_the_same_scope_in_the_output_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history = Path(tmp) / run.HISTORY
+            self.assertIsNone(run.previous_history_row(history, 'core'))
+            header = ','.join(run.HISTORY_FIELDS)
+            empty = ',' * (len(run.HISTORY_FIELDS) - 5)
+            history.write_text(f'{header}\nt1,a,False,core{empty},r1\nt2,b,False,whole model{empty},r2\n')
+            self.assertEqual(run.previous_history_row(history, 'core')['run'], 'r1')
+            self.assertEqual(run.previous_history_row(history, 'whole model')['commit'], 'b')
+            self.assertIsNone(run.previous_history_row(history, 'other'))
