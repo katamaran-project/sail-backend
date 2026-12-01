@@ -120,12 +120,27 @@ end = struct
         then
           TC.return @@ Ast.Type.Int None
         else
+        (*
+           A boolean type bool(c) is ty.bool: muSail booleans carry no constraint. The constraint c is
+           not translated, as it need not be translatable: in
+
+             let access_width = if split then part else width;   // int(if 'b then 'p else 'n)
+             let same_width = access_width == width;             // bool((if 'b then 'p else 'n) == 'n)
+
+           the constraint compares a size that contains an if.
+           If a constraint is ever needed, keep it when it translates and drop it only when it does not,
+           as for integers above.
+        *)
+        if
+          String.equal (Ast.Identifier.to_string identifier') "atom_bool"
+        then
+          TC.return Ast.Type.Bool
+        else
         let* type_arguments' = TC.map ~f:translate_type_argument type_arguments
         in
         match Ast.Identifier.to_string identifier' with
         | "list"      -> nanotype_of_list type_arguments'
         | "atom"      -> nanotype_of_atom type_arguments'
-        | "atom_bool" -> nanotype_of_atom_bool type_arguments'
         | "bits"      -> nanotype_of_bits type_arguments'
         | "bitvector" -> nanotype_of_bitvector type_arguments'
         | "vector"    -> nanotype_of_vector type_arguments'
@@ -218,16 +233,6 @@ end = struct
             | Bool _ -> TC.fail [%here] "atoms expected to have a numeric expression as argument, not a constraint"
           end
         | _ -> TC.fail [%here] "atom expected to have exactly one argument"
-
-      and nanotype_of_atom_bool (args : Ast.TypeArgument.t list) : Ast.Type.t TC.t =
-        match args with
-        | [ type_argument ] -> begin
-            match type_argument with
-            | Type _              -> TC.fail [%here] "atom_bools expected to have a constraint as argument, not a numeric expression"
-            | NumericExpression _ -> TC.fail [%here] "atom_bools expected to have a constraint as argument, not a numeric expression"
-            | Bool _              -> TC.return Ast.Type.Bool  (* todo keep track of constraint if the need arises *)
-          end
-        | _ -> TC.fail [%here] "atom_bool expected to have exactly one argument"
 
       and nanotype_of_range (args : Ast.TypeArgument.t list) : Ast.Type.t TC.t =
         match args with
