@@ -432,6 +432,35 @@ let generate_loop_function_identifier : Ast.Identifier.t option t =
 
 
 (*
+   The function being translated, which the returns in its loops leave (see Exceptions.resolve_early_returns).
+   None outside of a function.
+*)
+let enclosing_function : Ast.Identifier.t option t =
+  let* loop_functions = Monad.get Context.loop_functions
+  in
+  return loop_functions.enclosing_function
+
+
+(*
+   The loop helper functions of the function being translated, in the order they were added.
+*)
+let loop_functions : Ast.Definition.Function.t list t =
+  let* loop_functions = Monad.get Context.loop_functions
+  in
+  return @@ List.rev loop_functions.helpers
+
+
+(*
+   Replaces the loop helper functions of the function being translated (given in the order they were added),
+   as Exceptions.resolve_early_returns changes them.
+*)
+let set_loop_functions (helpers : Ast.Definition.Function.t list) : unit t =
+  let* loop_functions = Monad.get Context.loop_functions
+  in
+  Monad.put Context.loop_functions { loop_functions with helpers = List.rev helpers }
+
+
+(*
    Adds a loop helper function of the function being translated.
 *)
 let add_loop_function (helper : Ast.Definition.Function.t) : unit t =

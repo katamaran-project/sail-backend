@@ -1,7 +1,7 @@
 Require Export base.
 
 (*<
-  (generate (program-translation))
+  program-translation
 >*)
 
 (* Each constant is its constructor applied to the fields; a constructor of unit takes no arguments *)

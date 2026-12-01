@@ -146,7 +146,7 @@ let rec normalize_expression (expression : Ast.Expression.t) : Ast.Expression.t 
   | Bitvector elements -> begin
       let* elements = map ~f:normalize_expression elements
       in
-      return @@ Ast.Expression.List elements
+      return @@ Ast.Expression.Bitvector elements
     end
 
   | Injection { side; left_type; right_type; value } -> begin
@@ -349,18 +349,18 @@ let rec normalize_statement (statement : Ast.Statement.t) : Ast.Statement.t Mona
       return @@ Ast.Statement.Located (location, new_statement)
     end
 
-  | Throw { value; typ; exception_type } -> begin
+  | Throw { value; typ; exception_type; channel } -> begin
       let* value = normalize_expression value
       in
-      return @@ Ast.Statement.Throw { value; typ; exception_type }
+      return @@ Ast.Statement.Throw { value; typ; exception_type; channel }
     end
 
-  | Try { body; result_type; exception_binder; exception_type; handler; caught } -> begin
+  | Try { body; result_type; exception_binder; exception_type; handler; caught; channel } -> begin
       let* body             = normalize_statement body
       and* exception_binder = substitute_identifier exception_binder
       and* handler          = normalize_statement handler
       in
-      return @@ Ast.Statement.Try { body; result_type; exception_binder; exception_type; handler; caught }
+      return @@ Ast.Statement.Try { body; result_type; exception_binder; exception_type; handler; caught; channel }
     end
 
   | Fail _ -> return statement

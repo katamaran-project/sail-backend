@@ -10,5 +10,6 @@ module TranslationContext     = TranslationContext
 module Prelude                = Prelude
 module Translate              = Translate
 module Exceptions             = Exceptions
+module UnionInstances         = UnionInstances
 
 let translate                 = Translation.translate

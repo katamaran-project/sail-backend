@@ -16,7 +16,7 @@ This is `make cheriot-translate`.
 Inputs:
     --cheriot-sail DIR   a cheriot-sail checkout, with its sail-riscv submodule
                          (default: $CHERIOT_SAIL_DIR)
-    --case-study DIR     the case study: configuration.lisp, *.template.v and
+    --case-study DIR     the case study: configuration.sexp, *.template.v and
                          printvar.mak (default: $CHERIOT_CASE_STUDY, or else
                          case-studies/cheriot in this checkout)
 
@@ -28,7 +28,7 @@ The run has these stages; a stage that fails ends the run.
     scope       unless --no-scope: compute the CHERIoT core from scope.toml and the
                 call graph of the rewritten model (lib/scope.py), and write the
                 configuration that ignores everything else, and removes the policy
-                exclusions together with their uses (scope-ignores.lisp).
+                exclusions together with their uses (scope-ignores.sexp).
                 The call graph needs Sail's AST dump after the rewrites, which is
                 cached (see DUMP_CACHE below); without it, a Sail run that only
                 makes the dump takes about 20 s.
@@ -58,14 +58,14 @@ The run has these stages; a stage that fails ends the run.
                 accepts the current state as the new baseline, in the commit that
                 makes the progress.
 
-Every run that gets through the analysis appends a line to case-studies/cheriot/docs/history.csv
-(tracked in git).
+Every run that gets through the analysis appends a line to <output-dir>/history.csv
+(not tracked; the report's "previous" column is its last line for the same scope).
 
 Everything goes to a fresh directory <output-dir>/<timestamp>-<commit>[-dirty]/,
 with <output-dir>/latest pointing to it (default output dir: tests/cheriot/output):
 sources.txt, the logs, base.v and machine.v, dump/ (only the last Sail rewrite
 dump, unless --keep-dumps), coqc-*.log, probe/, items.csv, dangling-calls.csv, piles.txt,
-run.json (inputs and stages), metrics.json, and scope-ignores.lisp and scope.json.
+run.json (inputs and stages), metrics.json, and scope-ignores.sexp and scope.json.
 
 ROCQ_CACHE: coqc verdicts and compiled .vo files, in $SAIL_BACKEND_CHERIOT_ROCQ_CACHE, or
 else $XDG_CACHE_HOME/sail-backend/cheriot-rocq, keyed by the compiled file, the files it
@@ -115,7 +115,7 @@ DEFAULT_CASE_STUDY = CHECKOUT / 'case-studies' / 'cheriot'
 SAIL_VERSION = '0.20.3'
 COQC = 'coqc'
 VERBOSE = '4'
-CASE_STUDY_FILES = ['configuration.lisp', 'printvar.mak']
+CASE_STUDY_FILES = ['configuration.sexp', 'printvar.mak']
 SCOPE_FILE = HERE / 'scope.toml'
 REWRITES = CHECKOUT / 'sail_plugin' / 'Rewrites.ml'
 DUMP_CACHE = Path(
@@ -126,20 +126,21 @@ ROCQ_CACHE = Path(
     os.environ.get('SAIL_BACKEND_CHERIOT_ROCQ_CACHE')
     or Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'sail-backend' / 'cheriot-rocq'
 )
-SCOPE_INCLUDE = 'scope-ignores.lisp'
+SCOPE_INCLUDE = 'scope-ignores.sexp'
 BASELINE = HERE / 'baseline.json'
-HISTORY = CHECKOUT / 'case-studies' / 'cheriot' / 'docs' / 'history.csv'
+HISTORY = 'history.csv'  # in the output directory
 HISTORY_FIELDS = ['timestamp', 'commit', 'dirty', 'scope', 'instructions total', 'instructions clean',
                   'instructions generated', 'functions total', 'functions generated', 'untranslated definitions',
                   'NYI holes', 'hard failures', 'missing calls', 'rocq plain', 'rocq probe', 'result', 'run']
 
 # A configuration that ignores every definition, so that a Sail run only makes the rewrite dumps.
 DUMP_ONLY_CONFIGURATION = """\
-(ignore-function-definition-and-top-level-type-constraints-predicate (lambda (identifier) #t))
-(ignore-value-definition-predicate (lambda (identifier) #t))
-(ignore-type-definition-predicate (lambda (identifier) #t))
-(ignore-all-overloads)
-(ignore-pragmas (lambda (identifier) #t))
+(ignore
+ (overloads)
+ (pragmas "*")
+ (types "*")
+ (values "*")
+ (functions "*"))
 """
 
 INTERNAL_ERROR = re.compile(r'^Internal error', re.M)
@@ -348,10 +349,10 @@ def rewrite_dump(sources: list[Path], sandbox: Path, sail_version: str, cache: P
         return cached, f'dump from the cache ({cached.name})'
     directory = sandbox / 'scope-dump'
     (directory / 'dump').mkdir(parents=True)
-    (directory / 'configuration.lisp').write_text(DUMP_ONLY_CONFIGURATION)
+    (directory / 'configuration.sexp').write_text(DUMP_ONLY_CONFIGURATION)
     start = time.monotonic()
     command = [str(SAIL_LOCAL), '--ddump-rewrite-ast', 'dump/rw',
-               '--katamaran', '--katamaran-config', 'configuration.lisp', *map(str, sources)]
+               '--katamaran', '--katamaran-config', 'configuration.sexp', *map(str, sources)]
     code = run_command(command, directory, directory / 'log.txt', {'VERBOSE': '0'})
     last = last_dump(directory / 'dump', keep_all=False)
     if code != 0 or last is None:
@@ -409,14 +410,14 @@ def compute_scope(sources: list[Path], cheriot_sail: Path, sandbox: Path, sail_v
 
 def translate(sources: list[Path], case_study: Path, sandbox: Path, with_scope: bool, verbose: str = VERBOSE) -> Stage:
     stage = Stage('translate')
-    for template in [case_study / 'configuration.lisp', *sorted(case_study.glob('*.template.v'))]:
+    for template in [case_study / 'configuration.sexp', *sorted(case_study.glob('*.template.v'))]:
         shutil.copy2(template, sandbox / template.name)
     if with_scope:
-        with open(sandbox / 'configuration.lisp', 'a') as handle:
-            handle.write(f'\n;; Added by tests/cheriot/run.py: ignore what is outside the scope.\n$include {SCOPE_INCLUDE}\n')
+        with open(sandbox / 'configuration.sexp', 'a') as handle:
+            handle.write(f'\n;; Added by tests/cheriot/run.py: ignore what is outside the scope.\n(include {SCOPE_INCLUDE})\n')
     (sandbox / 'dump').mkdir()
     command = [str(SAIL_LOCAL), '--ddump-rewrite-ast', 'dump/rw',
-               '--katamaran', '--katamaran-config', 'configuration.lisp', *map(str, sources)]
+               '--katamaran', '--katamaran-config', 'configuration.sexp', *map(str, sources)]
     start = time.monotonic()
     code = run_command(command, sandbox, sandbox / 'log.txt', {'VERBOSE': verbose})
     stage.seconds = time.monotonic() - start
@@ -538,16 +539,16 @@ def ratchet(snapshot: progress.Snapshot, update: bool) -> tuple[Stage, Optional[
     return stage, comparison, baseline
 
 
-def previous_history_row(scope_name: str) -> Optional[dict[str, str]]:
+def previous_history_row(history: Path, scope_name: str) -> Optional[dict[str, str]]:
     """The last line of history.csv for the same scope, if any."""
-    if not HISTORY.exists():
+    if not history.exists():
         return None
-    with open(HISTORY, newline='') as handle:
+    with open(history, newline='') as handle:
         rows = [row for row in csv.DictReader(handle) if row['scope'] == scope_name]
     return rows[-1] if rows else None
 
 
-def append_history(result: metrics.Metrics, inputs: dict[str, Any], scope_name: str, outcome: str, identifier: str) -> None:
+def append_history(history: Path, result: metrics.Metrics, inputs: dict[str, Any], scope_name: str, outcome: str, identifier: str) -> None:
     row = {
         'timestamp': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
         'commit': inputs['sail-backend']['commit'],
@@ -561,8 +562,8 @@ def append_history(result: metrics.Metrics, inputs: dict[str, Any], scope_name: 
         'result': outcome,
         'run': identifier,
     }
-    exists = HISTORY.exists()
-    with open(HISTORY, 'a', newline='') as handle:
+    exists = history.exists()
+    with open(history, 'a', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=HISTORY_FIELDS)
         if not exists:
             writer.writeheader()
@@ -742,7 +743,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     baseline = previous = None
     if result is not None:
         scope_name = 'whole model' if arguments.no_scope else 'core'
-        previous = previous_history_row(scope_name)
+        previous = previous_history_row(output_dir / HISTORY, scope_name)
         outcome = ''
         if snapshot is not None:
             stage, comparison, baseline_snapshot = ratchet(snapshot, arguments.update_baseline)
@@ -751,7 +752,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             outcome = comparison.result if comparison else 'NO BASELINE'
             if arguments.update_baseline:
                 outcome += ' (baseline updated)'
-        append_history(result, inputs, scope_name, outcome, identifier)
+        append_history(output_dir / HISTORY, result, inputs, scope_name, outcome, identifier)
         (sandbox / 'metrics.json').write_text(json.dumps(result, indent=2) + '\n')
     (sandbox / 'run.json').write_text(json.dumps(
         {'identifier': identifier, 'inputs': inputs, 'stages': [asdict(s) for s in stages]}, indent=2) + '\n')

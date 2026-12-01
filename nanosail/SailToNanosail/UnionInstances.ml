@@ -25,7 +25,8 @@
    Each copy is emitted after the last of the union's definition and the definitions of the types its
    type arguments mention.
 
-   Functions are not copied: a function that is polymorphic in the union's type parameter stays untranslated.
+   Functions polymorphic in the union's type parameter (is_load_store : forall ('a : Type). MemoryAccessType('a) -> bool)
+   cannot be one muSail function either: each is copied per type it is called at, or its calls are inlined (see collect).
 
    Width families: a union with one type parameter that is used at a bitvector whose width is open
    (MemoryOpResult(bits('p8_times_n)) in a size-polymorphic function) gets one family indexed by the width
@@ -76,6 +77,28 @@ module Instance = struct
 end
 
 
+(*
+   A copy of a function polymorphic in a type over a specialised union, at one type (see collect):
+   its val spec and function, type-checked with the type variable replaced.
+*)
+module Copy = struct
+  type t =
+    {
+      shape       : S.typ_arg list         ;  (* the type argument, or a width family's shape *)
+      identifier  : S.id                   ;  (* the copy's name: the function's own if it has one copy *)
+      definitions : Sail.sail_definition list;  (* its val spec and function *)
+      position    : int option             ;
+      (*
+         None: translated in place of the function's val spec and function.
+         Some index: translated after the Sail definition with that index, because a type that the shape
+         mentions is defined after the function. sail-riscv defines is_load_store (core/types.sail) before
+         mem_payload (core/vmem_types.sail), so is_load_store's copy at MemoryAccessType(mem_payload) comes
+         after mem_payload; translated in place, it would mention a type that is not translated yet.
+      *)
+    }
+end
+
+
 module Union = struct
   type t =
     {
@@ -88,13 +111,72 @@ module Union = struct
 end
 
 
+(*
+   Replaces the type variable kid by argument in the type annotations of a pattern or an expression.
+
+   A copy of a function at a type, or a call to it that is inlined, is type-checked again without the
+   function's type variable in scope. A function whose signature is written inline,
+
+     function is_load forall ('a : Type) . (access : Access('a)) -> bool = ...
+
+   has Access('a) as the annotation of its parameter pattern; checked as is, Sail reports that 'a is unbound.
+   Its copy at Access(payload) needs the annotation (access : Access(payload)) instead.
+*)
+let substitute_in_pattern_annotations
+    (kid      : S.kid    )
+    (argument : S.typ_arg)
+    (pattern  : 'a S.pat ) : 'a S.pat
+  =
+  Libsail.Rewriter.fold_pat
+    { Libsail.Rewriter.id_pat_alg with p_typ = (fun (typ, pattern) -> S.P_typ (S.typ_subst kid argument typ, pattern)) }
+    pattern
+
+
+let substitute_in_expression_annotations
+    (kid        : S.kid    )
+    (argument   : S.typ_arg)
+    (expression : 'a S.exp ) : 'a S.exp
+  =
+  Libsail.Rewriter.fold_exp
+    { Libsail.Rewriter.id_exp_alg with
+      e_typ   = (fun (typ, expression) -> S.E_typ (S.typ_subst kid argument typ, expression));
+      le_typ  = (fun (typ, identifier) -> S.LE_typ (S.typ_subst kid argument typ, identifier));
+      pat_alg = { Libsail.Rewriter.id_pat_alg with p_typ = (fun (typ, pattern) -> S.P_typ (S.typ_subst kid argument typ, pattern)) };
+    }
+    expression
+
+
+(*
+   Sail's message for a type error, with the errors it is caused by, e.g.,
+   "Well-formedness check failed for type: Unbound type variable 'a in type 'a".
+*)
+let rec describe_type_error (error : Libsail.Type_error.type_error) : string =
+  match error with
+  | Err_inner (outer, _location, _message, inner) -> describe_type_error outer ^ ": " ^ describe_type_error inner
+  | Err_no_overloading _ | Err_unresolved_quants _ | Err_failed_constraint _ | Err_subtype _ | Err_no_num_ident _
+  | Err_other _ | Err_not_in_scope _ | Err_instantiation_info _ | Err_function_arg _ | Err_no_function_type _
+  | Err_unbound_id _ | Err_vector_subrange _ | Err_hint _ | Err_with_hint _ | Err_alternate _ -> begin
+      match Libsail.Type_error.string_of_type_error error with
+      | (message, None      ) -> message
+      | (message, Some extra) -> message ^ " (" ^ extra ^ ")"
+    end
+
+
+(* Why type-checking failed: Sail's message and where, for a type error *)
+let describe_exception (exception_ : exn) : string =
+  match exception_ with
+  | Libsail.Type_error.Type_error (location, error) -> Printf.sprintf "%s at %s" (describe_type_error error) (Sail.string_of_location location)
+  | other                                           -> Stdlib.Printexc.to_string other
+
+
 type t =
   {
     environment : Libsail.Type_check.Env.t option;
     unions      : Union.t Ast.Identifier.Map.t     ;  (* the unions that are specialised, by name *)
     instances   : Instance.t list                  ;
     inlined     : (Sail.type_annotation S.pat * Sail.type_annotation S.exp) Ast.Identifier.Map.t;  (* see inlined_function *)
-    copies      : (S.typ_arg list * S.id * Sail.sail_definition list) list Ast.Identifier.Map.t;     (* see function_copies *)
+    copies      : Copy.t list Ast.Identifier.Map.t;     (* see copies_of_definition and copies_after *)
+    copy_errors : string Ast.Identifier.Map.t;  (* why a function used at few enough types to be copied could not be; its calls are inlined instead *)
   }
 
 
@@ -105,6 +187,7 @@ let empty : t =
     instances   = [];
     inlined     = Ast.Identifier.Map.empty;
     copies      = Ast.Identifier.Map.empty;
+    copy_errors = Ast.Identifier.Map.empty;
   }
 
 
@@ -582,9 +665,10 @@ let collect
      The functions polymorphic in a type that a specialised union takes as argument in their signature
      (MemoryOpResult_drop_meta : forall ('t : Type). MemoryOpResult(('t, bool)) -> MemoryOpResult('t)).
      Unions cannot be indexed by a Ty in Katamaran, so such a function cannot be one definition.
-     - Used at one or two types (the shape of a width family counts as one type, see family_shape):
+     - Used at no more types than the setting polymorphic-function-max-copies (2 by default; the shape of a
+       width family counts as one type, see family_shape):
        one copy per type, type-checked again; with one type, the copy keeps the function's name.
-     - Used at more types: its calls are inlined (see Function.inline_calls).
+     - Used at more types: its calls are inlined (see Function.specialise_polymorphic_calls).
   *)
   let polymorphic_over_union : (S.id * S.kid * S.typquant * S.typ) list =
     List.filter_map indexed_definitions ~f:(fun (_, definition) ->
@@ -621,14 +705,14 @@ let collect
   let is_polymorphic_over_union (identifier : S.id) =
     List.exists polymorphic_over_union ~f:(fun (identifier', _, _, _) -> String.equal (S.string_of_id identifier) (S.string_of_id identifier'))
   in
-  (* the single clause of each such function *)
-  let clauses : (string * (Sail.type_annotation S.pat * Sail.type_annotation S.exp)) list =
-    List.filter_map indexed_definitions ~f:(fun (_, definition) ->
+  (* the single clause of each such function, and the index of its definition *)
+  let clauses : (string * (int * (Sail.type_annotation S.pat * Sail.type_annotation S.exp))) list =
+    List.filter_map indexed_definitions ~f:(fun (index, definition) ->
         let S.DEF_aux (unwrapped_definition, _annotation) = definition
         in
         match unwrapped_definition with
         | DEF_fundef (FD_aux (FD_function (_, _, [ FCL_aux (FCL_funcl (identifier, Pat_aux (Pat_exp (pattern, body), _)), _) ]), _))
-          when is_polymorphic_over_union identifier -> Some (S.string_of_id identifier, (pattern, body))
+          when is_polymorphic_over_union identifier -> Some (S.string_of_id identifier, (index, (pattern, body)))
         | DEF_type _ | DEF_fundef _ | DEF_mapdef _ | DEF_impl _ | DEF_let _ | DEF_val _ | DEF_outcome _ | DEF_instantiation _
         | DEF_fixity _ | DEF_overload _ | DEF_default _ | DEF_scattered _ | DEF_measure _ | DEF_loop_measures _ | DEF_register _
         | DEF_internal_mutrec _ | DEF_constraint _ | DEF_pragma _ -> None
@@ -696,14 +780,15 @@ let collect
   *)
   let make_copies
       ((identifier, type_kid, type_quantifier, typ) : S.id * S.kid * S.typquant * S.typ)
-      (shapes                                         : S.typ_arg list list            ) : (S.typ_arg list * S.id * Sail.sail_definition list) list option
+      (shapes                                         : S.typ_arg list list            ) : (Copy.t list, string) Result.t
     =
     match List.Assoc.find clauses ~equal:String.equal (S.string_of_id identifier), environment' with
-    | None, _ | _, None                -> None
-    | Some (pattern, body), Some environment -> begin
+    | None, _                               -> Error "the function does not have exactly one clause without guard"
+    | _, None                               -> Error "no type environment"
+    | Some (function_position, (pattern, body)), Some environment -> begin
         let single = List.length shapes = 1
         in
-        let copy (shape : S.typ_arg list) : (S.typ_arg list * S.id * Sail.sail_definition list) option =
+        let copy (shape : S.typ_arg list) : (Copy.t, string) Result.t =
           match shape with
           | [ argument ] -> begin
               let copy_identifier =
@@ -746,34 +831,49 @@ let collect
               in
               let val_spec =
                 S.mk_val_spec (VS_val_spec (S.mk_typschm quantifier typ', checked_identifier, None))
+              (* the type variable also goes in the annotations of the pattern and body (see substitute_in_pattern_annotations) *)
               and fundef =
-                S.mk_fundef [ S.mk_funcl checked_identifier (Libsail.Type_check.strip_pat pattern) (Libsail.Type_check.strip_exp body) ]
+                let pattern = substitute_in_pattern_annotations type_kid argument @@ Libsail.Type_check.strip_pat pattern
+                and body    = substitute_in_expression_annotations type_kid argument @@ Libsail.Type_check.strip_exp body
+                in
+                S.mk_fundef [ S.mk_funcl checked_identifier pattern body ]
               in
               match Libsail.Type_check.check_defs environment [ val_spec; fundef ] with
-              | (definitions, _)  -> Some (shape, copy_identifier, List.map ~f:rename definitions)
-              | exception _       -> None
+              | (definitions, _)        -> begin
+                  (* after the function and after the types the shape mentions, as a union's copies (see make_instances) *)
+                  let position =
+                    let positions_of_types =
+                      List.filter_map ~f:(fun identifier -> Ast.Identifier.Map.find type_positions (identifier_of_sail_id identifier)) @@
+                        List.concat_map ~f:type_identifiers_in_type_argument shape
+                    in
+                    let last = List.fold_left positions_of_types ~init:function_position ~f:Int.max
+                    in
+                    if last > function_position then Some last else None
+                  in
+                  Ok { Copy.shape; identifier = copy_identifier; definitions = List.map ~f:rename definitions; position }
+                end
+              | exception exception_    -> Error (Printf.sprintf "the copy at %s does not type-check: %s" (key_of_type_arguments shape) (describe_exception exception_))
             end
-          | _ -> None
+          | [] | _ :: _ :: _ -> Error "a shape with other than one type argument"
         in
-        let copies = List.map ~f:copy shapes
-        in
-        if List.for_all copies ~f:Option.is_some then Some (List.filter_opt copies) else None
+        Base.Result.all @@ List.map ~f:copy shapes
       end
   in
-  let copies, inlined_names =
-    List.fold polymorphic_over_union ~init:(Ast.Identifier.Map.empty, []) ~f:(fun (copies, inlined_names) ((identifier, _, _, _) as function_) ->
+  let copies, inlined_names, copy_errors =
+    List.fold polymorphic_over_union ~init:(Ast.Identifier.Map.empty, [], Ast.Identifier.Map.empty) ~f:(fun (copies, inlined_names, copy_errors) ((identifier, _, _, _) as function_) ->
         let shapes = List.rev (Stdlib.Hashtbl.find_all call_types (S.string_of_id identifier))
         in
-        let made =
-          if List.length shapes >= 1 && List.length shapes <= 2 then make_copies function_ shapes else None
-        in
-        match made with
-        | Some made -> (Ast.Identifier.Map.overwrite copies ~key:(identifier_of_sail_id identifier) ~data:made, inlined_names)
-        | None      -> (copies, S.string_of_id identifier :: inlined_names)
+        if List.length shapes >= 1 && List.length shapes <= Configuration.(get polymorphic_function_maximum_copies)
+        then begin
+          match make_copies function_ shapes with
+          | Ok made      -> (Ast.Identifier.Map.overwrite copies ~key:(identifier_of_sail_id identifier) ~data:made, inlined_names, copy_errors)
+          | Error reason -> (copies, S.string_of_id identifier :: inlined_names, Ast.Identifier.Map.overwrite copy_errors ~key:(identifier_of_sail_id identifier) ~data:reason)
+        end
+        else (copies, S.string_of_id identifier :: inlined_names, copy_errors)
       )
   in
   let inlined =
-    List.fold clauses ~init:Ast.Identifier.Map.empty ~f:(fun map (name, clause) ->
+    List.fold clauses ~init:Ast.Identifier.Map.empty ~f:(fun map (name, (_index, clause)) ->
         if List.mem inlined_names name ~equal:String.equal
         then Ast.Identifier.Map.overwrite map ~key:(Ast.Identifier.mk name) ~data:clause
         else map
@@ -785,6 +885,7 @@ let collect
     instances   = List.concat_map ~f:make_instances (Ast.Identifier.Map.data unions);
     inlined;
     copies;
+    copy_errors;
   }
 
 
@@ -915,6 +1016,14 @@ let union_definition
   Option.map (Ast.Identifier.Map.find union_instances.unions instance.union_identifier) ~f:(fun (union : Union.t) -> union.definition)
 
 
+(* Why the function could not be copied per type, if it was used at few enough types to be copied and copying failed *)
+let copy_error
+    (union_instances : t   )
+    (identifier      : S.id) : string option
+  =
+  Ast.Identifier.Map.find union_instances.copy_errors (identifier_of_sail_id identifier)
+
+
 (* Whether the definition is the val spec or the function of a function whose calls are inlined *)
 let is_inlined_definition
     (union_instances : t                   )
@@ -968,15 +1077,17 @@ let copies_of_definition
   | None      -> None
   | Some name -> begin
       Option.map (Ast.Identifier.Map.find union_instances.copies (Ast.Identifier.mk name)) ~f:(fun copies ->
-          List.concat_map copies ~f:(fun (_, _, definitions) ->
-              List.filter definitions ~f:(fun definition' -> Bool.equal (is_val_spec definition') (is_val_spec definition))
+          List.concat_map copies ~f:(fun (copy : Copy.t) ->
+              match copy.position with
+              | None   -> List.filter copy.definitions ~f:(fun definition' -> Bool.equal (is_val_spec definition') (is_val_spec definition))
+              | Some _ -> []  (* translated later, see copies_after *)
             )
         )
     end
 
 
 (*
-   A call to a function with two copies is a call to the copy at the call's type: its name, and its type scheme
+   A call to a function with several copies is a call to the copy at the call's type: its name, and its type scheme
    (which the call's environment does not know yet). None if the function has one copy (it keeps its name) or none.
 *)
 let renamed_call
@@ -999,12 +1110,12 @@ let renamed_call
             | Some (shape, _) -> shape
             | None            -> [ argument ]
           in
-          List.find_map copies ~f:(fun (shape', copy_identifier, definitions) ->
-              if String.equal (key_of_type_arguments shape) (key_of_type_arguments shape')
+          List.find_map copies ~f:(fun (copy : Copy.t) ->
+              if String.equal (key_of_type_arguments shape) (key_of_type_arguments copy.shape)
               then
-                List.find_map definitions ~f:(fun (S.DEF_aux (definition, _)) ->
+                List.find_map copy.definitions ~f:(fun (S.DEF_aux (definition, _)) ->
                     match definition with
-                    | DEF_val (VS_aux (VS_val_spec (TypSchm_aux (TypSchm_ts (type_quantifier, typ), _), _, _), _)) -> Some (copy_identifier, type_quantifier, typ)
+                    | DEF_val (VS_aux (VS_val_spec (TypSchm_aux (TypSchm_ts (type_quantifier, typ), _), _, _), _)) -> Some (copy.identifier, type_quantifier, typ)
                     | _ -> None
                   )
               else None
@@ -1012,3 +1123,20 @@ let renamed_call
         end
       | Some _ | None -> None
     end
+
+
+(*
+   The val specs and functions of the copies to translate after the definition with the given index:
+   the copies that mention a type defined after the function they copy (see Copy.position).
+*)
+let copies_after
+    (union_instances : t  )
+    (index           : int) : Sail.sail_definition list
+  =
+  List.concat_map (Ast.Identifier.Map.data union_instances.copies) ~f:(fun copies ->
+      List.concat_map copies ~f:(fun (copy : Copy.t) ->
+          match copy.position with
+          | Some position when position = index -> copy.definitions
+          | Some _ | None                        -> []
+        )
+    )

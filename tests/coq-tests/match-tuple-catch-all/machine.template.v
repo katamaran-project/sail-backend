@@ -1,7 +1,7 @@
 Require Export base.
 
 (*<
-  (generate (program-translation))
+  program-translation
 >*)
 
 Check (fun_tuple_wild : Stm [ "c" ∷ ty.enum Ecolor; "x" ∷ ty.int ] ty.int).

@@ -7,7 +7,7 @@ SAIL=${SAIL:-sail}
 # An absolute path, as the expected outputs must not depend on where the checkout is
 SAIL_SOURCES="$PWD/model.sail"
 
-$SAIL --katamaran --katamaran-config configuration.lisp "$SAIL_SOURCES" || exit 1
+$SAIL --katamaran --katamaran-config configuration.sexp "$SAIL_SOURCES" || exit 1
 
 failed=0
 for file in $(cd expected && find . -type f | sort); do

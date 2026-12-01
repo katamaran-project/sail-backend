@@ -1,7 +1,7 @@
 Require Export base.
 
 (*<
-  (generate (program-translation))
+  program-translation
 >*)
 
 (* Each function type checks only if every x refers to the right one: the top-level x is an int, the local ones bitvectors *)

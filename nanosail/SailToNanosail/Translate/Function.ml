@@ -929,7 +929,7 @@ let specialise_branch
                   if
                     Ast.Identifier.Set.mem free_variables identifier'
                   then
-                    let* typ' = Type.translate_type typ
+                    let* typ' = Type.translate_type (normalise_widths outer_environment typ)
                     in
                     TC.return @@ Some (identifier', typ')
                   else
@@ -1558,7 +1558,7 @@ let rec statement_of_aexp
                 Printf.sprintf
                   "%s is excluded by %s, but this call to it has type %s instead of unit"
                   receiver_name
-                  (Configuration.FunctionExclusion.slang_function_name exclusion)
+                  (Configuration.FunctionExclusion.configuration_name exclusion)
                   (Ast.Type.to_string result_type)
               in
               TC.fail [%here] message
@@ -1577,7 +1577,7 @@ let rec statement_of_aexp
             Printf.sprintf
               "%s is excluded by %s, but its replacement %s does not parse, or does not type-check at the type of this call, %s"
               receiver_name
-              (Configuration.FunctionExclusion.slang_function_name exclusion)
+              (Configuration.FunctionExclusion.configuration_name exclusion)
               value
               (Ast.Type.to_string result_type)
           in
@@ -1588,11 +1588,32 @@ let rec statement_of_aexp
     (*
        Sail's early_return rewrite (see sail_plugin/Rewrites.ml) removes the returns after which
        nothing else runs, and turns each remaining return into a call to the builtin early_return,
-       which it declares as an extern. Translating that call as a call (a foreign call, as for any
-       extern) would let the rest of the function run after the return, so it is not supported.
+       which it declares as an extern; SailRewrites.EarlyReturns removes most of the others.
+       A call that is left, such as a return inside a loop,
+
+         foreach (i from 0 to ('n - 1)) { if x[i] == b then return Some(i) };
+
+       becomes a Throw of the channel EarlyReturn f (f the function being translated), which
+       Exceptions.resolve_early_returns replaces once f and the helpers of its loops are translated.
     *)
+    let statement_of_early_return () : Ast.Statement.t TC.t =
+      let* enclosing_function = TC.enclosing_function
+      and* statement_type     = translate_return_type typ
+      in
+      match enclosing_function, argument_expressions, argument_expression_types with
+      | Some function_identifier, [ value ], [ value_type ] -> begin
+          TC.return @@ wrap @@ Ast.Statement.Throw {
+            value;
+            typ            = statement_type;
+            exception_type = value_type;
+            channel        = EarlyReturn function_identifier;
+          }
+        end
+      | None, _, _ -> TC.not_yet_implemented ~message:"early return outside of a function" [%here] location
+      | Some _, _, _ -> TC.fail [%here] "early_return should have exactly one argument"
+    in
     if is_early_return receiver_identifier
-    then TC.not_yet_implemented ~message:"early return that Sail's early_return rewrite could not remove" [%here] location
+    then statement_of_early_return ()
     else
     match Configuration.function_exclusion (Libsail.Ast_util.string_of_id receiver_identifier) with
     | Some exclusion -> statement_of_excluded_function_call exclusion
@@ -1934,7 +1955,7 @@ let rec statement_of_aexp
     in
     TC.return begin
       wrap_in_named_statements_context named_statements begin
-        Ast.Statement.Throw { value; typ = translated_type; exception_type }
+        Ast.Statement.Throw { value; typ = translated_type; exception_type; channel = SailException }
       end
     end
 
@@ -2064,6 +2085,7 @@ let rec statement_of_aexp
       exception_type;
       handler;
       caught;
+      channel = SailException;
     }
 
   (*
@@ -2092,6 +2114,9 @@ let rec statement_of_aexp
      * repeat body until c: body; if c then result else recursive call.
 
      The helper gets its enclosing function's constraints (see Translation.translate_definition_and_loop_functions).
+
+     A return inside the loop is a Throw in the helper's body; Exceptions.resolve_early_returns then makes the helper
+     return ty.sum, stopping the recursion at the return.
   *)
   and statement_of_loop
         (loop : loop_kind   )
@@ -3065,18 +3090,37 @@ let replace_calls_by_values (expression : Sail.type_annotation S.exp) : Sail.typ
 
 
 (*
-   Inlines each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect):
+   Rewrites each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect),
+   which muSail cannot define once for all types:
 
-     MemoryOpResult_drop_meta(r)    becomes    let r' : ... = r in match r' { MemValue((v, m)) => MemValue(v), ... }
+   - The function has several copies, one per type: the call goes to the copy at the call's type.
 
-   with the function's parameter pattern and body, type-checked again at the call's type in the call's
-   environment, so that the union instances are those of the call. A call that does not type-check stays.
+       is_val(r)    with r : Res(bool)    becomes    is_val_bool(r)
+
+   - The function's calls are inlined: the call becomes the function's parameter pattern and body,
+
+       MemoryOpResult_drop_meta(r)    becomes    let r' : ... = r in match r' { MemValue((v, m)) => MemValue(v), ... }
+
+     type-checked again at the call's type in the call's environment, so that the union instances are those
+     of the call. The function's type variables are replaced by the call's type arguments in the annotations
+     of the pattern and body (see UnionInstances.substitute_in_pattern_annotations).
+
+   - The function has one copy: the call stays, as the copy keeps the function's name.
+
+   A call that does not type-check, inlined or as a call to a copy, stays as it is, but no definition has its name:
+   the result lists these calls with Sail's reason, so that the caller is reported as not translated.
 *)
-let inline_calls
+let specialise_polymorphic_calls
     (union_instances : UnionInstances.t                  )
-    (expression      : Sail.type_annotation S.exp        ) : Sail.type_annotation S.exp
+    (expression      : Sail.type_annotation S.exp        ) : Sail.type_annotation S.exp * string list
   =
   let module TypeCheck = Libsail.Type_check
+  in
+  let failures : string list ref = ref []
+  in
+  let fail (identifier : S.id) (what : string) (exception_ : exn) (original : Sail.type_annotation S.exp) : Sail.type_annotation S.exp =
+    failures := Printf.sprintf "%s %s: %s" what (S.string_of_id identifier) (UnionInstances.describe_exception exception_) :: !failures;
+    original
   in
   let rewrite
       (unwrapped_expression : Sail.type_annotation S.exp_aux)
@@ -3096,7 +3140,7 @@ let inline_calls
             let environment = TypeCheck.Env.update_val_spec copy_identifier (type_quantifier, typ) (TypeCheck.env_of_annot annotation)
             in
             try TypeCheck.check_exp environment (Libsail.Ast_util.mk_exp (S.E_app (copy_identifier, List.map ~f:typed arguments))) (TypeCheck.typ_of_annot annotation)
-            with _ -> original
+            with exception_ -> fail identifier "the call to a copy of" exception_ original
           end
       end
     | S.E_app (identifier, arguments) -> begin
@@ -3112,16 +3156,37 @@ let inline_calls
               | [ single ] -> typed single
               | several    -> Libsail.Ast_util.mk_exp (S.E_tuple (List.map ~f:typed several))
             in
+            (* the type arguments of the call, e.g., 'a := payload for is_load(x) with x : Access(payload) *)
+            let type_arguments : (S.kid * S.typ_arg) list =
+              let instantiation =
+                try Libsail.Ast_compare.KBindings.bindings (TypeCheck.instantiation_of original) with _ -> []
+              in
+              List.filter instantiation ~f:(fun (_kid, S.A_aux (argument, _location)) ->
+                  match argument with
+                  | A_typ _            -> true
+                  | A_nexp _ | A_bool _ -> false
+                )
+            in
+            let pattern =
+              List.fold type_arguments ~init:(TypeCheck.strip_pat pattern) ~f:(fun pattern (kid, argument) ->
+                  UnionInstances.substitute_in_pattern_annotations kid argument pattern)
+            and body =
+              List.fold type_arguments ~init:(TypeCheck.strip_exp body) ~f:(fun body (kid, argument) ->
+                  UnionInstances.substitute_in_expression_annotations kid argument body)
+            in
             let inlined =
-              Libsail.Ast_util.mk_exp (S.E_let (TypeCheck.strip_pat pattern, argument, TypeCheck.strip_exp body))
+              Libsail.Ast_util.mk_exp (S.E_let (pattern, argument, body))
             in
             try TypeCheck.check_exp (TypeCheck.env_of_annot annotation) inlined (TypeCheck.typ_of_annot annotation)
-            with _ -> original
+            with exception_ -> fail identifier "the inlined call to" exception_ original
           end
       end
     | _ -> original
   in
-  Libsail.Rewriter.fold_exp { Libsail.Rewriter.id_exp_alg with e_aux = (fun (unwrapped_expression, annotation) -> rewrite unwrapped_expression annotation) } expression
+  let result =
+    Libsail.Rewriter.fold_exp { Libsail.Rewriter.id_exp_alg with e_aux = (fun (unwrapped_expression, annotation) -> rewrite unwrapped_expression annotation) } expression
+  in
+  (result, List.rev !failures)
 
 
 let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.funcl) : sail_function_parts TC.t =
@@ -3153,7 +3218,15 @@ let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.f
        in
        let* union_instances = TC.union_instances
        in
-       let body        = S.anf @@ ParameterPatterns.match_demoted_parameters demoted_parameters @@ rewrite_zero_extended_low_slice @@ rewrite_zero_extended_ones @@ rewrite_truncated_zero_padding @@ rewrite_constant_conditions @@ rewrite_solved_indices @@ replace_calls_by_values @@ inline_calls union_instances body_without_messages
+       let specialised_body, specialisation_failures = specialise_polymorphic_calls union_instances body_without_messages
+       in
+       (* a call that could be neither inlined nor renamed would call a function that has no translation *)
+       let* () =
+         match specialisation_failures with
+         | []           -> TC.return ()
+         | _ :: _ as failures -> TC.not_yet_implemented ~message:(String.concat ~sep:"; " failures) [%here] location
+       in
+       let body        = S.anf @@ ParameterPatterns.match_demoted_parameters demoted_parameters @@ rewrite_zero_extended_low_slice @@ rewrite_zero_extended_ones @@ rewrite_truncated_zero_padding @@ rewrite_constant_conditions @@ rewrite_solved_indices @@ replace_calls_by_values @@ specialised_body
        (* the body's type, with widths that Sail proves equal to a size variable replaced by it (see normalise_widths) *)
        and return_type = normalise_widths (Libsail.Type_check.env_of raw_body) (Libsail.Type_check.typ_of raw_body)
        in
@@ -3444,7 +3517,7 @@ let rewrite_bitvector_comparisons (statement : Ast.Statement.t) : Ast.Statement.
     | Specialize { equalities; facts; rebinds; result_type; body } -> Specialize { equalities; facts; rebinds; result_type; body = rewrite body }
     | Located (location, inner_statement) -> Located (location, rewrite inner_statement)
     | Throw _               -> statement
-    | Try { body; result_type; exception_binder; exception_type; handler; caught } -> Try { body = rewrite body; result_type; exception_binder; exception_type; handler = rewrite handler; caught }
+    | Try { body; result_type; exception_binder; exception_type; handler; caught; channel } -> Try { body = rewrite body; result_type; exception_binder; exception_type; handler = rewrite handler; caught; channel }
   in
   rewrite statement
 
@@ -3660,6 +3733,31 @@ let translate_function_definition
         in
         let function_body =
           Ast.Statement.simplify function_body
+        in
+        (*
+           The returns that Sail's rewrites leave, such as returns inside loops, are Throws of f's early-return channel
+           (see statement_of_early_return); they are resolved in f's body and its loop helpers before the monomorphs copy the body.
+        *)
+        let* function_body =
+          let enclosing : Ast.Definition.Function.t =
+            {
+              function_name;
+              function_type    = { parameters; return_type };
+              function_body;
+              polymorphic      = is_function_polymorphic;
+              monomorphs       = [];
+              type_constraints = [];
+            }
+          in
+          let* helpers = TC.loop_functions
+          in
+          match Exceptions.resolve_early_returns ~enclosing ~helpers with
+          | Ok (enclosing, helpers) -> begin
+              let* () = TC.set_loop_functions helpers
+              in
+              TC.return enclosing.function_body
+            end
+          | Error message -> TC.not_yet_implemented ~message [%here] (Libsail.Ast_util.id_loc parts.identifier)
         in
         let* monomorphs : Ast.Definition.Function.t list =
           match is_function_polymorphic, Configuration.requested_monomorphizations_for function_name with
