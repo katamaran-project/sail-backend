@@ -3,8 +3,8 @@ $include <prelude.sail>
 
 /*
    A size known only at run time, such as the width of sail-riscv's LOAD instruction (a field of type
-   {1, 2, 4, 8}), is an existential that Rocq cannot name. With (enumerate-runtime-sizes execute_LOAD execute_STORE transform), the
-   statements that depend on it are copied once per value it can take, in the listed functions only.
+   {1, 2, 4, 8}), is an existential that Rocq cannot name. With (enumerate-runtime-sizes execute_LOAD execute_STORE transform),
+   the listed functions only are split into helpers, one per value of the size (see sizes-runtime-enumerated).
    The names are those of the Sail functions: execute_LOAD is the clause execute LOAD, which Sail splits
    off as a function of its own. (Leaving out a function is tested in RuntimeSizesTests.ml: an existential
    size left in a function gives a name with a # that Rocq does not accept.)

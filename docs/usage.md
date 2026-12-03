@@ -310,7 +310,7 @@ Annotates functions with the nanosail AST.
 - `(inline-definitions-in-notations false)`: on by default. Inlines definitions; added because Coq could not derive `NoConfusionHom` for `Reg` automatically (see `tests/coq-tests/no-confusion-hom`).
 - `(pattern-tree-max-permutations 10000)`: the number of orderings tried when translating a `match`; see `SailToNanosail.Translate.Match`.
 - `(polymorphic-function-max-copies 2)`: a function polymorphic in a union's type parameter (`forall ('a : Type). MemoryAccessType('a) -> bool`) that is called at no more types than this is copied once per type; called at more, each call is inlined. 2 by default; 0 inlines every call. See [functions polymorphic in a width or a type](#functions-polymorphic-in-a-width-or-a-type) and `SailToNanosail.UnionInstances`.
-- `(enumerate-runtime-sizes)` or `(enumerate-runtime-sizes execute_LOAD execute_STORE)`: copies the statements that depend on a size known only at run time once per value of the size, in every function or only in the listed ones. Off by default. See [sizes known only at run time](#sizes-known-only-at-run-time).
+- `(enumerate-runtime-sizes)` or `(enumerate-runtime-sizes execute_LOAD execute_STORE)`: copies the code that depends on a size known only at run time once per value of the size (as helper functions for a parameter), in every function or only in the listed ones. Off by default. See [sizes known only at run time](#sizes-known-only-at-run-time).
 - `(enumerate-runtime-sizes-max-values 8)`: the most values such a size may take to be enumerated; 8 by default.
 - `(template-block-delimiters "(*<" ">*)")`: the lines that start and end a template block.
 
@@ -593,8 +593,11 @@ A size can be known only at run time, such as the width of sail-riscv's LOAD ins
 Sail gives it an existential size variable (`int('ex#)`), which Rocq cannot name: the function gets an implicit argument `{kid__ex…# : nat}`
 that no caller can supply, and whose `#` Rocq does not accept.
 
-With `(enumerate-runtime-sizes)`, the statements that depend on such a size are copied once per value it can take, with the value in place of the variable,
-as Katamaran's hand-written RiscvPmp case study does with `mem_read 1`, `mem_read 2` and `mem_read 4`:
+With `(enumerate-runtime-sizes)`, the code that depends on such a size is copied once per value it can take, with the value in place of the variable,
+as Katamaran's hand-written RiscvPmp case study does with `mem_read 1`, `mem_read 2` and `mem_read 4`.
+How depends on what binds the variable.
+
+**A function parameter**: the function is split into helpers, one per value, and becomes a dispatcher that calls the helper for the parameter's value.
 
 ```sail
 function clause execute LOAD(imm, width) = {
@@ -608,25 +611,58 @@ function clause execute LOAD(imm, width) = {
 becomes
 
 ```sail
-function execute_LOAD(imm, width) = {
+function execute_LOAD_width_1(imm) = {
   let addr : bits(64) = sail_sign_extend(imm, 64);
-  if width == 1 then { let value = read_mem(addr, 1); x1 = sail_zero_extend(value, 64); true }
-  else if width == 2 then { ... 2 ... }
-  else if width == 4 then { ... 4 ... }
-  else if width == 8 then { ... 8 ... }
-  else { assert(false, "unreachable: width has no other value"); exit(()) }
+  let value = read_mem(addr, 1);
+  x1 = sail_zero_extend(value, 64);
+  true
 }
+...                                                 // execute_LOAD_width_2, _4, _8
+
+function execute_LOAD(imm, width) =
+  if width == 1 then execute_LOAD_width_1(imm)
+  else if width == 2 then execute_LOAD_width_2(imm)
+  else if width == 4 then execute_LOAD_width_4(imm)
+  else if width == 8 then execute_LOAD_width_8(imm)
+  else { assert(false, "unreachable: width has no other value"); exit(()) }
 ```
 
+- A function with several clauses or a guard, or whose parameters are not all variables (sail-riscv's `pm_transform_VA` takes `Virtaddr(vaddr)`), is not split: its parameter's statements are copied in place, as for a `let` below.
+  So is a parameter whose size is not a size variable of the function (`int(2 * 'n)`), and a function whose split fails (more values than the maximum, or helpers that do not type-check).
+- The helpers cover all values of the parameter's type, even where its uses are in a branch that rules some out.
+- A helper is named after the function, the parameter and the value, and does not take the parameter (it takes `unit` if that was the only one).
+  Size variables that the value fixes are replaced in its signature: a helper of `vmem_read_addr : forall 'width, ... -> result(bits(8 * 'width), ...)` at width 2 returns `result(bits(16), ...)`.
+  Each helper can have a contract of its own.
+- A parameter whose size is the function's own size variable (`width : int('width)`) can stay polymorphic (an implicit argument in Rocq).
+  It is split only when a size inside the function depends on it: when fixing `'width` changes the values that size can take.
+  sail-riscv's `vmem_read_addr` gets `in_page_bytes` from `split_on_page_boundary(vaddr, width)`, with `0 < 'p <= 'width`: 1 to 8 values in all, but only 1 at width 1.
+
+**A `let` or a match arm**: the statements that depend on the size are copied in place.
+
+```sail
+let (in_page_bytes, next_page_bytes) = split_on_page_boundary(vaddr, 4);
+if in_page_bytes == 1 then { ... 1 ... }
+else if in_page_bytes == 2 then { ... 2 ... }
+...
+else { assert(false, "unreachable: in_page_bytes has no other value"); exit(()) }
+```
+
+- The copies cover the statements from the first one that uses the variable to the end of the one that contains its last use.
+  When all uses are inside one `let`, block, `if` or `match` (not in its bound value, condition or matched value), the copies are made inside it: in each branch that uses the variable.
+- A size with one value is replaced without copies.
+- One variable is enumerated at a time, and the function is type-checked again before the next one, so that each size is enumerated with what Sail knows in its copy:
+  inside the copy where `in_page_bytes` is 1 and the width 4, `next_page_bytes` can only be 3.
+
+**For both:**
+
 - Only in the listed functions, if the option lists any (the names of the Sail functions: the clause `execute LOAD` is the function `execute_LOAD`).
-- The sizes considered are those of variables that a parameter, a `let` or a match arm binds, and that appear in a type other than an integer or a boolean (a bitvector, the result of a call).
+- The sizes considered are those of variables whose integer type `int(e)` depends on a size known only at run time (`int('ex#)`, or `int(if 'b then 'p else 'width)` for a size chosen at run time), and that appear in a type other than an integer or a boolean (a bitvector, the result of a call).
   A size used only as an integer is left as it is: `ty.int` has no index.
-- The copies cover the statements from the first one that uses the variable to the end of the one that contains its last use (inside the body of a `let` if all uses are there).
-- The values are those Sail's solver does not rule out between the bounds it proves, at most `(enumerate-runtime-sizes-max-values N)` (8 by default).
-- A size with more values or without bounds, a variable that the copied statements bind again, or copies that do not type-check leave the function as it is, with a warning;
+- The values are those Sail's solver finds for the size, one after the other, until it shows there are no others; at most `(enumerate-runtime-sizes-max-values N)` (8 by default).
+- A size with more values or without bounds, a variable that the copied statements bind again, or copies or helpers that do not type-check leave the whole function as it is (without helpers), with a warning;
   if the function is then not translated, the reason is added to its message in the list of untranslated definitions.
 
-See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed` and `tests/nanosail-tests/RuntimeSizesTests.ml`.
+See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed`, `tests/coq-tests/sizes-runtime-helpers`, `tests/coq-tests/sizes-runtime-helpers-nested` (a recursive function, and helpers split again) and `tests/nanosail-tests/RuntimeSizesTests.ml`.
 
 ### Exceptions
 

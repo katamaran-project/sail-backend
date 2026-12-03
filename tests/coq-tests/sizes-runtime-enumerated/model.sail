@@ -3,9 +3,10 @@ $include <prelude.sail>
 
 /*
    A size known only at run time, such as the width of sail-riscv's LOAD instruction (a field of type
-   {1, 2, 4, 8}), is an existential that Rocq cannot name. With (enumerate-runtime-sizes), the statements
-   that depend on it are copied once per value it can take, with the value in place of the variable,
-   so the functions get no implicit size argument that a caller could not supply.
+   {1, 2, 4, 8}), is an existential that Rocq cannot name. With (enumerate-runtime-sizes), a function
+   whose parameter has such a size is split into helpers, one per value, with the value in place of the
+   parameter (execute_LOAD_width_1, ..., transform_pmlen_16), and becomes a dispatcher that calls the
+   helper for the parameter's value. The functions get no implicit size argument that a caller could not supply.
 */
 
 type word_width = {1, 2, 4, 8}
