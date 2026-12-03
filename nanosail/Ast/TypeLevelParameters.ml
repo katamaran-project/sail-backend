@@ -259,6 +259,43 @@ let of_function (function_definition : Definition.Function.t) : signature =
 
 
 (*
+   The parameters of a function's signature (signature is of_function function_definition) that no
+   parameter type mentions, so that Rocq cannot infer them from the arguments of a call. With
+
+     val read : forall 'n 'p, 'n in {1, 2, 4} & 'p == 8 * 'n. int('n) -> option(bits('p))
+
+   these are 'p, which only the result type mentions, and 'n, which only int('n) mentions:
+   ty.int has no index (see of_type), and 'n is a parameter because the constraint relates it to 'p.
+   A call passes them by name where it can (NanosailToMicrosail.FunctionCalls.pp_callee).
+*)
+let uninferable_parameters
+    (function_definition : Definition.Function.t)
+    (signature           : signature            ) : (Identifier.t * Kind.t) list
+  =
+  let in_parameter_types : (Identifier.t * Kind.t) list =
+    of_types @@ List.map ~f:snd function_definition.function_type.parameters
+  in
+  List.filter signature.parameters ~f:(fun (identifier, _) ->
+      not (List.exists in_parameter_types ~f:(fun (identifier', _) -> Identifier.equal identifier identifier'))
+    )
+
+
+(*
+   The uninferable parameters (see uninferable_parameters) that the result type mentions: 'p for read above,
+   and 'a for internal_error : forall ('a : Type). (string, int, string) -> 'a.
+   Rocq can only infer them from the type the context of a call expects. A call whose value is discarded
+   fixes no such type (NanosailToMicrosail.Statements.calls_function_with_ambiguous_result_type).
+*)
+let result_only_parameters
+    (function_definition : Definition.Function.t)
+    (signature           : signature            ) : (Identifier.t * Kind.t) list
+  =
+  List.filter (uninferable_parameters function_definition signature) ~f:(fun (identifier, _) ->
+      List.mem signature.inferable identifier ~equal:Identifier.equal
+    )
+
+
+(*
    Whether the function's body decides a branch fact or equality in Rocq: a branch that Sail's flow typing
    specialises (Statement.Specialize) on a type-level parameter, such as 'n == 8 in the then-branch of
    if n == 8 for a function f(n : int('n)) with 'n a parameter. NanosailToMicrosail.Statements.pp_specialize

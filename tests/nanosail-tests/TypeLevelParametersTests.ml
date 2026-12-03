@@ -257,6 +257,48 @@ let of_function_tests =
   ]
 
 
+let uninferable_parameters_tests =
+  (* the uninferable and the result-only parameters of the function *)
+  let test (description : string) (function_definition : Ast.Definition.Function.t) ~(uninferable : (Identifier.t * Kind.t) list) ~(result_only : (Identifier.t * Kind.t) list) =
+    description >:: fun _ -> begin
+        let signature = TypeLevelParameters.of_function function_definition
+        in
+        assert_parameters uninferable (TypeLevelParameters.uninferable_parameters function_definition signature);
+        assert_parameters result_only (TypeLevelParameters.result_only_parameters function_definition signature)
+      end
+  in
+  "uninferable_parameters, result_only_parameters" >::: [
+    (* val read : forall 'n 'p, 'p == 8 * 'n. int('n) -> bits('p) *)
+    test "read: 'p only in the result type, 'n only in int('n)"
+      (mk_function ~parameters:[ (id "width", int_of (var "n")) ] ~return_type:(bits (var "p")) ~constraints:[ equal_to (var "p") (times (constant 8) (var "n")) ] (body_with_type Unit))
+      ~uninferable:[ (kid "p", Int); (kid "n", Int) ]
+      ~result_only:[ (kid "p", Int) ];
+
+    (* val store : forall 'n 'p, 'p == 8 * 'n. (int('n), bits('p)) -> unit *)
+    test "store: 'p in a parameter type, 'n only in int('n)"
+      (mk_function ~parameters:[ (id "width", int_of (var "n")); (id "value", bits (var "p")) ] ~return_type:Unit ~constraints:[ equal_to (var "p") (times (constant 8) (var "n")) ] (body_with_type Unit))
+      ~uninferable:[ (kid "n", Int) ]
+      ~result_only:[];
+
+    (* val internal_error : forall ('a : Type). (string, int, string) -> 'a *)
+    test "internal_error: a type variable only in the result type"
+      (mk_function ~parameters:[ (id "file", String); (id "line", Int None); (id "message", String) ] ~return_type:(TypeVariable (id "a")) (body_with_type Unit))
+      ~uninferable:[ (id "a", Type) ]
+      ~result_only:[ (id "a", Type) ];
+
+    (* read_is_val(width : int('n)) with a body of type bits(8 * 'n) *)
+    test "read_is_val: an int('n) parameter that the body needs"
+      (mk_function ~parameters:[ (id "width", int_of (var "n")) ] ~return_type:Bool (body_with_type (bits (times (constant 8) (var "n")))))
+      ~uninferable:[ (kid "n", Int) ]
+      ~result_only:[];
+
+    test "bits('n) -> bits('n): everything inferable"
+      (mk_function ~parameters:[ (id "v", bits (var "n")) ] ~return_type:(bits (var "n")) (body_with_type Unit))
+      ~uninferable:[]
+      ~result_only:[];
+  ]
+
+
 (* a branch specialised on the equalities ('n == 8) and facts ('n > 4), whose body is () *)
 let specialize ?(equalities : (string * int) list = []) ?(facts : Constraint.t list = []) () : Statement.t =
   Specialize {
@@ -339,6 +381,7 @@ let test_suite =
     integer_type_variables_tests;
     of_signature_tests;
     of_function_tests;
+    uninferable_parameters_tests;
     decides_in_rocq_tests;
     specialised_functions_tests;
     needs_hypothesis_support_tests;

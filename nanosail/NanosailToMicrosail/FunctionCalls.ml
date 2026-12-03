@@ -60,14 +60,11 @@ let pp_callee
       let signature =
         Ast.TypeLevelParameters.of_function function_definition
       in
-      let in_parameter_types : Ast.Identifier.t list =
-        List.map ~f:fst @@ Ast.TypeLevelParameters.of_types (List.map ~f:snd function_definition.function_type.parameters)
-      in
       (* the size variables that no parameter type mentions: not inferable at all, or only from the result type *)
       let passed =
-        List.filter signature.parameters ~f:(fun (identifier, _) ->
-            not (List.mem in_parameter_types identifier ~equal:Ast.Identifier.equal)
-          )
+        Ast.TypeLevelParameters.uninferable_parameters function_definition signature
+      and result_only =
+        Ast.TypeLevelParameters.result_only_parameters function_definition signature
       in
       (* the sizes of the callee's size variables that its parameter types show, from the arguments' types *)
       let shown : (Ast.Identifier.t * Ast.Numeric.Expression.t) list =
@@ -185,7 +182,7 @@ let pp_callee
          Rocq infers such a size from the context.
       *)
       let is_result_only (identifier : Ast.Identifier.t) : bool =
-        List.mem signature.inferable identifier ~equal:Ast.Identifier.equal
+        List.exists result_only ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier')
       and is_constant (size : Ast.Numeric.Expression.t) : bool =
         List.is_empty (Ast.TypeLevelParameters.numeric_variables size)
       in
