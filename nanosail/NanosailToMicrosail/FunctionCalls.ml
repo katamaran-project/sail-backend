@@ -24,26 +24,10 @@ let pp_callee_term (callee : callee) : PP.t =
 
 
 (*
-   The callee of a call to a function of the program. A size variable that is a parameter of the
-   callee only because its constraints relate it to the types (see Ast.TypeLevelParameters.of_signature)
-   cannot be inferred by Rocq; it is passed by name, from the argument whose Sail type is int('n):
-
-     (store_bytes (kid__n := 4))
-
-   A size variable that only the callee's result type mentions is passed by name too, at a constant size:
-   Rocq would infer it from the type the context expects, but not every context fixes one. With
-
-     val read : forall 'n 'p, 'n in {1, 2, 4} & 'p == 8 * 'n. int('n) -> option(bits('p))
-
-   the result of read(2) may be matched (stm_match_sum) and its value passed to a function that is
-   polymorphic in the width of its argument, neither of which fixes 'p. The call becomes
+   The callee of a call to a function of the program, with the size variables that the call
+   passes by name (see Ast.NamedSizeArguments):
 
      (read (kid__p := 16) (kid__n := 2))
-
-   with the size of 'p computed from the equation 'p == 8 * 'n.
-
-   A size variable whose instantiation is not known this way (or mentions a size variable that is not
-   in scope) is left to Rocq, which reports it.
 *)
 let pp_callee
     (function_identifier : Ast.Identifier.t     )
@@ -57,154 +41,28 @@ let pp_callee
   match function_definition with
   | None                     -> GC.return @@ Name pp_name
   | Some function_definition -> begin
-      let signature =
-        Ast.TypeLevelParameters.of_function function_definition
-      in
-      (* the size variables that no parameter type mentions: not inferable at all, or only from the result type *)
-      let passed =
-        Ast.TypeLevelParameters.uninferable_parameters function_definition signature
-      and result_only =
-        Ast.TypeLevelParameters.result_only_parameters function_definition signature
-      in
-      (* the sizes of the callee's size variables that its parameter types show, from the arguments' types *)
-      let shown : (Ast.Identifier.t * Ast.Numeric.Expression.t) list =
-        match List.zip function_definition.function_type.parameters arguments with
-        | Unequal_lengths -> []
-        | Ok pairs        -> begin
-            List.filter_map pairs ~f:(fun ((_, parameter_type), argument) ->
-                let argument_type =
-                  try Some (Ast.Type.strip_aliases (Ast.Expression.infer_type argument))
-                  with Ast.Expression.UnimplementedTypeInference -> None
-                in
-                match Ast.Type.strip_aliases parameter_type, argument, argument_type with
-                | Int (Some (Var identifier)), Value (Int value), _                                         -> Some (identifier, Ast.Numeric.Expression.Constant value)
-                | Int (Some (Var identifier)), _, Some (Int (Some size))                                    -> Some (identifier, Ast.Numeric.Expression.simplify size)
-                | Bitvector (Var identifier), _, Some (Bitvector size)                                      -> Some (identifier, Ast.Numeric.Expression.simplify size)
-                | Application (_, [ NumericExpression (Var identifier) ]), _, Some (Application (_, [ NumericExpression size ])) -> Some (identifier, Ast.Numeric.Expression.simplify size)
-                | _ -> None
-              )
-          end
-      in
-      let shown_size (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t option =
-        List.Assoc.find shown ~equal:Ast.Identifier.equal identifier
-      in
-      (*
-         The size of 'p from an equation 'p == e of the callee's hypotheses, such as 'p == 8 * 'width,
-         if every size variable of e is shown: e with their sizes.
-      *)
-      let computed_size (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t option =
-        let compute (variable_side : Ast.Numeric.Expression.t) (expression_side : Ast.Numeric.Expression.t) : Ast.Numeric.Expression.t option =
-          match variable_side with
-          | Var identifier' when Ast.Identifier.equal identifier identifier' -> begin
-              let sizes = List.map (Ast.TypeLevelParameters.numeric_variables expression_side) ~f:(fun variable -> (variable, shown_size variable))
-              in
-              if
-                List.for_all sizes ~f:(fun (_, size) -> Option.is_some size)
-              then
-                Some (Ast.Numeric.Expression.simplify @@ Ast.Numeric.Expression.substitute (fun variable ->
-                    match List.Assoc.find sizes ~equal:Ast.Identifier.equal variable with
-                    | Some (Some size)  -> size
-                    | Some None | None  -> Ast.Numeric.Expression.Var variable
-                  ) expression_side)
-              else
-                None
-            end
-          | Constant _ | BinaryOperation (_, _, _) | Neg _ | PowerOf2 _ | Var _ | Id _ -> None
-        in
-        List.find_map signature.hypotheses ~f:(fun hypothesis ->
-            match hypothesis with
-            | Equal (NumericExpression left, NumericExpression right) -> begin
-                match compute left right with
-                | Some size -> Some size
-                | None      -> compute right left
-              end
-            | Equal ((Type _ | Bool _ | NumericExpression _), _)
-            | True | False | NotEqual (_, _) | GreaterThanOrEqualTo (_, _) | GreaterThan (_, _) | LessThanOrEqualTo (_, _)
-            | LessThan (_, _) | Set (_, _) | Or (_, _) | And (_, _) | App (_, _) | Var _ -> None
-          )
-      in
-      (*
-         The instantiation of a size variable passed by name, printed: shown by an argument;
-         derived from an equation 'p == c * 'n of the callee's hypotheses and a shown 'p, as p / c;
-         or computed from an equation 'p == e (see computed_size).
-      *)
-      let instantiation (identifier : Ast.Identifier.t) : (Ast.Numeric.Expression.t * Z.t option) option =
-        match shown_size identifier with
-        | Some size -> Some (size, None)
-        | None      -> begin
-            let derived = List.find_map signature.hypotheses ~f:(fun hypothesis ->
-                let derive (product_side : Ast.Numeric.Expression.t) (other_side : Ast.Numeric.Expression.t) =
-                  match product_side, other_side with
-                  | (BinaryOperation (Mul, Constant factor, Var identifier') | BinaryOperation (Mul, Var identifier', Constant factor)), Var multiple
-                    when Ast.Identifier.equal identifier identifier' && Z.gt factor Z.zero -> begin
-                      match shown_size multiple with
-                      (* 'p shown as c * X: 'n is X *)
-                      | Some (BinaryOperation (Mul, Constant factor', size) | BinaryOperation (Mul, size, Constant factor'))
-                        when Z.equal factor factor' -> Some (size, None)
-                      | Some size -> Some (size, Some factor)
-                      | None      -> None
-                    end
-                  | _ -> None
-                in
-                match hypothesis with
-                | Equal (NumericExpression left, NumericExpression right) -> begin
-                    match derive right left with
-                    | Some derived -> Some derived
-                    | None         -> derive left right
-                  end
-                | _ -> None
-              )
-            in
-            match derived with
-            | Some derived -> Some derived
-            | None         -> Option.map (computed_size identifier) ~f:(fun size -> (size, None))
-          end
-      in
       let* bound = GC.get_bound_type_level_identifiers
       in
-      let in_scope (size : Ast.Numeric.Expression.t) : bool =
-        List.for_all (Ast.TypeLevelParameters.numeric_variables size) ~f:(fun identifier ->
-            match bound with
-            | Some bound -> Ast.Identifier.Set.mem bound identifier
-            | None       -> false
-          )
+      let named_size_arguments =
+        Ast.NamedSizeArguments.of_call function_definition (Ast.TypeLevelParameters.of_function function_definition) arguments ~bound
       in
-      (*
-         A size variable that only the result type mentions is passed only at a constant size.
-         Rocq checks the size against the type the context expects, and a size over the caller's
-         own size variables need not be the same term. In
-
-           val read_bytes : forall 'n 'p, 'n in {1, 2, 4} & 'p == 8 * 'n. int('n) -> option(bits('p))
-           function read_bytes(width) = read(width)
-
-         the context expects ty.bvec kid__p, the caller's result type, while read's size would be
-         (kid__p := 8 * kid__n): equal only by the caller's hypothesis, not by computation.
-         Rocq infers such a size from the context.
-      *)
-      let is_result_only (identifier : Ast.Identifier.t) : bool =
-        List.exists result_only ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier')
-      and is_constant (size : Ast.Numeric.Expression.t) : bool =
-        List.is_empty (Ast.TypeLevelParameters.numeric_variables size)
+      let pp_named_size_argument (named_size_argument : Ast.NamedSizeArguments.t) : PP.t GC.t =
+        let* pp_size = Numeric.Expression.pp named_size_argument.size
+        in
+        let pp_size =
+          match named_size_argument.divided_by with
+          | None         -> pp_size
+          | Some divisor -> PP.horizontal [ PP.string "("; pp_size; PP.string " / "; PP.string (Z.to_string divisor); PP.string ")" ]
+        in
+        GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ Identifier.pp named_size_argument.parameter; PP.string ":="; pp_size ]
       in
-      let* named_arguments =
-        GC.map passed ~f:(fun (identifier, _) ->
-            match instantiation identifier with
-            | Some (size, divisor) when in_scope size && (is_constant size || not (is_result_only identifier)) -> begin
-                let* pp_size = Numeric.Expression.pp size
-                in
-                let pp_size =
-                  match divisor with
-                  | None         -> pp_size
-                  | Some divisor -> PP.horizontal [ PP.string "("; pp_size; PP.string " / "; PP.string (Z.to_string divisor); PP.string ")" ]
-                in
-                GC.return @@ Some (PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ Identifier.pp identifier; PP.string ":="; pp_size ])
-              end
-            | Some _ | None -> GC.return None
-          )
-      in
-      match List.filter_opt named_arguments with
-      | []                -> GC.return @@ Name pp_name
-      | named_arguments   -> GC.return @@ WithNamedArguments (PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (pp_name :: named_arguments))
+      match named_size_arguments with
+      | []                   -> GC.return @@ Name pp_name
+      | _ :: _               -> begin
+          let* pp_named_size_arguments = GC.map named_size_arguments ~f:pp_named_size_argument
+          in
+          GC.return @@ WithNamedArguments (PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (pp_name :: pp_named_size_arguments))
+        end
     end
 
 
