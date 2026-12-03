@@ -29,3 +29,4 @@ module TypeLevelParameters  = TypeLevelParameters
 module TypeFamily           = TypeFamily
 module ConstructorFields    = ConstructorFields
 module NamedSizeArguments   = NamedSizeArguments
+module Signatures           = Signatures

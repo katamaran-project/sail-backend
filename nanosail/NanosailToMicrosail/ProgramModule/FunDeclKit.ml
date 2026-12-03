@@ -8,13 +8,15 @@ module GC = struct
 end
 
 
-(* The type-level parameters and hypothesis of a function's signature (see Ast.TypeLevelParameters) *)
-let signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature =
-  Ast.TypeLevelParameters.of_function function_definition
+(* The type-level parameters and hypothesis of a function's signature (see Ast.TypeLevelParameters and Ast.Signatures) *)
+let signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature GC.t =
+  GC.get_signature function_definition
 
 
-let type_level_parameters (function_definition : Ast.Definition.Function.t) : (Ast.Identifier.t * Ast.Kind.t) list =
-  (signature function_definition).parameters
+let type_level_parameters (function_definition : Ast.Definition.Function.t) : (Ast.Identifier.t * Ast.Kind.t) list GC.t =
+  let* signature = signature function_definition
+  in
+  GC.return signature.parameters
 
 
 let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t =
@@ -55,8 +57,10 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
       end
     in
     (* widths and type variables of the signature become implicit arguments (see Ast.TypeLevelParameters) *)
+    let* signature = signature function_definition
+    in
     let pp_parameters =
-      TypeLevelParameterPrinting.pp_signature_binders @@ signature function_definition
+      TypeLevelParameterPrinting.pp_signature_binders signature
     in
     GC.return (
       PP.annotate [%here] name,
@@ -185,11 +189,14 @@ let generate (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t
         pp_definitions
       ]
     in
+    let* signatures = GC.get_signatures
+    in
     GC.return begin
       PP.paragraphs begin
         List.build_list (fun { add; _ } ->
             add @@ pp_unconstrained_inhabitant ();
-            if Ast.TypeLevelParameters.needs_hypothesis_support function_definitions then add @@ pp_hypothesis_support ();
+            if Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Ast.Signatures.find signatures) function_definitions
+            then add @@ pp_hypothesis_support ();
             add @@ Coq.pp_section (PP.string "FunDeclKit") contents
           )
       end

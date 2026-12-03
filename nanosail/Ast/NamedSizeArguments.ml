@@ -86,21 +86,28 @@ let integer_literal (argument : Expression.t) : Z.t option =
   | Record _ | Enum _ | Variant _ | Tuple _ | Bitvector _ | Injection _ -> None
 
 
-(* The size the argument shows for a size variable shown as shown_as, from the argument's type *)
+(* The size an argument type shows for a size variable shown as shown_as: 32 for bits(32) and Width *)
+let size_shown_by_type (shown_as : shown_as) (argument_type : Type.t) : Numeric.Expression.t option =
+  match shown_as, argument_type with
+  | Integer, Int (Some size)                             -> Some size
+  | Width  , Bitvector size                              -> Some size
+  | Index  , Application (_, [ NumericExpression size ]) -> Some size
+  | (Integer | Width | Index),
+    (Int _ | Bool | String | Bit | List _ | Unit | Enum _ | Bitvector _ | Tuple _ | Sum (_, _) | Variant _ | Record _
+    | Application (_, _) | Alias (_, _) | Range (_, _) | Function _ | TypeVariable _ | Nat | Vector (_, _) | Implicit _) -> None
+
+
+(* The size the argument shows for a size variable shown as shown_as: an integer literal, or from the argument's type *)
 let shown_size (shown_as : shown_as) (argument : Expression.t) : Numeric.Expression.t option =
-  let argument_type : Type.t option =
-    try Some (Type.strip_aliases (Expression.infer_type argument))
-    with Expression.UnimplementedTypeInference -> None
-  in
-  let sized (size : Numeric.Expression.t) : Numeric.Expression.t option =
-    Some (Numeric.Expression.simplify size)
-  in
-  match shown_as, integer_literal argument, argument_type with
-  | Integer, Some value, (Some _ | None)                                        -> Some (Numeric.Expression.Constant value)
-  | Integer, None     , Some (Int (Some size))                                 -> sized size
-  | Width  , (Some _ | None), Some (Bitvector size)                              -> sized size
-  | Index  , (Some _ | None), Some (Application (_, [ NumericExpression size ])) -> sized size
-  | (Integer | Width | Index), (Some _ | None), (Some _ | None)                 -> None
+  match shown_as, integer_literal argument with
+  | Integer, Some value                          -> Some (Numeric.Expression.Constant value)
+  | Integer, None | (Width | Index), (Some _ | None) -> begin
+      let argument_type : Type.t option =
+        try Some (Type.strip_aliases (Expression.infer_type argument))
+        with Expression.UnimplementedTypeInference -> None
+      in
+      Option.map ~f:Numeric.Expression.simplify @@ Option.bind argument_type ~f:(size_shown_by_type shown_as)
+    end
 
 
 (*

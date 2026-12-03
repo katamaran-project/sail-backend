@@ -65,5 +65,11 @@ val used_foreign_functions : Ast.Identifier.Set.t t
 val with_bound_type_level_identifiers : Ast.Identifier.Set.t -> 'a t -> 'a t
 val get_bound_type_level_identifiers  : Ast.Identifier.Set.t option t
 
+(* The signature of a function (see Ast.Signatures): computed once per function of the program *)
+val get_signature : Ast.Definition.Function.t -> Ast.TypeLevelParameters.signature t
+
+(* The whole table, for pure code that needs signatures (see Ast.Signatures.find) *)
+val get_signatures : Ast.Signatures.t t
+
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t

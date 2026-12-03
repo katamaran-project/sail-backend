@@ -31,6 +31,8 @@ type state          = {
   (* While a function definition is generated: the type-level variables (kid__n) its signature binds
      (see Ast.TypeLevelParameters); None elsewhere. *)
   bound_type_level_identifiers : Ast.Identifier.Set.t option;
+  (* The signatures of the program's functions, each computed when first needed (see Ast.Signatures) *)
+  signatures            : Ast.Signatures.t            ;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -60,6 +62,9 @@ let foreign_functions     : (state, Ast.Identifier.Set.t      ) Monads.Accessors
 let bound_type_level_identifiers : (state, Ast.Identifier.Set.t option) Monads.Accessors.accessor =
   ((fun s -> s.bound_type_level_identifiers), (fun s x -> { s with bound_type_level_identifiers = x }))
 
+let signatures : (state, Ast.Signatures.t) Monads.Accessors.accessor =
+  ((fun s -> s.signatures), (fun s x -> { s with signatures = x }))
+
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
 let comments    : (state, comment    list) Monads.Accessors.accessor = Monads.Accessors.Pair.second top_frame
@@ -84,6 +89,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     compile_time_integers = []     ;
     foreign_functions     = Ast.Identifier.Set.empty;
     bound_type_level_identifiers = None;
+    signatures            = Ast.Signatures.of_program program;
   }
 
 
@@ -659,6 +665,27 @@ let with_bound_type_level_identifiers (identifiers : Ast.Identifier.Set.t) (comp
 
 let get_bound_type_level_identifiers : Ast.Identifier.Set.t option t =
   get bound_type_level_identifiers
+
+
+let get_signatures : Ast.Signatures.t t =
+  get signatures
+
+
+(*
+   A miss is correct (the signature is computed afresh) but costs a walk of the body; it is logged,
+   so that a change that makes the printer pass copies of the program's definitions shows up.
+*)
+let get_signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature t =
+  let* signatures = get signatures
+  in
+  match Ast.Signatures.lookup signatures function_definition with
+  | Some signature -> return signature
+  | None           -> begin
+      let* () =
+        log [%here] Logging.debug @@ lazy (PP.string @@ "signature not in the table, computed afresh: " ^ Ast.Identifier.to_string function_definition.function_name)
+      in
+      return @@ Ast.TypeLevelParameters.of_function function_definition
+    end
 
 
 let select_definitions (selector : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector) : 'a list t =

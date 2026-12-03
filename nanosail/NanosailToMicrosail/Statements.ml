@@ -699,7 +699,7 @@ and calls_function_with_ambiguous_result_type (statement : Ast.Statement.t) : bo
       match function_definition with
       | None                     -> GC.return false
       | Some function_definition -> begin
-          let signature = Ast.TypeLevelParameters.of_function function_definition
+          let* signature = GC.get_signature function_definition
           in
           GC.return @@ not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters function_definition signature))
         end

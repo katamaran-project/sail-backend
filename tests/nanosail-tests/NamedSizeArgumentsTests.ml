@@ -156,6 +156,15 @@ let test_of_call =
       check [ uninferred; variable "v" (bits (constant 32)) ] ~bound:(bound [])
       [];
 
+    (* val load : forall 'n 'p, 'p == 8 * 'n. F('n) -> bits('p), with F a width family *)
+    test "load(r) with r : F(4): 'n shown by the family's index, 'p computed from it"
+      (mk_function "load"
+         ~parameters:[ ("r", Application (Variant (id "F"), [ NumericExpression (var "n") ])) ]
+         ~return_type:(bits (var "p"))
+         ~constraints:[ equal_to (var "p") (times (constant 8) (var "n")) ])
+      [ variable "r" (Application (Variant (id "F"), [ NumericExpression (constant 4) ])) ] ~bound:(bound [])
+      [ named "p" (constant 32) ];
+
     test "a call with too few arguments shows no sizes"
       store_bytes [ literal 4 ] ~bound:(bound [])
       [];

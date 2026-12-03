@@ -43,8 +43,10 @@ let pp_callee
   | Some function_definition -> begin
       let* bound = GC.get_bound_type_level_identifiers
       in
+      let* signature = GC.get_signature function_definition
+      in
       let named_size_arguments =
-        Ast.NamedSizeArguments.of_call function_definition (Ast.TypeLevelParameters.of_function function_definition) arguments ~bound
+        Ast.NamedSizeArguments.of_call function_definition signature arguments ~bound
       in
       let pp_named_size_argument (named_size_argument : Ast.NamedSizeArguments.t) : PP.t GC.t =
         let* pp_size = Numeric.Expression.pp named_size_argument.size

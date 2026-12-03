@@ -45,7 +45,9 @@ let pp_concrete_function_definition
   =
   begin
     GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Ast.Identifier.to_string function_definition.function_name) begin
-      GC.with_bound_type_level_identifiers (Ast.Identifier.Set.of_list @@ List.map ~f:fst @@ FunDeclKit.type_level_parameters function_definition) begin
+      let* type_level_parameters = FunDeclKit.type_level_parameters function_definition
+      in
+      GC.with_bound_type_level_identifiers (Ast.Identifier.Set.of_list @@ List.map ~f:fst type_level_parameters) begin
       GC.block begin
         (* log that we're generating code for the current function. *)
         let* () =
@@ -142,11 +144,13 @@ let pp_concrete_function_definition
           (* in the end we print the definition simply by passing the
             identifier, result type and body (which are all PP.t) to
             Coq.definition. *)
+          let* signature = FunDeclKit.signature function_definition
+          in
           GC.return begin
             PP.annotate [%here] begin
               Coq.pp_definition
                 ~identifier:pp_identifier
-                ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters @@ FunDeclKit.signature function_definition)
+                ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters signature)
                 ~result_type:pp_result_type
                 pp_body
             end
@@ -220,6 +224,8 @@ let pp_fundef_inductive_type
     List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances
   in
   GC.generation_block [%here] "FunDef" begin
+    let* signatures = GC.map function_definitions ~f:FunDeclKit.signature
+    in
     let identifier =
       Identifier.pp @@ Ast.Identifier.mk "FunDef"
     and implicit_parameters = [
@@ -239,10 +245,7 @@ let pp_fundef_inductive_type
       let matched_expression =
         PP.string "f in Fun Δ τ return Stm Δ τ"
       and cases =
-        let case_of_function_definition (function_definition : Ast.Definition.Function.t) =
-          let signature =
-            FunDeclKit.signature function_definition
-          in
+        let case_of_function_definition ((function_definition : Ast.Definition.Function.t), (signature : Ast.TypeLevelParameters.signature)) =
           (
             TypeLevelParameterPrinting.pp_signature_explicit_application (Identifier.pp function_definition.function_name) signature,
             let pp_body_identifier =
@@ -255,7 +258,7 @@ let pp_fundef_inductive_type
             TypeLevelParameterPrinting.pp_signature_explicit_application pp_body_identifier signature
           )
         in
-        List.map ~f:case_of_function_definition function_definitions
+        List.map ~f:case_of_function_definition (List.zip_exn function_definitions signatures)
       in
       Coq.pp_match matched_expression cases
     in

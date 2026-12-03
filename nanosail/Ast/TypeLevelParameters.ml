@@ -301,8 +301,11 @@ let result_only_parameters
    if n == 8 for a function f(n : int('n)) with 'n a parameter. NanosailToMicrosail.Statements.pp_specialize
    prints it as a match on PeanoNat.Nat.eq_dec (an equality) or sail_decide (a fact).
 *)
-let decides_in_rocq (function_definition : Definition.Function.t) : bool =
-  let parameters = List.map ~f:fst (of_function function_definition).parameters
+let decides_in_rocq
+    ?(signature_of        : Definition.Function.t -> signature = of_function)
+    (function_definition  : Definition.Function.t                          ) : bool
+  =
+  let parameters = List.map ~f:fst (signature_of function_definition).parameters
   in
   let is_parameter (identifier : Identifier.t) = List.mem parameters identifier ~equal:Identifier.equal
   in
@@ -316,11 +319,15 @@ let decides_in_rocq (function_definition : Definition.Function.t) : bool =
    The names of the Rocq functions (the concrete instances, see Definition.Function.concrete_instances)
    whose body decides in Rocq (see decides_in_rocq), in order. vm_compute cannot reduce those decisions,
    so the proof of stm_bindfree unfolds these functions and case-splits the decisions first
-   (see NanosailToMicrosail.ProgramModule.fundef_bindfree).
+   (see NanosailToMicrosail.ProgramModule.fundef_bindfree). signature_of gives a function's signature
+   (Signatures.find, to compute each once).
 *)
-let specialised_functions (function_definitions : Definition.Function.t list) : Identifier.t list =
+let specialised_functions
+    ?(signature_of         : Definition.Function.t -> signature = of_function)
+    (function_definitions  : Definition.Function.t list                    ) : Identifier.t list
+  =
   List.concat_map function_definitions ~f:Definition.Function.concrete_instances
-  |> List.filter ~f:decides_in_rocq
+  |> List.filter ~f:(decides_in_rocq ~signature_of)
   |> List.map ~f:(fun (function_definition : Definition.Function.t) -> function_definition.function_name)
 
 
@@ -329,8 +336,11 @@ let specialised_functions (function_definitions : Definition.Function.t list) : 
    then the program needs the support for them (NanosailToMicrosail.ProgramModule.FunDeclKit.pp_hypothesis_support:
    the hint sail_constraint, sail_cast and sail_decide).
 *)
-let needs_hypothesis_support (function_definitions : Definition.Function.t list) : bool =
+let needs_hypothesis_support
+    ?(signature_of         : Definition.Function.t -> signature = of_function)
+    (function_definitions  : Definition.Function.t list                    ) : bool
+  =
   List.exists function_definitions ~f:(fun (function_definition : Definition.Function.t) ->
-      not (List.is_empty (of_function function_definition).hypotheses)
+      not (List.is_empty (signature_of function_definition).hypotheses)
       || Statement.contains_specialize function_definition.function_body
     )

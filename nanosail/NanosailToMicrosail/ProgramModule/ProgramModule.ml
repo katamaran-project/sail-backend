@@ -71,10 +71,13 @@ let generate_program_prelude () : PP.t GC.t =
 *)
 let fundef_bindfree
     ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
+    ~(signatures          : Ast.Signatures.t                                     )
     (function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : string
   =
   let specialised =
-    Ast.TypeLevelParameters.specialised_functions (Ast.Definition.Select.drop_sail_definitions function_definitions)
+    Ast.TypeLevelParameters.specialised_functions
+      ~signature_of:(Ast.Signatures.find signatures)
+      (Ast.Definition.Select.drop_sail_definitions function_definitions)
     |> List.map ~f:(fun (function_name : Ast.Identifier.t) ->
         let identifier = Ast.Identifier.to_string @@ Ast.Identifier.add_prefix "fun_" function_name
         in
@@ -105,6 +108,7 @@ let fundef_bindfree
 (* ProgramMixin and the call graph, which close the program module *)
 let pp_program_mixin_and_call_graph
     ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
+    ~(signatures          : Ast.Signatures.t                                     )
     (function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : PP.t
   =
   let base_identifier = Configuration.(get base_name)
@@ -114,7 +118,7 @@ let pp_program_mixin_and_call_graph
     PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@ "Import callgraph.
 
 "
-      ^ fundef_bindfree ~qualifier function_definitions ^ "
+      ^ fundef_bindfree ~qualifier ~signatures function_definitions ^ "
 
   Definition 𝑭_call_graph := generic_call_graph.
   Lemma 𝑭_call_graph_wellformed : CallGraphWellFormed 𝑭_call_graph.
@@ -159,6 +163,8 @@ let pp_program_module
           end
 
       in
+      let* signatures = GC.get_signatures
+      in
       (*
         combine the PP.t terms that are the different kits with some
         text into a big PP.t. wrap this in GC and monadically bind it
@@ -170,7 +176,7 @@ let pp_program_module
         PP.annotate [%here] @@ function_definition_kit;
         PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@"Include DefaultRegStoreKit " ^ base_identifier;
         PP.annotate [%here] @@ foreign_kit;
-        PP.annotate [%here] @@ pp_program_mixin_and_call_graph function_definitions;
+        PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~signatures function_definitions;
       ]
     in
     (* 
@@ -317,6 +323,7 @@ let generate_files
       FunDefKit.pp_fundef_inductive_type ~qualifier @@ Ast.Definition.Select.drop_sail_definitions function_definitions
     and* foreign_kit =
       GC.pp_annotate [%here] @@ ForeignKit.pp_foreign_kit ()
+    and* signatures = GC.get_signatures
     in
     let requires =
       PP.vertical begin
@@ -337,7 +344,7 @@ let generate_files
             PP.annotate [%here] @@ fundef;
             PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@ "Include DefaultRegStoreKit " ^ base_identifier;
             PP.annotate [%here] @@ foreign_kit;
-            PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~qualifier function_definitions;
+            PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~qualifier ~signatures function_definitions;
           ]
         end
     in

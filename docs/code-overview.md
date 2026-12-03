@@ -35,6 +35,7 @@ Where things are:
   For every branch, `specialise_branch` asks Sail's solver whether the branch is dead and which size variables it fixes; `BranchConstraints.ml` limits these queries to what the branch's added constraints can change (each query starts `z3`).
 * `nanosail/Ast/`: the nanosail IR. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
   `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `NanosailToMicrosail/TypeLevelParameterPrinting.ml` prints them.
+  `Signatures.ml` keeps each function's signature, computed once when first needed; the printer reads it with `GenerationContext.get_signature`.
   `NamedSizeArguments.ml` decides which size variables a call passes by name, such as `(read (kid__p := 16) (kid__n := 2))`, and at which sizes.
   `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`).
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.

@@ -36,6 +36,7 @@ let tests =
     RuntimeSizesTests.test_suite;
     TypeLevelParametersTests.test_suite;
     NamedSizeArgumentsTests.test_suite;
+    SignaturesTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;
