@@ -33,3 +33,4 @@ module Signatures           = Signatures
 module Specialization       = Specialization
 module Extern               = Extern
 module Sizes                = Sizes
+module Bitvector            = Bitvector

@@ -41,6 +41,7 @@ let tests =
     NumericSubstitutionTests.test_suite;
     ExternTests.test_suite;
     SizesTests.test_suite;
+    BitvectorTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;

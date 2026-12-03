@@ -372,107 +372,26 @@ let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
      x @ y is generated as exp_binop (@bop.bvapp _ |y| |x|) y x (see FunctionCalls.translate_bitvector_concatenation).
   *)
   and pp_bitvector (elements : Ast.Expression.t list) : PP.t GC.t =
-    (*
-       Bit literals (bitone, 0b1) are themselves translated as bitvectors of one bit (see Function.expression_of_literal);
-       their bits are spliced in.
-    *)
-    let elements =
-      let rec flatten (expression : Ast.Expression.t) : Ast.Expression.t list =
-        match expression with
-        | Bitvector inner_elements -> List.concat_map ~f:flatten inner_elements
-        | Variable _
-        | TopLevelValue _
-        | Value _
-        | List _
-        | UnaryOperation _
-        | BinaryOperation _
-        | Record _
-        | Enum _
-        | Variant _
-        | Injection _
-        | Tuple _                  -> [ expression ]
+    (* Prints a run of known bits as a literal, with its size *)
+    let pp_known_bits (bits : bool list) : PP.t * int =
+      let size = List.length bits
       in
-      List.concat_map ~f:flatten elements
+      (MuSail.Expression.pp_bitvector ~size ~value:(Util.convert_bits_to_z bits), size)
     in
-    (* Returns the bit if it is known at compile time *)
-    let get_compile_time_digit (expression : Ast.Expression.t) : bool option =
-      match expression with
-      | Value (Ast.Value.Bit bit)         -> Some bit
-      | Value (Ast.Value.Bitvector [bit]) -> Some bit
-      | Value (Ast.Value.Bitvector _)     -> None
-      | Value (Ast.Value.Unit)            -> None
-      | Value (Ast.Value.Bool _)          -> None
-      | Value (Ast.Value.Int _)           -> None
-      | Value (Ast.Value.String _)        -> None
-      | Value (Ast.Value.Prod _)          -> None
-      | Value (Ast.Value.Record _)        -> None
-      | Value (Ast.Value.Enum _)          -> None
-      | Value (Ast.Value.Union _)         -> None
-      | Value (Ast.Value.Sum _)           -> None
-      | Variable _
-      | TopLevelValue _
-      | List _
-      | UnaryOperation _
-      | BinaryOperation _
-      | Record _
-      | Enum _
-      | Variant _
-      | Injection _
-      | Tuple _
-      | Bitvector _                       -> None
-    in
-    let compile_time_digits : bool list option =
-      Option.all @@ List.map ~f:get_compile_time_digit elements
-    in
-    match compile_time_digits with
-    | Some bits -> begin
-        (* Compute the value represented by the bits *)
-        let size =
-          List.length bits
-        in
-        let value =
-          Util.convert_bits_to_z bits
-        in
-        GC.return begin
-          MuSail.Expression.pp_bitvector
-            ~size
-            ~value
-        end
-      end
-    | None -> begin
-        (*
-           Chunks of the bitvector, most significant first, with their length:
-           a run of known bits, or a single element of length 1.
-        *)
+    match Ast.Bitvector.of_elements elements with
+    | Literal bits         -> GC.return @@ fst @@ pp_known_bits bits
+    | Concatenation chunks -> begin
+        (* The chunks, most significant first, with their length; printed in order *)
         let* chunks : (PP.t * int) list =
-          let pp_known_bits (bits : bool list) : PP.t * int =
-            let size = List.length bits
-            in
-            (MuSail.Expression.pp_bitvector ~size ~value:(Util.convert_bits_to_z bits), size)
-          in
-          let rec chunk
-              (known_bits : bool list            )  (* run of known bits seen so far, in reverse *)
-              (elements   : Ast.Expression.t list) : (PP.t * int) list GC.t
-            =
-            let flush (chunks : (PP.t * int) list) : (PP.t * int) list =
-              match known_bits with
-              | []     -> chunks
-              | _ :: _ -> pp_known_bits (List.rev known_bits) :: chunks
-            in
-            match elements with
-            | [] -> GC.return @@ flush []
-            | element :: rest -> begin
-                match get_compile_time_digit element with
-                | Some bit -> chunk (bit :: known_bits) rest
-                | None     -> begin
-                    let* pp_element = pp_expression element
-                    and* rest       = chunk [] rest
-                    in
-                    GC.return @@ flush ((pp_element, 1) :: rest)
-                  end
-              end
-          in
-          chunk [] elements
+          GC.map chunks ~f:(fun (chunk : Ast.Bitvector.chunk) ->
+              match chunk with
+              | Known bits      -> GC.return @@ pp_known_bits bits
+              | Element element -> begin
+                  let* pp_element = pp_expression element
+                  in
+                  GC.return (pp_element, 1)
+                end
+            )
         in
         let concatenate
             ((low,  low_size ) : PP.t * int)
