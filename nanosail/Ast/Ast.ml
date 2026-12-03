@@ -25,3 +25,4 @@ module TypeQuantifier       = TypeQuantifier
 module SumSide              = SumSide
 module Renaming             = Renaming
 module Program              = Program
+module TypeLevelParameters  = TypeLevelParameters

@@ -174,7 +174,7 @@ let rec pp_function_definition
             PP.annotate [%here] begin
               Coq.pp_definition
                 ~identifier:pp_identifier
-                ~implicit_parameters:(TypeLevelParameters.signature_as_definition_parameters @@ FunDeclKit.signature function_definition)
+                ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters @@ FunDeclKit.signature function_definition)
                 ~result_type:pp_result_type
                 pp_body
             end
@@ -276,7 +276,7 @@ let pp_fundef_inductive_type
             FunDeclKit.signature function_definition
           in
           (
-            TypeLevelParameters.pp_signature_explicit_application (Identifier.pp function_definition.function_name) signature,
+            TypeLevelParameterPrinting.pp_signature_explicit_application (Identifier.pp function_definition.function_name) signature,
             let pp_body_identifier =
               let pp_identifier = Identifier.pp @@ Ast.Identifier.add_prefix "fun_" function_definition.function_name
               in
@@ -284,7 +284,7 @@ let pp_fundef_inductive_type
               | Some library -> PP.horizontal [ PP.string library; PP.string "."; pp_identifier ]
               | None         -> pp_identifier
             in
-            TypeLevelParameters.pp_signature_explicit_application pp_body_identifier signature
+            TypeLevelParameterPrinting.pp_signature_explicit_application pp_body_identifier signature
           )
         in
         List.map ~f:case_of_function_definition function_definitions

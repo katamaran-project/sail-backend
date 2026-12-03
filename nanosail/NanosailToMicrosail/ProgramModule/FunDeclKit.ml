@@ -8,9 +8,9 @@ module GC = struct
 end
 
 
-(* The type-level parameters and hypothesis of a function's signature (see TypeLevelParameters) *)
-let signature (function_definition : Ast.Definition.Function.t) : TypeLevelParameters.signature =
-  TypeLevelParameters.of_function function_definition
+(* The type-level parameters and hypothesis of a function's signature (see Ast.TypeLevelParameters) *)
+let signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature =
+  Ast.TypeLevelParameters.of_function function_definition
 
 
 let type_level_parameters (function_definition : Ast.Definition.Function.t) : (Ast.Identifier.t * Ast.Kind.t) list =
@@ -54,9 +54,9 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
         )
       end
     in
-    (* widths and type variables of the signature become implicit arguments (see TypeLevelParameters) *)
+    (* widths and type variables of the signature become implicit arguments (see Ast.TypeLevelParameters) *)
     let pp_parameters =
-      TypeLevelParameters.pp_signature_binders @@ signature function_definition
+      TypeLevelParameterPrinting.pp_signature_binders @@ signature function_definition
     in
     GC.return (
       PP.annotate [%here] name,
@@ -140,7 +140,7 @@ let pp_unconstrained_inhabitant () : PP.t =
 
 
 (*
-   For functions with hypotheses (Sail's constraints on their size variables, see TypeLevelParameters)
+   For functions with hypotheses (Sail's constraints on their size variables, see Ast.TypeLevelParameters)
    and branches that Sail's flow typing specialises (Ast.Statement.Specialize):
 
    - sail_constraint proves an IsTrue side condition from the IsTrue hypotheses and equalities in scope,

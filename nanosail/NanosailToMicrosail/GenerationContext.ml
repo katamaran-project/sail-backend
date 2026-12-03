@@ -29,7 +29,7 @@ type state          = {
      they get a constructor of FunX (see ForeignFunctions). *)
   foreign_functions     : Ast.Identifier.Set.t        ;
   (* While a function definition is generated: the type-level variables (kid__n) its signature binds
-     (see TypeLevelParameters); None elsewhere. *)
+     (see Ast.TypeLevelParameters); None elsewhere. *)
   bound_type_level_identifiers : Ast.Identifier.Set.t option;
 }
 

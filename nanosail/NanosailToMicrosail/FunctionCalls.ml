@@ -25,7 +25,7 @@ let pp_callee_term (callee : callee) : PP.t =
 
 (*
    The callee of a call to a function of the program. A size variable that is a parameter of the
-   callee only because its constraints relate it to the types (see TypeLevelParameters.of_signature)
+   callee only because its constraints relate it to the types (see Ast.TypeLevelParameters.of_signature)
    cannot be inferred by Rocq; it is passed by name, from the argument whose Sail type is int('n):
 
      (store_bytes (kid__n := 4))
@@ -58,10 +58,10 @@ let pp_callee
   | None                     -> GC.return @@ Name pp_name
   | Some function_definition -> begin
       let signature =
-        TypeLevelParameters.of_function function_definition
+        Ast.TypeLevelParameters.of_function function_definition
       in
       let in_parameter_types : Ast.Identifier.t list =
-        List.map ~f:fst @@ TypeLevelParameters.of_types (List.map ~f:snd function_definition.function_type.parameters)
+        List.map ~f:fst @@ Ast.TypeLevelParameters.of_types (List.map ~f:snd function_definition.function_type.parameters)
       in
       (* the size variables that no parameter type mentions: not inferable at all, or only from the result type *)
       let passed =
@@ -99,7 +99,7 @@ let pp_callee
         let compute (variable_side : Ast.Numeric.Expression.t) (expression_side : Ast.Numeric.Expression.t) : Ast.Numeric.Expression.t option =
           match variable_side with
           | Var identifier' when Ast.Identifier.equal identifier identifier' -> begin
-              let sizes = List.map (TypeLevelParameters.numeric_variables expression_side) ~f:(fun variable -> (variable, shown_size variable))
+              let sizes = List.map (Ast.TypeLevelParameters.numeric_variables expression_side) ~f:(fun variable -> (variable, shown_size variable))
               in
               if
                 List.for_all sizes ~f:(fun (_, size) -> Option.is_some size)
@@ -166,7 +166,7 @@ let pp_callee
       let* bound = GC.get_bound_type_level_identifiers
       in
       let in_scope (size : Ast.Numeric.Expression.t) : bool =
-        List.for_all (TypeLevelParameters.numeric_variables size) ~f:(fun identifier ->
+        List.for_all (Ast.TypeLevelParameters.numeric_variables size) ~f:(fun identifier ->
             match bound with
             | Some bound -> Ast.Identifier.Set.mem bound identifier
             | None       -> false
@@ -187,7 +187,7 @@ let pp_callee
       let is_result_only (identifier : Ast.Identifier.t) : bool =
         List.mem signature.inferable identifier ~equal:Ast.Identifier.equal
       and is_constant (size : Ast.Numeric.Expression.t) : bool =
-        List.is_empty (TypeLevelParameters.numeric_variables size)
+        List.is_empty (Ast.TypeLevelParameters.numeric_variables size)
       in
       let* named_arguments =
         GC.map passed ~f:(fun (identifier, _) ->
@@ -316,13 +316,13 @@ let constant_bitvector_width (expression : Ast.Expression.t) : Z.t option =
 
 (*
    Whether the width of a bitvector expression mentions a size variable (kid__n), such as the width
-   parameter of a size-polymorphic function (see TypeLevelParameters). muSail operations whose
+   parameter of a size-polymorphic function (see Ast.TypeLevelParameters). muSail operations whose
    side conditions mention the width (IsTrue (n <=? m)) cannot be proved for it without Sail's constraints.
 *)
 let width_depends_on_size_variable (expression : Ast.Expression.t) : bool =
   match Ast.Type.simplify @@ Ast.Type.strip_aliases @@ Ast.Expression.infer_type expression with
   | Bitvector width -> begin
-      List.exists (TypeLevelParameters.numeric_identifiers width) ~f:(fun identifier ->
+      List.exists (Ast.TypeLevelParameters.numeric_identifiers width) ~f:(fun identifier ->
           String.is_prefix (Ast.Identifier.to_string identifier) ~prefix:"kid__"
         )
     end

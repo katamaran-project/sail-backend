@@ -406,19 +406,13 @@ let translate_definition_and_loop_functions (sail_definition : Sail.sail_definit
           let types = List.append (List.map ~f:snd helper.function_type.parameters) [ helper.function_type.return_type ]
           in
           List.append
-            (List.map ~f:fst @@ NanosailToMicrosail.TypeLevelParameters.of_types types)
-            (List.concat_map types ~f:(fun typ ->
-                 match Ast.Type.strip_aliases typ with
-                 | Int (Some size) -> NanosailToMicrosail.TypeLevelParameters.numeric_variables size
-                 | Int None | Bool | String | Bit | List _ | Unit | Enum _ | Bitvector _ | Tuple _ | Sum (_, _) | Variant _ | Record _
-                 | Application (_, _) | Alias (_, _) | Range (_, _) | Function _ | TypeVariable _ | Nat | Vector (_, _) | Implicit _ -> []))
+            (List.map ~f:fst @@ Ast.TypeLevelParameters.of_types types)
+            (Ast.TypeLevelParameters.integer_type_variables types)
         in
         let type_constraints =
-          List.filter enclosing_function.type_constraints ~f:(fun numeric_constraint ->
-              match NanosailToMicrosail.TypeLevelParameters.constraint_variables numeric_constraint with
-              | Some variables -> List.for_all variables ~f:(fun variable -> List.mem shown variable ~equal:Ast.Identifier.equal)
-              | None           -> false
-            )
+          Ast.TypeLevelParameters.constraints_within
+            ~is_variable:(fun variable -> List.mem shown variable ~equal:Ast.Identifier.equal)
+            enclosing_function.type_constraints
         and function_body =
           Ast.Statement.simplify @@ Translate.Function.rewrite_bitvector_comparisons helper.function_body
         in

@@ -155,9 +155,9 @@ let rec is_supported_type (typ : Ast.Type.t) : bool =
   | Function _                 -> false
 
 
-(* The implicit arguments of the foreign function's FunX constructor (see TypeLevelParameters) *)
+(* The implicit arguments of the foreign function's FunX constructor (see Ast.TypeLevelParameters) *)
 let implicit_parameters (foreign_function : t) : (Ast.Identifier.t * Ast.Kind.t) list =
-  TypeLevelParameters.of_types (List.append foreign_function.parameter_types [ foreign_function.result_type ])
+  Ast.TypeLevelParameters.of_types (List.append foreign_function.parameter_types [ foreign_function.result_type ])
 
 
 (*
@@ -175,7 +175,7 @@ let all_externs (program : Ast.Program.t) : t list =
           Base.Set.mem with_body sail_name
           || not (List.for_all ~f:is_supported_type (result_type :: parameter_types))
           (* the result type needs a value that Rocq can construct (see pp_foreign_progress_case) *)
-          || List.exists (TypeLevelParameters.of_type result_type) ~f:(fun (_, kind) -> match kind with Type -> true | Int | Bool -> false)
+          || List.exists (Ast.TypeLevelParameters.of_type result_type) ~f:(fun (_, kind) -> match kind with Type -> true | Int | Bool -> false)
         then None
         else Some { identifier; sail_name; pure = extern.pure; bindings = extern.bindings; parameter_types; result_type }
       end
@@ -278,7 +278,7 @@ let pp_constructor (foreign_function : t) : (PP.t * PP.t * PP.t) GC.t =
     Coq.pp_list @@ List.mapi pp_parameter_types ~f:(fun index pp_type -> MuSail.pp_bind (PP.string @@ parameter_name index) pp_type)
   in
   let pp_implicit_parameters =
-    TypeLevelParameters.pp_binders @@ implicit_parameters foreign_function
+    TypeLevelParameterPrinting.pp_binders @@ implicit_parameters foreign_function
   in
   let pp_type =
     PP.separate_horizontally ~separator:PP.space [ PP.string "FunX"; pp_parameters; PP.(surround parens) pp_result_type ]
@@ -300,7 +300,7 @@ let pp_semantics_definition (foreign_function : t) (term : string) : PP.t GC.t =
     Coq.pp_application (PP.string "Val") [ PP.(surround parens) pp_type ]
   in
   let implicit_parameters =
-    TypeLevelParameters.as_definition_parameters @@ implicit_parameters foreign_function
+    TypeLevelParameterPrinting.as_definition_parameters @@ implicit_parameters foreign_function
   and parameters =
     List.mapi pp_parameter_types ~f:(fun index pp_type -> (PP.string @@ parameter_name index, Some (val_of pp_type)))
   in

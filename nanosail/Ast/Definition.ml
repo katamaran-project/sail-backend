@@ -65,7 +65,7 @@ module Function = struct
       monomorphs    : t list;         (* list of monomorphized variants of the function *)
       (*
          The constraints of the function's type quantifier, as conjuncts (0 < 'n, 'p == 8 * 'n);
-         the generated Rocq takes them as hypotheses (see NanosailToMicrosail.TypeLevelParameters).
+         the generated Rocq takes them as hypotheses (see TypeLevelParameters).
       *)
       type_constraints : NumericConstraint.t list;
     }

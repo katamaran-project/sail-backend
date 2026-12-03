@@ -107,7 +107,7 @@ end = struct
       match bound with
       | None       -> []
       | Some bound -> begin
-          List.filter (TypeLevelParameters.numeric_identifiers numeric_expression) ~f:(fun identifier ->
+          List.filter (Ast.TypeLevelParameters.numeric_identifiers numeric_expression) ~f:(fun identifier ->
               String.is_prefix (Ast.Identifier.to_string identifier) ~prefix:"kid__"
               && not (Ast.Identifier.Set.mem bound identifier)
             )
@@ -125,7 +125,7 @@ end = struct
       | Var _                                             -> false
       | Neg operand                                       -> divides_a_variable operand
       | PowerOf2 operand                                  -> divides_a_variable operand
-      | BinaryOperation ((Div | Mod), left, right)        -> not (List.is_empty (TypeLevelParameters.numeric_identifiers left @ TypeLevelParameters.numeric_identifiers right))
+      | BinaryOperation ((Div | Mod), left, right)        -> not (List.is_empty (Ast.TypeLevelParameters.numeric_identifiers left @ Ast.TypeLevelParameters.numeric_identifiers right))
       | BinaryOperation ((Add | Sub | Mul), left, right)  -> divides_a_variable left || divides_a_variable right
     in
     match unbound_type_level_identifiers with

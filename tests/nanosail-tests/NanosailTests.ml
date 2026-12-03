@@ -34,6 +34,7 @@ let tests =
     UnionInstancesTests.test_suite;
     ExceptionsTests.test_suite;
     RuntimeSizesTests.test_suite;
+    TypeLevelParametersTests.test_suite;
   ]
 
 

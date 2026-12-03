@@ -78,11 +78,7 @@ let decides_in_rocq (function_definition : Ast.Definition.Function.t) : bool =
   in
   List.exists (Ast.Statement.specialisations function_definition.function_body) ~f:(fun (equalities, facts) ->
       List.exists equalities ~f:(fun (identifier, _) -> is_parameter identifier)
-      || List.exists facts ~f:(fun fact ->
-          match TypeLevelParameters.constraint_variables fact with
-          | Some (_ :: _ as variables) -> List.for_all variables ~f:is_parameter
-          | Some [] | None             -> false
-        )
+      || not (List.is_empty (Ast.TypeLevelParameters.constraints_over ~is_variable:is_parameter facts))
     )
 
 

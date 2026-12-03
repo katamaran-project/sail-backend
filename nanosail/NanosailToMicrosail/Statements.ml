@@ -685,7 +685,7 @@ and pp_sequence
 (*
    Whether the statement is a call to a function whose result type mentions a type variable that
    its parameter types do not (such as internal_error : forall ('a : Type). (string, int, string) -> 'a).
-   Rocq cannot infer the type of such a call when its value is discarded (see TypeLevelParameters).
+   Rocq cannot infer the type of such a call when its value is discarded (see Ast.TypeLevelParameters).
 *)
 and calls_function_with_ambiguous_result_type (statement : Ast.Statement.t) : bool GC.t =
   match statement with
@@ -698,8 +698,8 @@ and calls_function_with_ambiguous_result_type (statement : Ast.Statement.t) : bo
       match function_definition with
       | None                     -> GC.return false
       | Some function_definition -> begin
-          let in_parameters = TypeLevelParameters.of_types @@ List.map ~f:snd function_definition.function_type.parameters
-          and in_result     = TypeLevelParameters.of_type function_definition.function_type.return_type
+          let in_parameters = Ast.TypeLevelParameters.of_types @@ List.map ~f:snd function_definition.function_type.parameters
+          and in_result     = Ast.TypeLevelParameters.of_type function_definition.function_type.return_type
           in
           GC.return @@ List.exists in_result ~f:(fun (identifier, _) ->
               not (List.exists in_parameters ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier'))
@@ -856,16 +856,10 @@ and pp_specialize
   let decided_facts : Ast.Numeric.Constraint.t list =
     match bound with
     | None       -> []
-    | Some bound -> begin
-        List.filter facts ~f:(fun fact ->
-            match TypeLevelParameters.constraint_variables fact with
-            | Some (_ :: _ as variables) -> List.for_all variables ~f:(Ast.Identifier.Set.mem bound)
-            | Some [] | None             -> false
-          )
-      end
+    | Some bound -> Ast.TypeLevelParameters.constraints_over ~is_variable:(Ast.Identifier.Set.mem bound) facts
   in
   let mentions (typ : Ast.Type.t) (identifier : Ast.Identifier.t) : bool =
-    List.exists (TypeLevelParameters.of_type typ) ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier')
+    List.exists (Ast.TypeLevelParameters.of_type typ) ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier')
   in
   let substitute_one ((identifier, value) : Ast.Identifier.t * Z.t) (typ : Ast.Type.t) : Ast.Type.t =
     Ast.Type.simplify @@ Ast.Type.substitute_numeric_expression_identifier (Ast.Numeric.size_variable_substitution [ (identifier, value) ]) typ
@@ -967,7 +961,7 @@ and pp_specialize
     | _ :: _ -> begin
         PP.(surround parens) begin
           Coq.pp_match
-            (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameters.pp_conjunction decided_facts ])
+            (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameterPrinting.pp_conjunction decided_facts ])
             [
               (PP.string "left Hfact", pp_body);
               (PP.string "right _", pp_fail);

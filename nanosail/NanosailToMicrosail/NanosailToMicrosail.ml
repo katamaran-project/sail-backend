@@ -18,4 +18,4 @@ module FileStructure        = FileStructure
 module Kind                 = Kind
 module TypeQuantifier       = TypeQuantifier
 module MuSail               = MuSail
-module TypeLevelParameters  = TypeLevelParameters
+module TypeLevelParameterPrinting = TypeLevelParameterPrinting

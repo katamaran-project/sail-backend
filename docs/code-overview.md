@@ -34,6 +34,7 @@ Where things are:
   A parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on (`ParameterPatterns.ml`).
   For every branch, `specialise_branch` asks Sail's solver whether the branch is dead and which size variables it fixes; `BranchConstraints.ml` limits these queries to what the branch's added constraints can change (each query starts `z3`).
 * `nanosail/Ast/`: the nanosail IR. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
+  `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `NanosailToMicrosail/TypeLevelParameterPrinting.ml` prints them.
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
   With `preserve-file-structure`, `FileStructure.ml` decides which Sail file each function belongs to and which file in `Machine/` that becomes,
   and `ProgramModule.generate_files` splits the program into declarations, one file per Sail file, and the program module.
