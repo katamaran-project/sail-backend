@@ -31,3 +31,4 @@ module ConstructorFields    = ConstructorFields
 module NamedSizeArguments   = NamedSizeArguments
 module Signatures           = Signatures
 module Specialization       = Specialization
+module Extern               = Extern

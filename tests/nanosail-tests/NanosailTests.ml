@@ -39,6 +39,7 @@ let tests =
     SignaturesTests.test_suite;
     SpecializationTests.test_suite;
     NumericSubstitutionTests.test_suite;
+    ExternTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;

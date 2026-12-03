@@ -93,15 +93,13 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
    (ForeignProgress needs one); see pp_unconstrained_inhabitant.
 
    Then one constructor for each extern that a call was translated into a foreign call to
-   (see ForeignFunctions), with the extern's signature; for example
+   (foreign_functions, see ForeignFunctions.recording), with the extern's signature; for example
 
      | popcount {kid__n : nat} : FunX [ "arg1" ∷ ty.bvec (kid__n) ] (ty.int)
 
    Their semantics is in ForeignKit.
 *)
-let pp_foreign_function_inductive_type () : PP.t GC.t =
-  let* foreign_functions = ForeignFunctions.used ()
-  in
+let pp_foreign_function_inductive_type (foreign_functions : ForeignFunctions.t list) : PP.t GC.t =
   GC.pp_inductive_type (PP.string "FunX") (PP.string "PCtx -> Ty -> Set") @@ fun add_constructor -> begin
     let* () =
       add_constructor ~typ:(PP.string "FunX ctx.nil σ") ~parameters:(PP.string "(σ : Ty) {inhabitant : Unconstrained σ}") (PP.string "unconstrained")
@@ -169,11 +167,18 @@ let pp_hypothesis_support () : PP.t =
   ]
 
 
-let generate (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t =
+(*
+   The function declarations. foreign_functions are the externs that the function bodies call as foreign
+   functions (see ForeignFunctions.recording): the bodies must be printed first.
+*)
+let generate
+    ~(foreign_functions    : ForeignFunctions.t list   )
+    (function_definitions  : Ast.Definition.Function.t list) : PP.t GC.t
+  =
   GC.generation_block [%here] "FunDeclKit" begin
     let* pp_fun_inductive_type = pp_fun_inductive_type function_definitions
     in
-    let* pp_foreign_function_inductive_type = pp_foreign_function_inductive_type ()
+    let* pp_foreign_function_inductive_type = pp_foreign_function_inductive_type foreign_functions
     in
     let pp_definitions : PP.t =
       PP.vertical @@ List.map ~f:PP.string [

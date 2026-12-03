@@ -33,6 +33,8 @@ type state          = {
   bound_type_level_identifiers : Ast.Identifier.Set.t option;
   (* The signatures of the program's functions, each computed when first needed (see Ast.Signatures) *)
   signatures            : Ast.Signatures.t            ;
+  (* The externs of the program that can become foreign functions, computed when first needed (see Ast.Extern) *)
+  externs               : Ast.Extern.table Lazy.t     ;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -64,6 +66,8 @@ let bound_type_level_identifiers : (state, Ast.Identifier.Set.t option) Monads.A
 
 let signatures : (state, Ast.Signatures.t) Monads.Accessors.accessor =
   ((fun s -> s.signatures), (fun s x -> { s with signatures = x }))
+let externs : (state, Ast.Extern.table Lazy.t) Monads.Accessors.accessor =
+  ((fun s -> s.externs), (fun s x -> { s with externs = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -90,6 +94,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     foreign_functions     = Ast.Identifier.Set.empty;
     bound_type_level_identifiers = None;
     signatures            = Ast.Signatures.of_program program;
+    externs               = lazy (Ast.Extern.table_of_program program);
   }
 
 
@@ -669,6 +674,12 @@ let get_bound_type_level_identifiers : Ast.Identifier.Set.t option t =
 
 let get_signatures : Ast.Signatures.t t =
   get signatures
+
+
+let get_externs : Ast.Extern.table t =
+  let* externs = get externs
+  in
+  return (Lazy.force externs)
 
 
 (*

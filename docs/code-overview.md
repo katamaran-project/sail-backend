@@ -38,6 +38,7 @@ Where things are:
   `Signatures.ml` keeps each function's signature, computed once when first needed; the printer reads it with `GenerationContext.get_signature`.
   `NamedSizeArguments.ml` decides which size variables a call passes by name, such as `(read (kid__p := 16) (kid__n := 2))`, and at which sizes.
   `Specialization.ml` decides what a branch that Sail's flow typing specialises decides in Rocq (`PeanoNat.Nat.eq_dec kid__n 8`, `sail_decide`) and which `sail_cast` steps its variables and result need; `Statements.pp_specialize` prints it.
+  `Extern.ml` decides which externs of the program can become foreign functions (a `FunX` constructor), computed once per program; which of them do depends on the calls (`NanosailToMicrosail/ForeignFunctions.ml`).
   `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`).
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
   `EqDecPlan.ml` decides which EqDec instance each type gets (numbered, via its tag, or `Derive EqDec` with `NoConfusion`) and how the tag types are compared; `EqDec.ml` and `Katamaran.ml` print them.

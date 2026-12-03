@@ -71,5 +71,8 @@ val get_signature : Ast.Definition.Function.t -> Ast.TypeLevelParameters.signatu
 (* The whole table, for pure code that needs signatures (see Ast.Signatures.find) *)
 val get_signatures : Ast.Signatures.t t
 
+(* The externs of the program that can become foreign functions (see Ast.Extern), computed once *)
+val get_externs : Ast.Extern.table t
+
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t
