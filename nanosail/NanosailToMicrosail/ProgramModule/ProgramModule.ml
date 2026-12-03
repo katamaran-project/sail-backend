@@ -88,7 +88,7 @@ let fundef_bindfree
   =
   let specialised =
     List.concat_map function_definitions ~f:(fun (_, (function_definition : Ast.Definition.Function.t)) ->
-        if List.is_empty function_definition.monomorphs then [ function_definition ] else function_definition.monomorphs
+        Ast.Definition.Function.concrete_instances function_definition
       )
     |> List.filter ~f:(fun (function_definition : Ast.Definition.Function.t) -> decides_in_rocq function_definition)
     |> List.map ~f:(fun (function_definition : Ast.Definition.Function.t) ->
@@ -300,7 +300,7 @@ let generate_files
         List.concat_map grouping.sail_files ~f:(fun ({ module_path; items; path = _; relative_path = _ } : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) ->
             List.concat_map items ~f:(fun (_, (definition : Ast.Definition.Function.t)) ->
                 List.map
-                  (definition :: definition.monomorphs)
+                  (definition :: Ast.Definition.Function.concrete_instances definition)
                   ~f:(fun (function_definition : Ast.Definition.Function.t) -> (function_definition.function_name, FileStructure.ModulePath.to_library ~directory:sail_files_directory module_path))
               )
           )

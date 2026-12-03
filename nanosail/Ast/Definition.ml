@@ -93,6 +93,18 @@ module Function = struct
       ]
     in
     FExpr.mk_application ~keyword "Def:Function"
+
+  (*
+     The functions that become Rocq functions (a Fun constructor and a fun_ definition): a function with
+     monomorphization requests is replaced by its monomorphs, such as f_8 and f_16 for f('n) with 'n := 8 and
+     'n := 16 (see Configuration.requested_monomorphizations_for); any other function stands for itself.
+     Only a polymorphic function has monomorphs (SailToNanosail.Translate.Function logs an error and makes
+     none for a request on any other function), and a monomorph has none of its own.
+  *)
+  let concrete_instances (function_definition : t) : t list =
+    match function_definition.monomorphs with
+    | []                         -> [ function_definition ]
+    | (_ :: _) as monomorphs     -> monomorphs
 end
 
 
@@ -505,6 +517,36 @@ module TopLevelTypeConstraint = struct
       ]
     in
     FExpr.mk_application ~positional ~keyword "Def:TopLevelTypeConstraint"
+
+  (*
+     The type constraint (val f : ...) of the function named function_name, if there is exactly one.
+     'source is what each constraint comes with, such as its Sail definition.
+  *)
+  let find_for_function
+      (function_name : Identifier.t       )
+      (constraints   : ('source * t) list ) : ('source * t) option
+    =
+    match List.filter constraints ~f:(fun (_, type_constraint) -> Identifier.equal type_constraint.identifier function_name) with
+    | [ found ]         -> Some found
+    | []                -> None
+    | _ :: _ :: _       -> None
+
+  (*
+     The concrete instances of a function (Function.concrete_instances), each with its type constraint:
+     a monomorph f_8 of f gets the monomorph of f's constraint at the same position.
+     Raises Invalid_argument if f and its constraint have a different number of monomorphs.
+  *)
+  let for_concrete_instances
+      (function_definition : Function.t          )
+      (type_constraint     : ('source * t) option) : (Function.t * ('source * t) option) list
+    =
+    match function_definition.monomorphs, type_constraint with
+    | []                       , (Some _ | None)              -> [ (function_definition, type_constraint) ]
+    | (_ :: _) as monomorphs   , Some (source, type_constraint) -> begin
+        List.map (List.zip_exn monomorphs type_constraint.monomorphs) ~f:(fun (monomorph, constraint_monomorph) ->
+            (monomorph, Some (source, constraint_monomorph)))
+      end
+    | (_ :: _) as monomorphs   , None                         -> List.map monomorphs ~f:(fun monomorph -> (monomorph, None))
 end
 
 

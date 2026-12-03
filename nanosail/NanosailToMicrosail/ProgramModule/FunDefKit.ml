@@ -34,44 +34,16 @@ let augment_failure_with_sail_location
   end
 
 
-let rec pp_function_definition
-    ((sail_function_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t                       )
-    (type_constraint                                 : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : PP.t GC.t
+(*
+   The body (Definition fun_f) of one concrete instance of a function (see Ast.Definition.Function.concrete_instances),
+   with the type constraint of that instance
+*)
+let pp_concrete_function_definition
+    (sail_function_definition : Sail.sail_definition                                              )
+    (function_definition      : Ast.Definition.Function.t                                         )
+    (type_constraint          : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : PP.t GC.t
   =
-  augment_failure_with_sail_location sail_function_definition begin
-  if
-    (* if the function definition is polymorphic, break up into
-      function monomorphs and recall this function on each. if not,
-      generate Rocq code. *)
-    function_definition.polymorphic && not (List.is_empty function_definition.monomorphs)
-  then
-    (* pair up each function monomorph with the sail constraint and
-      the corresponding Nanosail constraint monomorph. *)
-    let function_monomorphs_with_constraints : (Ast.Definition.Function.t * (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) list =
-      match type_constraint with
-      | Some (sail_top_level_type_constraint, top_level_type_constraint) -> begin
-          let monomorph_pairs =
-            (*
-               todo we're assuming that the monomorphs in function_definition and type_constraint match.
-               This ought to be the case, but maybe we want to add some sanity checks.
-            *)
-            List.zip_exn function_definition.monomorphs top_level_type_constraint.monomorphs
-          in
-          List.map ~f:(fun (fundef, constr) -> (fundef, Some (sail_top_level_type_constraint, constr))) monomorph_pairs
-        end
-      (* if no type constraint was given, pair up each function
-        monomorph with None instead. *)
-      | None -> List.map ~f:(fun fundef -> (fundef, None)) function_definition.monomorphs
-    in
-    let* pp_monomorphs =
-      GC.map
-        function_monomorphs_with_constraints
-        ~f:(fun (fundef, constr) -> pp_function_definition (sail_function_definition, fundef) constr)
-    in
-    GC.return @@ PP.paragraphs pp_monomorphs
-  else begin
-    (* in this branch, the function is monomorphic, so we generate the
-      rocq code. *)
+  begin
     GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Ast.Identifier.to_string function_definition.function_name) begin
       GC.with_bound_type_level_identifiers (Ast.Identifier.Set.of_list @@ List.map ~f:fst @@ FunDeclKit.type_level_parameters function_definition) begin
       GC.block begin
@@ -201,6 +173,23 @@ let rec pp_function_definition
       end
     end
   end
+
+
+(*
+   The bodies of a function: its own, or those of its monomorphs, each with its type constraint
+   (see Ast.Definition.TopLevelTypeConstraint.for_concrete_instances)
+*)
+let pp_function_definition
+    ((sail_function_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t                       )
+    (type_constraint                                 : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : PP.t GC.t
+  =
+  augment_failure_with_sail_location sail_function_definition begin
+    let* pp_instances =
+      GC.map
+        (Ast.Definition.TopLevelTypeConstraint.for_concrete_instances function_definition type_constraint)
+        ~f:(fun (instance, instance_type_constraint) -> pp_concrete_function_definition sail_function_definition instance instance_type_constraint)
+    in
+    GC.return @@ PP.paragraphs pp_instances
   end
 
 
@@ -212,20 +201,8 @@ let pp_function_definitions
     GC.log [%here] Logging.debug @@ lazy (PP.string "Generating translations for all functions")
   in
   let type_and_function_pairs =
-    let find_type_constraint function_name =
-      match
-        List.filter
-          ~f:(fun (_, type_constraint) -> Ast.Identifier.equal type_constraint.identifier function_name)
-          top_level_type_constraint_definitions
-      with
-      | [x] -> Some x
-      | []  -> None
-      | _   -> None
-    in
-    List.map
-      function_definitions
-      ~f:(fun ((_sail_definition, function_definition) as fdef) ->
-          (fdef, find_type_constraint function_definition.function_name))
+    List.map function_definitions ~f:(fun ((_sail_definition, (function_definition : Ast.Definition.Function.t)) as definition) ->
+        (definition, Ast.Definition.TopLevelTypeConstraint.find_for_function function_definition.function_name top_level_type_constraint_definitions))
   in
   GC.map ~f:(Fn.uncurry pp_function_definition) type_and_function_pairs
 
@@ -239,17 +216,8 @@ let pp_fundef_inductive_type
     ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
     (function_definitions : Ast.Definition.Function.t list                    ) : PP.t GC.t
   =
-  (* extract monomorphs *)
   let function_definitions : Ast.Definition.Function.t list =
-    let fetch_monomorphs_if_present (function_definition : Ast.Definition.Function.t) : Ast.Definition.Function.t list =
-      if
-        List.is_empty function_definition.monomorphs
-      then
-        [ function_definition ]
-      else
-        function_definition.monomorphs
-    in
-    List.concat_map function_definitions ~f:fetch_monomorphs_if_present
+    List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances
   in
   GC.generation_block [%here] "FunDef" begin
     let identifier =

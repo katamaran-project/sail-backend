@@ -69,20 +69,10 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
     and typ  = PP.string "PCtx -> Ty -> Set"
     in
     GC.pp_inductive_type name typ @@ fun add_constructor -> begin
-      GC.iter function_definitions ~f:(fun (function_definition : Ast.Definition.Function.t) ->
-          if
-            function_definition.polymorphic && not (List.is_empty function_definition.monomorphs)
-          then
-            (* function is polymorhic and has monomorphs; add all monomorphs associated with it *)
-            GC.iter function_definition.monomorphs ~f:(fun (monomorph_definition : Ast.Definition.Function.t) ->
-                let* name, parameters, function_type = pp_function_declaration monomorph_definition
-                in
-                add_constructor ~parameters ~typ:function_type name
-              )
-          else
-            let* name, parameters, function_type = pp_function_declaration function_definition
-            in
-            add_constructor ~parameters ~typ:function_type name
+      GC.iter (List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances) ~f:(fun (function_definition : Ast.Definition.Function.t) ->
+          let* name, parameters, function_type = pp_function_declaration function_definition
+          in
+          add_constructor ~parameters ~typ:function_type name
         )
     end
   end
