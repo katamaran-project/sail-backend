@@ -12,24 +12,20 @@ let variants_inductive_type_identifier = Ast.Identifier.mk "Unions"
 
 
 (*
-   The parameters of a variant: those of a width family (see SailToNanosail.UnionInstances),
-   Inductive MemoryOpResult_bits (kid__n : nat), whose tag in Unions takes them too.
+   The parameters of a variant: that of a width family (see Ast.TypeFamily and SailToNanosail.UnionInstances),
+   Inductive MemoryOpResult_bits (kid__n : nat), whose tag in Unions takes it too.
 *)
 let parameter_identifiers (variant_definition : Ast.Definition.Type.Variant.t) : Ast.Identifier.t list =
-  let Ast.TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
-  in
-  List.map ~f:fst items
+  Ast.TypeFamily.parameters variant_definition.type_quantifier
 
 
 let is_family (variant_definition : Ast.Definition.Type.Variant.t) : bool =
-  let Ast.TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
-  in
-  not (List.is_empty items) && List.for_all items ~f:(fun (_, kind) -> match kind with Int -> true | Type | Bool -> false)
+  Ast.TypeFamily.is_family variant_definition.type_quantifier
 
 
 (* name applied to the parameters of the variant: Ures_bits kid__n, MemoryOpResult_bits kid__n *)
 let applied_to_parameters (variant_definition : Ast.Definition.Type.Variant.t) (name : PP.t) : PP.t =
-  PP.separate_horizontally ~separator:PP.space (name :: List.map ~f:Identifier.pp (parameter_identifiers variant_definition))
+  Families.applied_to_parameters (parameter_identifiers variant_definition) name
 
 
 (* The tag of the variant in Unions, as a pattern binding its parameters *)
@@ -82,15 +78,7 @@ let generate_inductive_type (variant_definition : Ast.Definition.Type.Variant.t)
   in
   (* the constructors of a family take its parameters implicitly: Val_bits v, not Val_bits n v *)
   let arguments =
-    match parameter_identifiers variant_definition with
-    | []         -> []
-    | parameters -> begin
-        List.map constructors ~f:(fun (constructor, _) ->
-            PP.string @@ Printf.sprintf "#[global] Arguments %s {%s}."
-              (Ast.Identifier.to_string constructor)
-              (String.concat ~sep:" " @@ List.map ~f:Ast.Identifier.to_string parameters)
-          )
-      end
+    Families.implicit_arguments (parameter_identifiers variant_definition) (List.map ~f:fst constructors)
   in
   GC.generation_block [%here] block_label @@ begin
     GC.block begin
@@ -143,9 +131,7 @@ let generate_tags (variant_definitions : (Sail.sail_definition * Ast.Definition.
     in
     Identifier.pp id
   and tag_parameters (variant_definition : Ast.Definition.Type.Variant.t) : PP.t =
-    PP.separate_horizontally ~separator:PP.space @@ List.map (parameter_identifiers variant_definition) ~f:(fun identifier ->
-        PP.(surround parens @@ separate_horizontally ~separator:space [ Identifier.pp identifier; colon; string "nat" ])
-      )
+    PP.separate_horizontally ~separator:PP.space @@ Families.binders (parameter_identifiers variant_definition)
   in
   GC.block begin
     GC.pp_inductive_type

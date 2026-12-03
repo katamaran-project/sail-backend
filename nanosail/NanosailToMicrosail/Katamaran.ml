@@ -198,8 +198,8 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
       and record_definitions  = Ast.Definition.Select.drop_sail_definitions record_definitions
       and register_identifiers = List.map ~f:(fun (_, (definition : Ast.Definition.Register.t)) -> definition.identifier) register_definitions
       in
-      let union_tags  = EqDecPlan.Tags.of_definitions ~is_family:Types.Variants.is_family variant_definitions
-      and record_tags = EqDecPlan.Tags.of_definitions ~is_family:Types.Records.is_family record_definitions
+      let union_tags  = EqDecPlan.Tags.of_variants variant_definitions
+      and record_tags = EqDecPlan.Tags.of_records record_definitions
       in
       let instance (type_identifier : Ast.Identifier.t) (values : Ast.Identifier.t list) : PP.t =
         EqDec.pp_enum_instance ~type_name:(Identifier.pp type_identifier) ~values:(List.map ~f:Identifier.pp values)
@@ -245,8 +245,8 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
             (* the generic part of the instances of Unions and Records with width families *)
             if
               EqDecPlan.Tags.needs_indexed_generic_definitions
-                ~unions:(EqDecPlan.Tags.of_definitions ~is_family:Types.Variants.is_family (Ast.Definition.Select.drop_sail_definitions variant_definitions))
-                ~records:(EqDecPlan.Tags.of_definitions ~is_family:Types.Records.is_family (Ast.Definition.Select.drop_sail_definitions record_definitions))
+                ~unions:(EqDecPlan.Tags.of_variants (Ast.Definition.Select.drop_sail_definitions variant_definitions))
+                ~records:(EqDecPlan.Tags.of_records (Ast.Definition.Select.drop_sail_definitions record_definitions))
             then [ EqDec.pp_indexed_tag_generic_definitions () ]
             else [];
             List.concat instances_from_definitions;

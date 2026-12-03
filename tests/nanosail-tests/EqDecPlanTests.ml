@@ -69,25 +69,22 @@ let test_needs_no_confusion =
   ]
 
 
-(* a union or record is a family when it has exactly one parameter, of kind Int (for this test) *)
-let is_family (parameters : (string * Kind.t) list) : bool =
-  match parameters with
-  | [ (_, Kind.Int) ]                         -> true
-  | [ (_, Kind.Type) ] | [ (_, Kind.Bool) ]   -> false
-  | []                                        -> false
-  | _ :: _ :: _                               -> false
-
-
 let test_tags =
-  let test (description : string) (definitions : (string * Kind.t) list list) (expected : EqDecPlan.Tags.t) =
+  let test_variants (description : string) (definitions : TypeDefinition.Variant.t list) (expected : EqDecPlan.Tags.t) =
     description >:: fun _ -> begin
-        assert_equal ~printer:EqDecPlan.Tags.to_string ~cmp:EqDecPlan.Tags.equal expected (EqDecPlan.Tags.of_definitions ~is_family definitions)
+        assert_equal ~printer:EqDecPlan.Tags.to_string ~cmp:EqDecPlan.Tags.equal expected (EqDecPlan.Tags.of_variants definitions)
+      end
+  and test_records (description : string) (definitions : TypeDefinition.Record.t list) (expected : EqDecPlan.Tags.t) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:EqDecPlan.Tags.to_string ~cmp:EqDecPlan.Tags.equal expected (EqDecPlan.Tags.of_records definitions)
       end
   in
-  "Tags.of_definitions" >::: [
-    test "no definitions"            []                                              Numbered;
-    test "no families"               [ []; [ ("a", Kind.Type) ] ]                     Numbered;
-    test "one family among others"   [ []; [ ("n", Kind.Int) ]; [ ("a", Kind.Type) ] ] Indexed;
+  "Tags" >::: [
+    test_variants "no unions"                     []                                                                                     Numbered;
+    test_variants "unions without families"       [ variant "ast" []; variant "option" [ ("a", Kind.Type) ] ]                             Numbered;
+    test_variants "a union width family"          [ variant "ast" []; variant "MemoryOpResult_bits" [ ("n", Kind.Int) ] ]                Indexed;
+    test_records  "records without families"      [ record "S" []; record "T" [ ("n", Kind.Int); ("m", Kind.Int) ] ]                     Numbered;
+    test_records  "a record family"               [ record "S" [ ("m", Kind.Int) ] ]                                                     Indexed;
   ]
 
 

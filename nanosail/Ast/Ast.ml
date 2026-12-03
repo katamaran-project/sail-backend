@@ -26,3 +26,4 @@ module SumSide              = SumSide
 module Renaming             = Renaming
 module Program              = Program
 module TypeLevelParameters  = TypeLevelParameters
+module TypeFamily           = TypeFamily

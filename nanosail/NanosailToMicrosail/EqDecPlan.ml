@@ -65,7 +65,7 @@ let needs_no_confusion (plan : t) : bool =
 
 (*
    The tag types Unions and Records (one value per union or record) are numbered like enums, unless one of
-   their values is a width family, such as Rs (kid__m : nat) for struct S('m): then the tag takes the width
+   their values is a width family (see Ast.TypeFamily), such as Rs (kid__m : nat) for struct S('m): then the tag takes the width
    too, and its instance injects into N * nat (EqDec.pp_indexed_tag_instance).
 *)
 module Tags = struct
@@ -85,14 +85,16 @@ module Tags = struct
     | Numbered -> "Numbered"
     | Indexed  -> "Indexed"
 
-  (*
-     is_family is Types.Variants.is_family or Types.Records.is_family; it is a parameter because Types
-     depends on EqDec (through Registers), which depends on this module.
-  *)
-  let of_definitions ~(is_family : 'a -> bool) (definitions : 'a list) : t =
-    if List.exists definitions ~f:is_family
+  let of_type_quantifiers (type_quantifiers : Ast.TypeQuantifier.t list) : t =
+    if List.exists type_quantifiers ~f:Ast.TypeFamily.is_family
     then Indexed
     else Numbered
+
+  let of_variants (variant_definitions : Ast.Definition.Type.Variant.t list) : t =
+    of_type_quantifiers @@ List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) -> definition.type_quantifier)
+
+  let of_records (record_definitions : Ast.Definition.Type.Record.t list) : t =
+    of_type_quantifiers @@ List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) -> definition.type_quantifier)
 
   (* the generic part of the indexed instances (EqDec.pp_indexed_tag_generic_definitions) is emitted once, if either needs it *)
   let needs_indexed_generic_definitions ~(unions : t) ~(records : t) : bool =

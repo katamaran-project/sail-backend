@@ -8,6 +8,7 @@ module TypeAbbreviations = TypeAbbreviations
 module Enums             = Enums
 module Records           = Records
 module Sums              = Sums
+module Families          = Families
 
 
 let pp_type_definition

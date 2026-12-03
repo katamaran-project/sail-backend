@@ -15,34 +15,20 @@ let derive_constructor_from_identifier identifier =
 
 
 (*
-   A record family: struct S('m) = { value : bits(8 * 'm) } becomes Record S (kid__m : nat),
+   A record family (see Ast.TypeFamily): struct S('m) = { value : bits(8 * 'm) } becomes Record S (kid__m : nat),
    whose tag in Records takes the parameter too (Rs (kid__m : nat)).
-   Only one numeric parameter, as union width families: Records' EqDec injects into N * nat,
-   and Katamaran's records cannot be indexed by a Ty.
 *)
 let is_family (record_definition : Ast.Definition.Type.Record.t) : bool =
-  let Ast.TypeQuantifier.TypeQuantifier items = record_definition.type_quantifier
-  in
-  match items with
-  | [ (_, Int) ]                        -> true
-  | [ (_, Type) ] | [ (_, Bool) ]       -> false
-  | []                                  -> false
-  | _ :: _ :: _                         -> false
+  Ast.TypeFamily.is_family record_definition.type_quantifier
 
 
 let parameter_identifiers (record_definition : Ast.Definition.Type.Record.t) : Ast.Identifier.t list =
-  if is_family record_definition
-  then begin
-    let Ast.TypeQuantifier.TypeQuantifier items = record_definition.type_quantifier
-    in
-    List.map ~f:fst items
-  end
-  else []
+  Ast.TypeFamily.parameters record_definition.type_quantifier
 
 
 (* name applied to the parameters of the record: Rs kid__m, S kid__m *)
 let applied_to_parameters (record_definition : Ast.Definition.Type.Record.t) (name : PP.t) : PP.t =
-  PP.separate_horizontally ~separator:PP.space (name :: List.map ~f:Identifier.pp (parameter_identifiers record_definition))
+  Families.applied_to_parameters (parameter_identifiers record_definition) name
 
 
 (* The tag of the record in Records, as a pattern binding its parameters *)
@@ -69,8 +55,7 @@ let pp_record_definition (record_definition : Ast.Definition.Type.Record.t) : PP
     and type_name   = Identifier.pp @@ Ast.Identifier.mk "Set"
     and constructor_identifier = derive_constructor_from_identifier record_definition.identifier
     and parameters  =
-      List.map (parameter_identifiers record_definition) ~f:(fun parameter ->
-          PP.(surround parens @@ separate_horizontally ~separator:space [ Identifier.pp parameter; colon; string "nat" ]))
+      Families.binders (parameter_identifiers record_definition)
     in
     let constructor = Identifier.pp constructor_identifier
     in
@@ -79,19 +64,13 @@ let pp_record_definition (record_definition : Ast.Definition.Type.Record.t) : PP
     let record = Coq.pp_record ~identifier ~parameters ~type_name ~constructor ~fields
     in
     (* the constructor and projections of a family take its parameters implicitly: MkS v, S_value r *)
-    match parameter_identifiers record_definition with
-    | []         -> GC.return record
-    | parameters -> begin
-        let arguments_for (function_identifier : Ast.Identifier.t) : PP.t =
-          PP.string @@ Printf.sprintf "#[global] Arguments %s {%s}."
-            (Ast.Identifier.to_string function_identifier)
-            (String.concat ~sep:" " @@ List.map ~f:Ast.Identifier.to_string parameters)
-        and projection_identifiers =
-          List.map record_definition.fields ~f:(fun (field_identifier, _) ->
-              Identifier.record_field_projection_name record_definition.identifier field_identifier)
-        in
-        GC.return @@ PP.vertical (record :: List.map ~f:arguments_for (constructor_identifier :: projection_identifiers))
-      end
+    let projection_identifiers =
+      List.map record_definition.fields ~f:(fun (field_identifier, _) ->
+          Identifier.record_field_projection_name record_definition.identifier field_identifier)
+    in
+    match Families.implicit_arguments (parameter_identifiers record_definition) (constructor_identifier :: projection_identifiers) with
+    | []                -> GC.return record
+    | (_ :: _) as arguments -> GC.return @@ PP.vertical (record :: arguments)
   end
 
 
@@ -106,9 +85,7 @@ let generate_tags (record_definitions : (Sail.sail_definition * Ast.Definition.T
     in
     Identifier.pp id
   and tag_parameters (record_definition : Ast.Definition.Type.Record.t) : PP.t =
-    PP.separate_horizontally ~separator:PP.space @@ List.map (parameter_identifiers record_definition) ~f:(fun identifier ->
-        PP.(surround parens @@ separate_horizontally ~separator:space [ Identifier.pp identifier; colon; string "nat" ])
-      )
+    PP.separate_horizontally ~separator:PP.space @@ Families.binders (parameter_identifiers record_definition)
   in
   GC.block begin
     GC.pp_inductive_type

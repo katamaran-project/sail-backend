@@ -48,13 +48,7 @@ let pp_union_tag (type_identifier : Ast.Identifier.t) : PP.t GC.t =
   in
   match definition with
   | None            -> GC.return tag
-  | Some definition -> begin
-      let Ast.TypeQuantifier.TypeQuantifier items = definition.type_quantifier
-      in
-      match items with
-      | []     -> GC.return tag
-      | _ :: _ -> GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (tag :: List.map items ~f:(fun _ -> PP.string "_"))
-    end
+  | Some definition -> GC.return @@ Types.Families.tag_argument (Types.Variants.parameter_identifiers definition) tag
 
 
 (*
@@ -69,11 +63,7 @@ let pp_record_tag (type_identifier : Ast.Identifier.t) : PP.t GC.t =
   in
   match definition with
   | None            -> GC.return tag
-  | Some definition -> begin
-      match Types.Records.parameter_identifiers definition with
-      | []         -> GC.return tag
-      | parameters -> GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (tag :: List.map parameters ~f:(fun _ -> PP.string "_"))
-    end
+  | Some definition -> GC.return @@ Types.Families.tag_argument (Types.Records.parameter_identifiers definition) tag
 
 
 let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
