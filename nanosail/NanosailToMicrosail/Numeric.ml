@@ -6,6 +6,7 @@ module GC = GenerationContext
 
 
 module rec Expression : sig
+  val to_pp       : level:int -> Ast.Numeric.Expression.t -> PP.t
   val pp          : Ast.Numeric.Expression.t -> PP.t GC.t
   val pp_argument : Ast.Numeric.Expression.t -> PP.t GC.t
 end = struct
@@ -16,10 +17,8 @@ end = struct
   let top_level      : int = 0
   let argument_level : int = 4
 
-  let pp_at_level
-      (initial_level      : int                      )
-      (numeric_expression : Ast.Numeric.Expression.t ) : PP.t GC.t
-    =
+  (* Prints the expression as it is, at the given level: 8 * (n / 8) at level 0, (8 * n) at level 4 *)
+  let to_pp ~(level : int) (numeric_expression : Ast.Numeric.Expression.t) : PP.t =
     let rec pp level (numexp : Ast.Numeric.Expression.t) : PP.t =
       let parens_if lvl doc =
         if level <= lvl
@@ -57,82 +56,35 @@ end = struct
       | Id id      -> Identifier.pp id
       | Var id     -> Identifier.pp id
     in
+    pp level numeric_expression
+
+  (*
+     The abbreviations are inlined if the configuration asks for it, and a size that Rocq cannot express
+     inside the function being generated is a hole (see Ast.Sizes).
+  *)
+  let pp_at_level
+      (initial_level      : int                      )
+      (numeric_expression : Ast.Numeric.Expression.t ) : PP.t GC.t
+    =
     let* numeric_expression =
       if
         Configuration.(get inline_definitions_in_notations)
       then
-        (*
-           Inline definitions if configuration requires it
-        *)
-        let lookup_substitution (identifier : Ast.Identifier.t) : (Ast.Identifier.t * Ast.Numeric.Expression.t) option GC.t =
-          let* definition =
-            GC.lookup_definition_opt (Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_abbreviation ~named:identifier @@ of_numeric_expression))
-          in
-          let definition = Option.map ~f:snd definition
-          in
-          match definition with
-          | None                               -> GC.return None
-          | Some (type_quantifier, definition) -> begin
-              match type_quantifier with
-              | TypeQuantifier [] -> GC.return @@ Some (identifier, definition)
-              | _                 -> GC.fail [%here] "no support for type quantifiers yet"
-            end
+        let* abbreviations = GC.get_numeric_abbreviations
         in
-        let identifiers = Ast.Numeric.Expression.identifiers numeric_expression
-        in
-        let* substitutions : (Ast.Identifier.t * Ast.Definition.NumericExpression.t) list =
-          let* pairs =
-            GC.map ~f:lookup_substitution identifiers
-          in
-          GC.return @@ List.filter_opt pairs
-        in
-        GC.return begin
-          List.fold
-            substitutions
-            ~init:numeric_expression
-            ~f:(fun numeric_expression (identifier, substitution) -> Ast.Numeric.Expression.substitute_identifier identifier substitution numeric_expression)
-        end
+        match Ast.Sizes.inline abbreviations numeric_expression with
+        | Ok numeric_expression       -> GC.return numeric_expression
+        | Error (Quantified _)        -> GC.fail [%here] "no support for type quantifiers yet"
+        | Error (Ambiguous _)         -> GC.fail [%here] "expected exactly one matching definition"
       else
         GC.return numeric_expression
     in
-    (*
-       Inside a function definition, a type-level variable (kid__n) that the function's signature does not
-       bind cannot be printed: Rocq would not know it. This happens when a width depends on the value of a
-       parameter (val f : forall 'n. (int('n), ...) with bits('n) in the body), which muSail types cannot
-       express, and for Sail's existential variables. Such a width is a hole.
-    *)
     let* bound = GC.get_bound_type_level_identifiers
     in
-    let unbound_type_level_identifiers =
-      match bound with
-      | None       -> []
-      | Some bound -> begin
-          List.filter (Ast.TypeLevelParameters.numeric_variables numeric_expression) ~f:(fun identifier ->
-              not (Ast.Identifier.Set.mem bound identifier)
-            )
-        end
-    in
-    (*
-       Inside a function definition, a division or modulus of a size variable, as in Sail's bits(8 * ('p / 8))
-       for a 'p that its constraints make a multiple of 8, is a hole too: Rocq would need those constraints to
-       identify such a width with 'p, and they are not translated.
-    *)
-    let rec divides_a_variable (numeric_expression : Ast.Numeric.Expression.t) : bool =
-      match numeric_expression with
-      | Constant _                                        -> false
-      | Id _                                              -> false
-      | Var _                                             -> false
-      | Neg operand                                       -> divides_a_variable operand
-      | PowerOf2 operand                                  -> divides_a_variable operand
-      | BinaryOperation ((Div | Mod), left, right)        -> not (List.is_empty (Ast.TypeLevelParameters.numeric_identifiers left @ Ast.TypeLevelParameters.numeric_identifiers right))
-      | BinaryOperation ((Add | Sub | Mul), left, right)  -> divides_a_variable left || divides_a_variable right
-    in
-    match unbound_type_level_identifiers with
-    | [] when Option.is_some bound && divides_a_variable numeric_expression -> begin
-        GC.not_yet_implemented ~message:"the width divides a size variable, which needs Sail's constraints" [%here]
-      end
-    | [] -> GC.return @@ PP.annotate [%here] @@ pp initial_level numeric_expression
-    | unbound :: _ -> begin
+    match Ast.Sizes.check ~bound numeric_expression with
+    | Ok ()                   -> GC.return @@ PP.annotate [%here] @@ to_pp ~level:initial_level numeric_expression
+    | Error DividesVariable   -> GC.not_yet_implemented ~message:"the width divides a size variable, which needs Sail's constraints" [%here]
+    | Error (Unbound unbound) -> begin
         let message =
           Printf.sprintf "the width depends on %s, which the function's signature does not bind (a value-dependent or existential size)" (Ast.Identifier.to_string unbound)
         in

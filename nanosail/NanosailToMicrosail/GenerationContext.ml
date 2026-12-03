@@ -35,6 +35,8 @@ type state          = {
   signatures            : Ast.Signatures.t            ;
   (* The externs of the program that can become foreign functions, computed when first needed (see Ast.Extern) *)
   externs               : Ast.Extern.table Lazy.t     ;
+  (* The numeric type abbreviations of the program, computed when first needed (see Ast.Sizes.inline) *)
+  numeric_abbreviations : Ast.Sizes.abbreviations Lazy.t;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -68,6 +70,8 @@ let signatures : (state, Ast.Signatures.t) Monads.Accessors.accessor =
   ((fun s -> s.signatures), (fun s x -> { s with signatures = x }))
 let externs : (state, Ast.Extern.table Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.externs), (fun s x -> { s with externs = x }))
+let numeric_abbreviations : (state, Ast.Sizes.abbreviations Lazy.t) Monads.Accessors.accessor =
+  ((fun s -> s.numeric_abbreviations), (fun s x -> { s with numeric_abbreviations = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -95,6 +99,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     bound_type_level_identifiers = None;
     signatures            = Ast.Signatures.of_program program;
     externs               = lazy (Ast.Extern.table_of_program program);
+    numeric_abbreviations = lazy (Ast.Sizes.abbreviations_of_program program);
   }
 
 
@@ -680,6 +685,12 @@ let get_externs : Ast.Extern.table t =
   let* externs = get externs
   in
   return (Lazy.force externs)
+
+
+let get_numeric_abbreviations : Ast.Sizes.abbreviations t =
+  let* numeric_abbreviations = get numeric_abbreviations
+  in
+  return (Lazy.force numeric_abbreviations)
 
 
 (*

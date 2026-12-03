@@ -74,5 +74,8 @@ val get_signatures : Ast.Signatures.t t
 (* The externs of the program that can become foreign functions (see Ast.Extern), computed once *)
 val get_externs : Ast.Extern.table t
 
+(* The numeric type abbreviations of the program (see Ast.Sizes.inline), computed once *)
+val get_numeric_abbreviations : Ast.Sizes.abbreviations t
+
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t
