@@ -251,12 +251,15 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
   let wildcard_pattern (constructor : PP.t) (field_types : Ast.Type.t list) : PP.t =
     pattern constructor @@ List.map field_types ~f:(fun _ -> PP.underscore)
   in
-  (* the fields as one value: tt, v0, or (v0, v1, ...) *)
+  (*
+     The fields as one value (see Ast.ConstructorFields): tt, v0, or (v0, v1, ...). These are Rocq values of the
+     Rocq types of fields_type_definition below, so a tuple of three is (v0, v1, v2), not Katamaran's EnvRec.
+  *)
   let tuple (vs : PP.t list) : PP.t =
-    match vs with
-    | []  -> PP.string "tt"
-    | [v] -> v
-    | _   -> PP.(surround parens @@ separate_horizontally ~separator:(string ", ") vs)
+    match Ast.ConstructorFields.of_fields vs with
+    | NoField                       -> PP.string "tt"
+    | OneField v                    -> v
+    | Pair (_, _) | Tuple _         -> PP.(surround parens @@ separate_horizontally ~separator:(string ", ") vs)
   in
   let definition (header : PP.t list) (body : PP.t) : PP.t =
     PP.vertical [
@@ -277,10 +280,10 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
           let* coq_types = GC.map ~f:Type.coq_type_of_nanotype field_types
           in
           let fields_type =
-            match coq_types with
-            | []  -> PP.string "unit"
-            | [t] -> t
-            | ts  -> Coq.pp_tuple_type ts
+            match Ast.ConstructorFields.of_fields coq_types with
+            | NoField               -> PP.string "unit"
+            | OneField t            -> t
+            | Pair (_, _) | Tuple _ -> Coq.pp_tuple_type coq_types
           in
           GC.return (tag, fields_type)
         )
@@ -309,10 +312,10 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
           let vs = variables field_types
           in
           let lambda =
-            match vs with
-            | []  -> PP.horizontal [ PP.string "fun _ => "; constructor ]
-            | [v] -> PP.horizontal [ PP.string "fun "; v; PP.string " => "; pattern constructor vs ]
-            | _   -> PP.horizontal [ PP.string "fun '"; tuple vs; PP.string " => "; pattern constructor vs ]
+            match Ast.ConstructorFields.of_fields vs with
+            | NoField               -> PP.horizontal [ PP.string "fun _ => "; constructor ]
+            | OneField v            -> PP.horizontal [ PP.string "fun "; v; PP.string " => "; pattern constructor vs ]
+            | Pair (_, _) | Tuple _ -> PP.horizontal [ PP.string "fun '"; tuple vs; PP.string " => "; pattern constructor vs ]
           in
           (tag, lambda)
         )

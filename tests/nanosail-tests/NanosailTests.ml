@@ -38,6 +38,7 @@ let tests =
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;
+    ConstructorFieldsTests.test_suite;
   ]
 
 

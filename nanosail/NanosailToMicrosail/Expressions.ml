@@ -279,19 +279,12 @@ let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
       Identifier.pp reified_constructor_identifier
     in
     let* pp_fields =
-      (*
-         The number of fields determines how the union value should be represented.
-
-           ()          : tt
-           (x)         : x
-           (x, y)      : pair of x y
-           (x, y, ...) : tuple of x y ...
-      *)
-      match fields with
-      | []     -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Value Ast.Value.Unit
-      | [x]    -> GC.lift ~f:PP.(surround parens) @@ pp_expression x
-      | [x; y] -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.BinaryOperation (Ast.BinaryOperator.Pair, x, y)
-      | xs     -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Tuple xs
+      (* the fields as one value (see Ast.ConstructorFields): tt, x, the pair of x and y, or the tuple of x, y, ... *)
+      match Ast.ConstructorFields.of_fields fields with
+      | NoField      -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Value Ast.Value.Unit
+      | OneField x   -> GC.lift ~f:PP.(surround parens) @@ pp_expression x
+      | Pair (x, y)  -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.BinaryOperation (Ast.BinaryOperator.Pair, x, y)
+      | Tuple xs     -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Tuple xs
     in
     GC.return begin
       PP.annotate [%here] begin

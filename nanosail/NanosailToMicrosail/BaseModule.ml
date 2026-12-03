@@ -413,13 +413,7 @@ let pp_union_constructor_type (variant_definitions : Ast.Definition.Type.Variant
                   PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier
                 in
                 let* pp_constructor_field_types : PP.t =
-                  let packed_type : Ast.Type.t =
-                    match constructor_field_types with
-                    | []     -> Unit
-                    | [x]    -> x
-                    | xs     -> Tuple xs
-                  in
-                  GC.pp_annotate [%here] @@ Type.pp_type packed_type
+                  GC.pp_annotate [%here] @@ Type.pp_type @@ Ast.ConstructorFields.packed_type constructor_field_types
                 in
                 GC.return @@ (pp_constructor_tag, pp_constructor_field_types)
               in
@@ -576,11 +570,11 @@ let pp_union_fold (variant_definitions : Ast.Definition.Type.Variant.t list) : P
             let fields =
               let tt = PP.annotate [%here] @@ PP.string "tt"
               in
-              match field_variables with
-              | []     -> tt
-              | [t]    -> t
-              | [_; _] -> PP.(annotate [%here] @@ surround parens @@ separate_horizontally ~separator:(horizontal [comma; space]) field_variables)
-              | _      -> PP.(annotate [%here] @@ surround parens @@ separate_horizontally ~separator:(horizontal [comma; space]) (tt :: field_variables))
+              match Ast.ConstructorFields.of_fields field_variables with
+              | NoField              -> tt
+              | OneField t           -> t
+              | Pair (first, second) -> PP.(annotate [%here] @@ surround parens @@ separate_horizontally ~separator:(horizontal [comma; space]) [ first; second ])
+              | Tuple variables      -> PP.(annotate [%here] @@ surround parens @@ separate_horizontally ~separator:(horizontal [comma; space]) (tt :: variables))
             in
             let parts = [
               PP.annotate [%here] @@ PP.string "existT";
@@ -675,11 +669,11 @@ let pp_union_unfold (variant_definitions : Ast.Definition.Type.Variant.t list) :
             let tuple =
               let tt = PP.annotate [%here] @@ PP.string "tt"
               in
-              match field_names with
-              | []     -> tt
-              | [t]    -> t
-              | [_; _] -> PP.annotate [%here] @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:(PP.string ", ") field_names
-              | _      -> PP.annotate [%here] @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:(PP.string ", ") (tt :: field_names)
+              match Ast.ConstructorFields.of_fields field_names with
+              | NoField              -> tt
+              | OneField t           -> t
+              | Pair (first, second) -> PP.annotate [%here] @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:(PP.string ", ") [ first; second ]
+              | Tuple names          -> PP.annotate [%here] @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:(PP.string ", ") (tt :: names)
             in
             PP.(separate_horizontally ~separator:space [
                 string "existT";

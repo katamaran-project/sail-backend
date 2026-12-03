@@ -27,3 +27,4 @@ module Renaming             = Renaming
 module Program              = Program
 module TypeLevelParameters  = TypeLevelParameters
 module TypeFamily           = TypeFamily
+module ConstructorFields    = ConstructorFields
