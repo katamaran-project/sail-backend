@@ -296,6 +296,24 @@ let result_only_parameters
 
 
 (*
+   Of the equalities and facts of a branch that Sail's flow typing specialises (Statement.Specialize),
+   the ones Rocq decides: the equalities on a parameter, and the facts over parameters (see constraints_over).
+   The others are about size variables that appear in no muSail type. In f(n : int('n), v : bits('n)),
+   the then-branch of if n == 8 & m > 2 has the equality 'n == 8, which is decided, and the fact 'm > 2,
+   which is not: 'm is no parameter of f.
+*)
+let decided_in_rocq
+    ~(is_parameter : Identifier.t -> bool          )
+    (equalities    : (Identifier.t * Z.t) list     )
+    (facts         : Numeric.Constraint.t list     ) : (Identifier.t * Z.t) list * Numeric.Constraint.t list
+  =
+  (
+    List.filter equalities ~f:(fun (identifier, _) -> is_parameter identifier),
+    constraints_over ~is_variable:is_parameter facts
+  )
+
+
+(*
    Whether the function's body decides a branch fact or equality in Rocq: a branch that Sail's flow typing
    specialises (Statement.Specialize) on a type-level parameter, such as 'n == 8 in the then-branch of
    if n == 8 for a function f(n : int('n)) with 'n a parameter. NanosailToMicrosail.Statements.pp_specialize
@@ -310,8 +328,9 @@ let decides_in_rocq
   let is_parameter (identifier : Identifier.t) = List.mem parameters identifier ~equal:Identifier.equal
   in
   List.exists (Statement.specialisations function_definition.function_body) ~f:(fun (equalities, facts) ->
-      List.exists equalities ~f:(fun (identifier, _) -> is_parameter identifier)
-      || not (List.is_empty (constraints_over ~is_variable:is_parameter facts))
+      let decided_equalities, decided_facts = decided_in_rocq ~is_parameter equalities facts
+      in
+      not (List.is_empty decided_equalities) || not (List.is_empty decided_facts)
     )
 
 

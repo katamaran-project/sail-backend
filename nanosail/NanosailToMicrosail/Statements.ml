@@ -832,9 +832,8 @@ and pp_unconstrained (typ : Ast.Type.t) : PP.t GC.t =
      | right _                   => stm_fail τ "unreachable: ..."
      end
 
-   Only the variables that are parameters of the function (the type-level identifiers in scope)
-   are decided: the others appear in no muSail type. The body is already substituted.
-   If the result type mentions a decided variable, the body's value is cast back.
+   Ast.Specialization.of_branch decides what is decided and cast: only the variables that are parameters
+   of the function (the type-level identifiers in scope) are decided. The body is already substituted.
 *)
 and pp_specialize
     ~(equalities  : (Ast.Identifier.t * Z.t) list   )
@@ -845,64 +844,38 @@ and pp_specialize
   =
   let* bound = GC.get_bound_type_level_identifiers
   in
-  let decided : (Ast.Identifier.t * Z.t) list =
+  let is_parameter (identifier : Ast.Identifier.t) : bool =
     match bound with
-    | None       -> []
-    | Some bound -> List.filter equalities ~f:(fun (identifier, _) -> Ast.Identifier.Set.mem bound identifier)
+    | None       -> false
+    | Some bound -> Ast.Identifier.Set.mem bound identifier
   in
-  (* the facts over parameters only, and not closed (after the substitution of the equalities) *)
-  let decided_facts : Ast.Numeric.Constraint.t list =
-    match bound with
-    | None       -> []
-    | Some bound -> Ast.TypeLevelParameters.constraints_over ~is_variable:(Ast.Identifier.Set.mem bound) facts
-  in
-  let mentions (typ : Ast.Type.t) (identifier : Ast.Identifier.t) : bool =
-    List.exists (Ast.TypeLevelParameters.of_type typ) ~f:(fun (identifier', _) -> Ast.Identifier.equal identifier identifier')
-  in
-  let substitute_one ((identifier, value) : Ast.Identifier.t * Z.t) (typ : Ast.Type.t) : Ast.Type.t =
-    Ast.Type.simplify @@ Ast.Type.substitute_numeric_expression_identifier (Ast.Numeric.size_variable_substitution [ (identifier, value) ]) typ
+  let specialization : Ast.Specialization.t =
+    Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
   in
   let proof_name (identifier : Ast.Identifier.t) : PP.t =
     PP.string @@ "Heq_" ^ Ast.Identifier.to_string identifier
   in
   (*
-     Casts expression, of type typ, to typ with the decided variables replaced by their values,
-     one variable at a time (backwards: the other way around, with eq_sym):
+     Casts expression along the cast's steps (backwards: with eq_sym, from the substituted type back):
 
-       sail_cast (fun kid__n => <typ, with the earlier variables replaced>) Heq_kid__n expression
+       sail_cast (fun kid__n => <family>) Heq_kid__n expression
   *)
-  let pp_cast_chain ~(backwards : bool) (typ : Ast.Type.t) (expression : PP.t) : PP.t GC.t =
-    let steps : (Ast.Identifier.t * Ast.Type.t) list =
-      let _, steps =
-        List.fold decided ~init:(typ, []) ~f:(fun (partially_substituted, steps) (identifier, value) ->
-            let steps =
-              if mentions partially_substituted identifier
-              then (identifier, partially_substituted) :: steps
-              else steps
-            in
-            (substitute_one (identifier, value) partially_substituted, steps)
-          )
-      in
-      if backwards then steps else List.rev steps
-    in
-    GC.fold_left steps ~init:expression ~f:(fun expression (identifier, partially_substituted) ->
-        let* pp_family = Type.pp_type partially_substituted
+  let pp_cast ~(backwards : bool) (cast : Ast.Specialization.cast) (expression : PP.t) : PP.t GC.t =
+    GC.fold_left cast.steps ~init:expression ~f:(fun expression (step : Ast.Specialization.step) ->
+        let* pp_family = Type.pp_type step.family
         in
         let pp_proof =
           if backwards
-          then PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "eq_sym"; proof_name identifier ]
-          else proof_name identifier
+          then PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "eq_sym"; proof_name step.variable ]
+          else proof_name step.variable
         in
         GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [
           PP.string "sail_cast";
-          PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "fun"; Identifier.pp identifier; PP.string "=>"; pp_family ];
+          PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "fun"; Identifier.pp step.variable; PP.string "=>"; pp_family ];
           pp_proof;
           expression;
         ]
       )
-  in
-  let substitute_all (typ : Ast.Type.t) : Ast.Type.t =
-    List.fold decided ~init:typ ~f:(fun typ equality -> substitute_one equality typ)
   in
   let pp_let_statement ~(binder : PP.t) ~(typ : Ast.Type.t) ~(bound_value : PP.t) ~(body : PP.t) : PP.t GC.t =
     let* pp_typ = Type.pp_type typ
@@ -911,55 +884,41 @@ and pp_specialize
   in
   let* pp_body = pp_statement body
   in
-  (* the value of the body, cast back if the result type mentions a decided variable *)
+  (* the value of the body, cast back to the result type *)
   let* pp_body =
-    if
-      List.exists decided ~f:(fun (identifier, _) -> mentions result_type identifier)
-    then
-      let binder = PP.string "ж_specialized"
-      in
-      let* pp_cast = pp_cast_chain ~backwards:true result_type (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
-      in
-      pp_let_statement ~binder ~typ:(substitute_all result_type) ~bound_value:pp_body ~body:(MuSail.Statement.pp_expression pp_cast)
-    else
-      GC.return pp_body
+    match specialization.result with
+    | Some cast -> begin
+        let binder = PP.string "ж_specialized"
+        in
+        let* pp_cast = pp_cast ~backwards:true cast (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
+        in
+        pp_let_statement ~binder ~typ:cast.substituted ~bound_value:pp_body ~body:(MuSail.Statement.pp_expression pp_cast)
+      end
+    | None -> GC.return pp_body
   in
-  (* the variables whose type mentions a decided variable, rebound at the substituted type *)
+  (* the variables rebound at their substituted type *)
   let* pp_body =
-    GC.fold_left (List.rev rebinds) ~init:pp_body ~f:(fun pp_body (identifier, typ) ->
-        if
-          List.exists decided ~f:(fun (identifier', _) -> mentions typ identifier')
-        then
-          let binder = Identifier.pp identifier
-          in
-          let* pp_cast = pp_cast_chain ~backwards:false typ (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
-          in
-          pp_let_statement ~binder ~typ:(substitute_all typ) ~bound_value:(MuSail.Statement.pp_expression pp_cast) ~body:pp_body
-        else
-          GC.return pp_body
+    GC.fold_left (List.rev specialization.rebinds) ~init:pp_body ~f:(fun pp_body (identifier, cast) ->
+        let binder = Identifier.pp identifier
+        in
+        let* pp_cast = pp_cast ~backwards:false cast (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
+        in
+        pp_let_statement ~binder ~typ:cast.substituted ~bound_value:(MuSail.Statement.pp_expression pp_cast) ~body:pp_body
       )
   in
   let* pp_fail =
     let* pp_result_type = Type.pp_type result_type
     in
-    let message =
-      match decided with
-      | [] -> "unreachable: Sail's typing ensures this branch's constraints"
-      | _  -> begin
-          Printf.sprintf "unreachable: Sail's typing fixes %s here"
-            (String.concat ~sep:", " @@ List.map decided ~f:(fun (identifier, value) -> Printf.sprintf "%s = %s" (Ast.Identifier.to_string identifier) (Z.to_string value)))
-        end
-    in
-    GC.return @@ MuSail.Statement.pp_fail pp_result_type (Coq.pp_string message)
+    GC.return @@ MuSail.Statement.pp_fail pp_result_type (Coq.pp_string specialization.failure_message)
   in
   (* the facts, decided as one conjunction *)
   let pp_body =
-    match decided_facts with
+    match specialization.facts with
     | []     -> pp_body
     | _ :: _ -> begin
         PP.(surround parens) begin
           Coq.pp_match
-            (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameterPrinting.pp_conjunction decided_facts ])
+            (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameterPrinting.pp_conjunction specialization.facts ])
             [
               (PP.string "left Hfact", pp_body);
               (PP.string "right _", pp_fail);
@@ -969,7 +928,7 @@ and pp_specialize
   in
   GC.return begin
     PP.annotate [%here] begin
-      List.fold_right decided ~init:pp_body ~f:(fun (identifier, value) pp_inner ->
+      List.fold_right specialization.equalities ~init:pp_body ~f:(fun (identifier, value) pp_inner ->
           PP.(surround parens) begin
             Coq.pp_match
               (PP.separate_horizontally ~separator:PP.space [ PP.string "PeanoNat.Nat.eq_dec"; Identifier.pp identifier; PP.string (Z.to_string value) ])
