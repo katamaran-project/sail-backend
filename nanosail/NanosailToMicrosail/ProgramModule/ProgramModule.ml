@@ -241,38 +241,18 @@ let generate_files
     (function_definitions                  : (Sail.sail_definition * Ast.Definition.Function.t) list              )
     (top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list) : files GC.t
   =
-  let grouping : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.grouping =
-    (* the functions that Sail generates for a bitfield have no location: they go to the file of the bitfield *)
-    let type_names =
-      List.map type_definitions ~f:(fun (_, type_definition) -> Ast.Identifier.to_string @@ Ast.Definition.Type.identifier type_definition)
-    in
-    let file_of_generated_function (function_definition : Ast.Definition.Function.t) : string option =
-      FileStructure.type_of_generated_function ~type_names (Ast.Identifier.to_string function_definition.function_name)
-      |> Option.bind ~f:(fun type_name ->
-          List.find_map type_definitions ~f:(fun (sail_definition, type_definition) ->
-              if String.equal type_name (Ast.Identifier.to_string @@ Ast.Definition.Type.identifier type_definition)
-              then FileStructure.file_of_sail_definition sail_definition
-              else None
-            )
-        )
-    in
-    let file_of ((sail_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t) : string option =
-      match FileStructure.file_of_sail_definition sail_definition with
-      | Some file -> Some file
-      | None      -> file_of_generated_function function_definition
-    in
-    (* the directories of the Sail files are relative to the root: by default the longest common directory of the model's files *)
-    let root : string list =
-      let model_files =
-        List.filter_map function_definitions ~f:file_of
-        |> List.filter ~f:(fun file -> not @@ SourcePaths.is_library_file ~library_directories file)
-      in
-      FileStructure.root_directory ~current_directory ~root model_files
-    in
-    let destination_of (definition : Sail.sail_definition * Ast.Definition.Function.t) : FileStructure.Destination.t =
-      FileStructure.destination_of_file ~library_directories ~current_directory ~root (file_of definition)
-    in
-    FileStructure.group ~directory:sail_files_directory ~destination_of ~reserved_names function_definitions
+  let plan : Sail.sail_definition FileStructure.plan =
+    FileStructure.plan
+      ~file_of_sail_definition:FileStructure.file_of_sail_definition
+      ~library_directories
+      ~current_directory
+      ~sail_files_directory
+      ~root
+      ~reserved_names
+      type_definitions
+      function_definitions
+  in
+  let grouping = plan.grouping
   in
   let* () =
     let message = lazy begin
@@ -293,21 +273,8 @@ let generate_files
     in
     GC.log [%here] Logging.info message
   in
-  (* the bodies of a function and its monomorphs are in the file of the function *)
   let qualifier : Ast.Identifier.t -> string option =
-    let libraries : string Ast.Identifier.Map.t =
-      let entries =
-        List.concat_map grouping.sail_files ~f:(fun ({ module_path; items; path = _; relative_path = _ } : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) ->
-            List.concat_map items ~f:(fun (_, (definition : Ast.Definition.Function.t)) ->
-                List.map
-                  (definition :: Ast.Definition.Function.concrete_instances definition)
-                  ~f:(fun (function_definition : Ast.Definition.Function.t) -> (function_definition.function_name, FileStructure.ModulePath.to_library ~directory:sail_files_directory module_path))
-              )
-          )
-      in
-      List.fold entries ~init:Ast.Identifier.Map.empty ~f:(fun map (key, data) -> Ast.Identifier.Map.overwrite map ~key ~data)
-    in
-    Ast.Identifier.Map.find libraries
+    Ast.Identifier.Map.find plan.libraries
   in
   let base_identifier         = Configuration.(get base_name)
   and declarations_identifier = declarations_module_name ()

@@ -223,6 +223,99 @@ let test_directory_setting =
   ]
 
 
+(*
+   FileStructure.plan, with the Sail definition of each function and type replaced by its file
+   (None: no location), so that file_of_sail_definition is the identity.
+*)
+let mk_function ?(monomorphs : string list = []) (name : string) : Nanosail.Ast.Definition.Function.t =
+  let mk (name : string) : Nanosail.Ast.Definition.Function.t =
+    {
+      function_name    = Nanosail.Ast.Identifier.mk name;
+      function_type    = { parameters = []; return_type = Nanosail.Ast.Type.Unit };
+      function_body    = Expression (Value Unit);
+      polymorphic      = false;
+      monomorphs       = [];
+      type_constraints = [];
+    }
+  in
+  { (mk name) with polymorphic = not (List.is_empty monomorphs); monomorphs = List.map monomorphs ~f:mk }
+
+(* enum name = { A }: a type whose bitfield functions (_get_name_F) go to its file *)
+let mk_type (name : string) : Nanosail.Ast.Definition.Type.t =
+  Enum { identifier = Nanosail.Ast.Identifier.mk name; cases = [ Nanosail.Ast.Identifier.mk "A" ] }
+
+let plan
+    ?(root  : string option                                  = None)
+    ?(types : (string option * Nanosail.Ast.Definition.Type.t) list = [])
+    (functions : (string option * Nanosail.Ast.Definition.Function.t) list) : string option FileStructure.plan
+  =
+  FileStructure.plan
+    ~file_of_sail_definition:Fn.id
+    ~library_directories:[ "/opt/sail/lib" ]
+    ~current_directory:"/work"
+    ~sail_files_directory:"Machine"
+    ~root
+    ~reserved_names:[ "machine" ]
+    types
+    functions
+
+(* Machine.model.a(model/a.sail)=[f,g]; assembly=[h] *)
+let show_plan (plan : string option FileStructure.plan) : string =
+  let names (items : (string option * Nanosail.Ast.Definition.Function.t) list) : string =
+    String.concat ~sep:"," @@ List.map items ~f:(fun (_, (f : Nanosail.Ast.Definition.Function.t)) -> Nanosail.Ast.Identifier.to_string f.function_name)
+  in
+  let show_file (sail_file : (string option * Nanosail.Ast.Definition.Function.t) FileStructure.sail_file) =
+    Printf.sprintf "%s(%s)=[%s]" (FileStructure.ModulePath.to_library ~directory:"Machine" sail_file.module_path) sail_file.relative_path (names sail_file.items)
+  in
+  Printf.sprintf "%s; assembly=[%s]"
+    (String.concat ~sep:" " (List.map plan.grouping.sail_files ~f:show_file))
+    (names plan.grouping.assembly)
+
+(* f=Machine.a g=Machine.a, in order of the names *)
+let show_libraries (plan : string option FileStructure.plan) : string =
+  String.concat ~sep:" " @@ List.map (Nanosail.Ast.Identifier.Map.to_alist plan.libraries) ~f:(fun (name, library) ->
+      Nanosail.Ast.Identifier.to_string name ^ "=" ^ library)
+
+
+let test_plan =
+  let test (description : string) ?(root : string option) ?(types : (string option * Nanosail.Ast.Definition.Type.t) list = []) (functions : (string option * Nanosail.Ast.Definition.Function.t) list) (expected : string) (expected_libraries : string) =
+    description >:: fun _ -> begin
+        let plan = plan ~root ~types functions
+        in
+        assert_equal ~printer:Fn.id expected (show_plan plan);
+        assert_equal ~printer:Fn.id expected_libraries (show_libraries plan)
+      end
+  in
+  "plan" >::: [
+    test "the root is the common directory of the model's files, without the library's"
+      [ (Some "model/a.sail", mk_function "f"); (Some "model/sub/b.sail", mk_function "g"); (Some "/opt/sail/lib/vector.sail", mk_function "lib") ]
+      "Machine.a(a.sail)=[f] Machine.sub.b(sub/b.sail)=[g]; assembly=[lib]"
+      "f=Machine.a g=Machine.sub.b";
+    test "a configured root"
+      ~root:"."
+      [ (Some "model/a.sail", mk_function "f"); (Some "model/sub/b.sail", mk_function "g") ]
+      "Machine.model.a(model/a.sail)=[f] Machine.model.sub.b(model/sub/b.sail)=[g]; assembly=[]"
+      "f=Machine.model.a g=Machine.model.sub.b";
+    test "a function without location goes to the program's own file"
+      [ (Some "a.sail", mk_function "f"); (None, mk_function "anonymous") ]
+      "Machine.a(a.sail)=[f]; assembly=[anonymous]"
+      "f=Machine.a";
+    test "a bitfield function without location goes to the file of its type"
+      ~types:[ (Some "regs.sail", mk_type "Mstatus"); (Some "other.sail", mk_type "Misa") ]
+      [ (Some "a.sail", mk_function "f"); (None, mk_function "_get_Mstatus_MIE") ]
+      "Machine.a(a.sail)=[f] Machine.regs(regs.sail)=[_get_Mstatus_MIE]; assembly=[]"
+      "_get_Mstatus_MIE=Machine.regs f=Machine.a";
+    test "the monomorphs of a function are in its library"
+      [ (Some "a.sail", mk_function "f" ~monomorphs:[ "f_8"; "f_16" ]); (None, mk_function "g" ~monomorphs:[ "g_8" ]) ]
+      "Machine.a(a.sail)=[f]; assembly=[g]"
+      "f=Machine.a f_16=Machine.a f_8=Machine.a";
+    test "nothing"
+      []
+      "; assembly=[]"
+      "";
+  ]
+
+
 let test_suite =
   "file structure" >::: [
     test_module_name_of_path;
@@ -233,4 +326,5 @@ let test_suite =
     test_type_of_generated_function;
     test_group;
     test_group_failures;
+    test_plan;
   ]
