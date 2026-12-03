@@ -447,17 +447,9 @@ let pp_register_instance (register_names : PP.t list) : PP.t =
     end
 
 
-let variant_has_type_parameters (variant_definition : Ast.Definition.Type.Variant.t) : bool =
-  let Ast.TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
-  in
-  not @@ List.is_empty items
-
-
 (*
    The EqDec instances for a union and its constructor tag enum, the latter first.
-   A union with type parameters falls back on Derive EqDec (with Derive NoConfusion,
-   see Katamaran.pp_no_confusion): its instance must be parameterized by EqDec instances
-   for the parameters, which Derive does for us.
+   A union with type parameters falls back on Derive EqDec (see EqDecPlan.of_variant).
 *)
 let pp_variant_definition_instances (variant_definition : Ast.Definition.Type.Variant.t) : PP.t list GC.t =
   let tag_enum_instance =
@@ -465,13 +457,14 @@ let pp_variant_definition_instances (variant_definition : Ast.Definition.Type.Va
       ~type_name:(Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier)
       ~values:(List.map variant_definition.constructors ~f:(fun (constructor, _) -> Identifier.pp @@ Identifier.reified_variant_constructor_name constructor))
   in
-  if variant_has_type_parameters variant_definition
-  then GC.return [ tag_enum_instance; Coq.pp_derive_eqdec_for (Identifier.pp variant_definition.identifier) ]
-  else begin
-    let* union_instance = pp_variant_instance variant_definition
-    in
-    GC.return [ tag_enum_instance; union_instance ]
-  end
+  match EqDecPlan.of_variant variant_definition with
+  | Derived -> GC.return [ tag_enum_instance; Coq.pp_derive_eqdec_for (Identifier.pp variant_definition.identifier) ]
+  | ViaTag  -> begin
+      let* union_instance = pp_variant_instance variant_definition
+      in
+      GC.return [ tag_enum_instance; union_instance ]
+    end
+  | NoInstance | Numbered -> GC.fail [%here] "EqDecPlan.of_variant is ViaTag or Derived"
 
 
 (* The generic part of pp_indexed_tag_instance's instances, generated once *)

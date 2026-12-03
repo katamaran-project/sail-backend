@@ -137,10 +137,3 @@ let generate_tag_match
   GC.return @@ Coq.pp_match ~scope (Identifier.pp matched_identifier) cases
 
 
-let eqdec_identifiers_for (record_definition : Ast.Definition.Type.Record.t) : Ast.Identifier.t list =
-  [ record_definition.identifier ]
-
-
-let no_confusion_identifiers_for (record_definition : Ast.Definition.Type.Record.t) : Ast.Identifier.t list =
-  [ record_definition.identifier ]
-

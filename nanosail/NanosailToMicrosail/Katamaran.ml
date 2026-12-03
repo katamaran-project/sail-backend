@@ -148,22 +148,14 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
       end
     end
 
-  (*
-     NoConfusion is only derived where Derive EqDec needs it: for records, and for unions
-     with type parameters. Enums and other unions get EqDec instances that do not need it
-     (see EqDec.ml), and nothing else in the generated code uses it.
-  *)
+  (* NoConfusion is only derived where Derive EqDec needs it (see EqDecPlan.needs_no_confusion) *)
   method pp_no_confusion : PP.t GC.t =
     let no_confusion_identifiers =
-      let no_confusion_identifier_from_definition _sail_definition (type_definition : Ast.Definition.Type.t) : Ast.Identifier.t list =
-        match type_definition with
-        | Abbreviation _                  -> []
-        | Variant      variant_definition -> if EqDec.variant_has_type_parameters variant_definition then [ variant_definition.identifier ] else []
-        | Sum          _                  -> []
-        | Enum         _                  -> []
-        | Record       record_definition  -> Types.Records.no_confusion_identifiers_for record_definition
-      in
-      List.concat_map ~f:(Fn.uncurry no_confusion_identifier_from_definition) type_definitions
+      List.filter_map type_definitions ~f:(fun (_sail_definition, (type_definition : Ast.Definition.Type.t)) ->
+          if EqDecPlan.needs_no_confusion (EqDecPlan.of_type_definition type_definition)
+          then Some (Ast.Definition.Type.identifier type_definition)
+          else None
+        )
     in
     if List.is_empty no_confusion_identifiers
     then GC.return PP.empty
@@ -196,7 +188,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
         | Sum          _                  -> GC.return []
         | Enum         enum_definition    -> GC.return [ EqDec.pp_enum_definition_instance enum_definition ]
         | Variant      variant_definition -> EqDec.pp_variant_definition_instances variant_definition
-        | Record       record_definition  -> GC.return @@ List.map ~f:(Coq.pp_derive_eqdec_for <. Identifier.pp) (Types.Records.eqdec_identifiers_for record_definition)
+        | Record       record_definition  -> GC.return [ Coq.pp_derive_eqdec_for (Identifier.pp record_definition.identifier) ] (* EqDecPlan.Derived *)
       in
       GC.map ~f:(Fn.uncurry instances_for_definition) type_definitions
     in
@@ -206,6 +198,9 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
       and record_definitions  = Ast.Definition.Select.drop_sail_definitions record_definitions
       and register_identifiers = List.map ~f:(fun (_, (definition : Ast.Definition.Register.t)) -> definition.identifier) register_definitions
       in
+      let union_tags  = EqDecPlan.Tags.of_definitions ~is_family:Types.Variants.is_family variant_definitions
+      and record_tags = EqDecPlan.Tags.of_definitions ~is_family:Types.Records.is_family record_definitions
+      in
       let instance (type_identifier : Ast.Identifier.t) (values : Ast.Identifier.t list) : PP.t =
         EqDec.pp_enum_instance ~type_name:(Identifier.pp type_identifier) ~values:(List.map ~f:Identifier.pp values)
       in
@@ -213,28 +208,30 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
         instance
           Types.Enums.enums_inductive_type_identifier
           (Registers.regname_tag :: List.map enum_definitions ~f:(fun (definition : Ast.Definition.Type.Enum.t) -> Identifier.reified_enum_name definition.identifier));
-        if
-          List.exists variant_definitions ~f:Types.Variants.is_family
-        then
-          EqDec.pp_indexed_tag_instance
-            ~type_name:(Identifier.pp Types.Variants.variants_inductive_type_identifier)
-            ~values:(List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) ->
-                (Identifier.pp @@ Identifier.reified_variant_name definition.identifier, Types.Variants.is_family definition)))
-        else
-          instance
-            Types.Variants.variants_inductive_type_identifier
-            (List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) -> Identifier.reified_variant_name definition.identifier));
-        if
-          List.exists record_definitions ~f:Types.Records.is_family
-        then
-          EqDec.pp_indexed_tag_instance
-            ~type_name:(Identifier.pp Types.Records.records_inductive_type_identifier)
-            ~values:(List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) ->
-                (Identifier.pp @@ Identifier.reified_record_name definition.identifier, Types.Records.is_family definition)))
-        else
-          instance
-            Types.Records.records_inductive_type_identifier
-            (List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) -> Identifier.reified_record_name definition.identifier));
+        begin
+          match union_tags with
+          | Indexed  ->
+            EqDec.pp_indexed_tag_instance
+              ~type_name:(Identifier.pp Types.Variants.variants_inductive_type_identifier)
+              ~values:(List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) ->
+                  (Identifier.pp @@ Identifier.reified_variant_name definition.identifier, Types.Variants.is_family definition)))
+          | Numbered ->
+            instance
+              Types.Variants.variants_inductive_type_identifier
+              (List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) -> Identifier.reified_variant_name definition.identifier))
+        end;
+        begin
+          match record_tags with
+          | Indexed  ->
+            EqDec.pp_indexed_tag_instance
+              ~type_name:(Identifier.pp Types.Records.records_inductive_type_identifier)
+              ~values:(List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) ->
+                  (Identifier.pp @@ Identifier.reified_record_name definition.identifier, Types.Records.is_family definition)))
+          | Numbered ->
+            instance
+              Types.Records.records_inductive_type_identifier
+              (List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) -> Identifier.reified_record_name definition.identifier))
+        end;
         instance
           Registers.regname_inductive_type_identifier
           (List.map ~f:Registers.translate_regname register_identifiers);
@@ -247,8 +244,9 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
             [ EqDec.pp_generic_definitions () ];
             (* the generic part of the instances of Unions and Records with width families *)
             if
-              List.exists (Ast.Definition.Select.drop_sail_definitions variant_definitions) ~f:Types.Variants.is_family
-              || List.exists (Ast.Definition.Select.drop_sail_definitions record_definitions) ~f:Types.Records.is_family
+              EqDecPlan.Tags.needs_indexed_generic_definitions
+                ~unions:(EqDecPlan.Tags.of_definitions ~is_family:Types.Variants.is_family (Ast.Definition.Select.drop_sail_definitions variant_definitions))
+                ~records:(EqDecPlan.Tags.of_definitions ~is_family:Types.Records.is_family (Ast.Definition.Select.drop_sail_definitions record_definitions))
             then [ EqDec.pp_indexed_tag_generic_definitions () ]
             else [];
             List.concat instances_from_definitions;

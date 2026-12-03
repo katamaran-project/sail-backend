@@ -36,6 +36,7 @@ Where things are:
 * `nanosail/Ast/`: the nanosail IR. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
   `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `NanosailToMicrosail/TypeLevelParameterPrinting.ml` prints them.
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
+  `EqDecPlan.ml` decides which EqDec instance each type gets (numbered, via its tag, or `Derive EqDec` with `NoConfusion`) and how the tag types are compared; `EqDec.ml` and `Katamaran.ml` print them.
   With `preserve-file-structure`, `FileStructure.ml` decides which Sail file each function belongs to and which file in `Machine/` that becomes,
   and `ProgramModule.generate_files` splits the program into declarations, one file per Sail file, and the program module.
 * `nanosail/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).

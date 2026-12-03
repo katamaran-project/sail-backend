@@ -35,6 +35,7 @@ let tests =
     ExceptionsTests.test_suite;
     RuntimeSizesTests.test_suite;
     TypeLevelParametersTests.test_suite;
+    EqDecPlanTests.test_suite;
   ]
 
 
