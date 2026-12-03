@@ -474,7 +474,7 @@ class identity_rewriter =
 
 
 let substitute_numeric_expression_identifier
-    (substitution : Identifier.t -> Numeric.Expression.t)
+    (substitution : Identifier.t -> Numeric.Expression.t option)
     (expression   : t                                   ) : t
   =
   let substitute_in_type =

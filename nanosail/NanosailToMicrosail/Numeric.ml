@@ -107,9 +107,8 @@ end = struct
       match bound with
       | None       -> []
       | Some bound -> begin
-          List.filter (Ast.TypeLevelParameters.numeric_identifiers numeric_expression) ~f:(fun identifier ->
-              String.is_prefix (Ast.Identifier.to_string identifier) ~prefix:"kid__"
-              && not (Ast.Identifier.Set.mem bound identifier)
+          List.filter (Ast.TypeLevelParameters.numeric_variables numeric_expression) ~f:(fun identifier ->
+              not (Ast.Identifier.Set.mem bound identifier)
             )
         end
     in

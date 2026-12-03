@@ -3593,7 +3593,7 @@ and translate_tuple_match_splitting_unions
                 match parameters, Ast.Type.strip_aliases element_type with
                 | [ (index, _) ], Application (_, [ NumericExpression width ]) -> begin
                     Ast.Type.substitute_numeric_expression_identifier
-                      (fun identifier -> if Ast.Identifier.equal identifier index then width else Ast.Numeric.Expression.Var identifier)
+                      (fun identifier -> if Ast.Identifier.equal identifier index then Some width else None)
                       typ
                   end
                 | _ -> typ

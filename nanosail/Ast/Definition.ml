@@ -209,12 +209,12 @@ module Type = struct
               | Some (NumericExpression _) -> None
               | Some (Bool _)              -> None
               | None                       -> None
-            and numeric_substitution (identifier : Identifier.t) : NumericExpression.t =
+            and numeric_substitution (identifier : Identifier.t) : NumericExpression.t option =
               match find identifier with
-              | Some (NumericExpression e) -> e
-              | Some (Type _)              -> NumericExpression.Var identifier
-              | Some (Bool _)              -> NumericExpression.Var identifier
-              | None                       -> NumericExpression.Var identifier
+              | Some (NumericExpression e) -> Some e
+              | Some (Type _)              -> None
+              | Some (Bool _)              -> None
+              | None                       -> None
             in
             Some begin fun (typ : AstType.t) ->
               AstType.substitute_numeric_expression_identifier numeric_substitution @@

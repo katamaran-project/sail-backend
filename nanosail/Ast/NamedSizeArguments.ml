@@ -209,8 +209,8 @@ let size_of
         then
           Some (Numeric.Expression.simplify @@ Numeric.Expression.substitute (fun variable ->
               match List.Assoc.find sizes ~equal:Identifier.equal variable with
-              | Some (Some size)  -> size
-              | Some None | None  -> Numeric.Expression.Var variable
+              | Some (Some size)  -> Some size
+              | Some None | None  -> None
             ) expression_side)
         else
           None

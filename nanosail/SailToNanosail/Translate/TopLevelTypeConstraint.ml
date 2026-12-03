@@ -67,10 +67,10 @@ let translate_top_level_type_constraint
       | true, Some monomorphization_requests -> begin
           let build_monomorph (monomorphization_request : Configuration.monomorphization_request) : Ast.Definition.TopLevelTypeConstraint.t TC.t =
             (* todo this function is duplicated (see module Function) *)
-            let substitution (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t =
-              match List.Assoc.find monomorphization_request.substitutions ~equal:Ast.Identifier.equal identifier with
-              | Some value -> Ast.Numeric.Expression.Constant (Z.of_int value)
-              | None       -> Ast.Numeric.Expression.Id identifier
+            let substitution (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t option =
+              Option.map (List.Assoc.find monomorphization_request.substitutions ~equal:Ast.Identifier.equal identifier) ~f:(fun value ->
+                  Ast.Numeric.Expression.Constant (Z.of_int value)
+                )
             in
             let top_level_type_constraint : Ast.Definition.TopLevelTypeConstraint.t =
               {

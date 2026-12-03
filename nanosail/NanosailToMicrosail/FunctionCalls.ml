@@ -178,11 +178,7 @@ let constant_bitvector_width (expression : Ast.Expression.t) : Z.t option =
 *)
 let width_depends_on_size_variable (expression : Ast.Expression.t) : bool =
   match Ast.Type.simplify @@ Ast.Type.strip_aliases @@ Ast.Expression.infer_type expression with
-  | Bitvector width -> begin
-      List.exists (Ast.TypeLevelParameters.numeric_identifiers width) ~f:(fun identifier ->
-          String.is_prefix (Ast.Identifier.to_string identifier) ~prefix:"kid__"
-        )
-    end
+  | Bitvector width -> not (List.is_empty (Ast.TypeLevelParameters.numeric_variables width))
   | _ -> false
 
 

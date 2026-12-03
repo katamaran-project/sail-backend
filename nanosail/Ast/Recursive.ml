@@ -77,9 +77,14 @@ module NumericExpression = struct
       ~f:(fun nexp (id, ne) -> substitute_identifier id ne nexp)
 
 
+  (*
+     Replaces each identifier (Var and Id alike) for which subst gives Some replacement.
+     An identifier it gives None for is kept as it is: a size variable 'n (Var kid__n) stays a Var,
+     a value identifier (Id) stays an Id.
+  *)
   let substitute
-      (subst              : Identifier.t -> t)
-      (numeric_expression : t                ) : t
+      (subst              : Identifier.t -> t option)
+      (numeric_expression : t                       ) : t
     =
     let rec aux (numeric_expression : t) : t
       =
@@ -88,8 +93,8 @@ module NumericExpression = struct
       | BinaryOperation (op, left, right) -> BinaryOperation (op, aux left, aux right)
       | Neg operand                       -> Neg (aux operand)
       | PowerOf2 operand                  -> PowerOf2 (aux operand)
-      | Var id                            -> subst id
-      | Id id                             -> subst id
+      | Var id                            -> Option.value (subst id) ~default:numeric_expression
+      | Id id                             -> Option.value (subst id) ~default:numeric_expression
     in
     aux numeric_expression
 
@@ -332,7 +337,7 @@ module rec Type : sig
   val to_fexpr  : t -> FExpr.t
   val equal     : t -> t -> bool
 
-  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t) -> t -> t
+  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t option) -> t -> t
   val substitute_type_variable                 : (Identifier.t -> t option) -> t -> t
   val simplify                                 : t -> t
   val strip_aliases                            : t -> t
@@ -362,8 +367,8 @@ end = struct
 
 
   let substitute_numeric_expression_identifier
-      (substitution : Identifier.t -> NumericExpression.t)
-      (typ          : t                                  ) : t
+      (substitution : Identifier.t -> NumericExpression.t option)
+      (typ          : t                                         ) : t
     =
     let rec subst (typ : t) : t =
       match (typ : t) with
@@ -758,7 +763,7 @@ and TypeArgument : sig
   val to_fexpr  : t -> FExpr.t
   val equal     : t -> t -> bool
 
-  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t) -> t -> t
+  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t option) -> t -> t
   val evaluate_numeric_expressions             : t -> t
 end = struct
   type t =
@@ -768,8 +773,8 @@ end = struct
 
 
   let substitute_numeric_expression_identifier
-      (substitution  : Identifier.t -> NumericExpression.t)
-      (type_argument : t                                  ) : t
+      (substitution  : Identifier.t -> NumericExpression.t option)
+      (type_argument : t                                         ) : t
     =
     match type_argument with
     | Type typ                             -> Type (Type.substitute_numeric_expression_identifier substitution typ)
@@ -852,7 +857,7 @@ and NumericConstraint : sig
   val to_fexpr  : t -> FExpr.t
   val equal     : t -> t -> bool
 
-  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t) -> t -> t
+  val substitute_numeric_expression_identifier : (Identifier.t -> NumericExpression.t option) -> t -> t
   val evaluate_numeric_expressions : t -> t
 end = struct
   type t =
@@ -872,8 +877,8 @@ end = struct
 
 
   let rec substitute_numeric_expression_identifier
-      (substitution       : Identifier.t -> NumericExpression.t)
-      (numeric_constraint : t                                  ) : t
+      (substitution       : Identifier.t -> NumericExpression.t option)
+      (numeric_constraint : t                                         ) : t
     =
     match numeric_constraint with
     | Equal (left, right) -> begin

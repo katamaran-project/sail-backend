@@ -3793,10 +3793,10 @@ let translate_function_definition
           | true, Some monomorphization_requests -> begin
               (* polymorphic function with monomorphization requests *)
               let generate_monomorph (monomorphization_request : Configuration.monomorphization_request) : Ast.Definition.Function.t TC.t =
-                let substitution (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t =
-                  match List.Assoc.find monomorphization_request.substitutions ~equal:Ast.Identifier.equal identifier with
-                  | Some value -> Ast.Numeric.Expression.Constant (Z.of_int value)
-                  | None       -> Ast.Numeric.Expression.Id identifier
+                let substitution (identifier : Ast.Identifier.t) : Ast.Numeric.Expression.t option =
+                  Option.map (List.Assoc.find monomorphization_request.substitutions ~equal:Ast.Identifier.equal identifier) ~f:(fun value ->
+                      Ast.Numeric.Expression.Constant (Z.of_int value)
+                    )
                 in
                 let substituted_parameters =
                   let substitute_parameter
