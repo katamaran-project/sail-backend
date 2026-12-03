@@ -165,13 +165,6 @@ let pp_hypothesis_support () : PP.t =
   ]
 
 
-let needs_hypothesis_support (function_definitions : Ast.Definition.Function.t list) : bool =
-  List.exists function_definitions ~f:(fun (function_definition : Ast.Definition.Function.t) ->
-      not (List.is_empty (signature function_definition).hypotheses)
-      || Ast.Statement.contains_specialize function_definition.function_body (* sail_cast, sail_decide *)
-    )
-
-
 let generate (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t =
   GC.generation_block [%here] "FunDeclKit" begin
     let* pp_fun_inductive_type = pp_fun_inductive_type function_definitions
@@ -196,7 +189,7 @@ let generate (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t
       PP.paragraphs begin
         List.build_list (fun { add; _ } ->
             add @@ pp_unconstrained_inhabitant ();
-            if needs_hypothesis_support function_definitions then add @@ pp_hypothesis_support ();
+            if Ast.TypeLevelParameters.needs_hypothesis_support function_definitions then add @@ pp_hypothesis_support ();
             add @@ Coq.pp_section (PP.string "FunDeclKit") contents
           )
       end

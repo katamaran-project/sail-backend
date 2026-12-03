@@ -257,6 +257,79 @@ let of_function_tests =
   ]
 
 
+(* a branch specialised on the equalities ('n == 8) and facts ('n > 4), whose body is () *)
+let specialize ?(equalities : (string * int) list = []) ?(facts : Constraint.t list = []) () : Statement.t =
+  Specialize {
+    equalities  = List.map equalities ~f:(fun (name, value) -> (kid name, Z.of_int value));
+    facts;
+    rebinds     = [];
+    result_type = Unit;
+    body        = Expression (Value Unit);
+  }
+
+(* name(x : bits('n)) -> unit = body, so that 'n is a parameter *)
+let function_on_n ?(monomorphs : Ast.Definition.Function.t list = []) ?(constraints : Constraint.t list = []) (name : string) (body : Statement.t) : Ast.Definition.Function.t =
+  {
+    (mk_function ~parameters:[ (id "x", bits (var "n")) ] ~return_type:Unit ~constraints body) with
+    function_name = id name;
+    polymorphic   = not (List.is_empty monomorphs);
+    monomorphs;
+  }
+
+let unit_body : Statement.t = Expression (Value Unit)
+
+
+let decides_in_rocq_tests =
+  let test (description : string) (function_definition : Ast.Definition.Function.t) (expected : bool) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Bool.to_string expected (TypeLevelParameters.decides_in_rocq function_definition)
+      end
+  in
+  "decides_in_rocq" >::: [
+    test "no specialised branch"                          (function_on_n "f" unit_body)                                                           false;
+    test "an equality on a parameter"                     (function_on_n "f" (specialize ~equalities:[ ("n", 8) ] ()))                             true;
+    test "an equality on a size that is no parameter"     (function_on_n "f" (specialize ~equalities:[ ("k", 8) ] ()))                             false;
+    test "a fact over a parameter"                        (function_on_n "f" (specialize ~facts:[ GreaterThan (var "n", constant 4) ] ()))         true;
+    test "a fact over a size that is no parameter"        (function_on_n "f" (specialize ~facts:[ GreaterThan (var "k", constant 4) ] ()))         false;
+    test "a fact without size variables"                  (function_on_n "f" (specialize ~facts:[ LessThanOrEqualTo (constant 2, constant 4) ] ())) false;
+    test "a specialised branch inside a let"
+      (function_on_n "f" (Let { binder = id "y"; binding_statement_type = Unit; binding_statement = unit_body; body_statement = specialize ~equalities:[ ("n", 8) ] () }))
+      true;
+  ]
+
+
+let specialised_functions_tests =
+  "specialised_functions" >::: [
+    "the deciding functions and monomorphs, in order" >:: (fun _ ->
+        let deciding = specialize ~equalities:[ ("n", 8) ] ()
+        in
+        assert_identifiers
+          [ id "f"; id "h_8" ]
+          (TypeLevelParameters.specialised_functions [
+              function_on_n "f" deciding;
+              function_on_n "g" unit_body;
+              function_on_n "h" unit_body ~monomorphs:[ function_on_n "h_8" deciding; function_on_n "h_16" unit_body ];
+            ]));
+    "none" >:: (fun _ ->
+        assert_identifiers [] (TypeLevelParameters.specialised_functions [ function_on_n "g" unit_body ]));
+  ]
+
+
+let needs_hypothesis_support_tests =
+  let test (description : string) (function_definitions : Ast.Definition.Function.t list) (expected : bool) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Bool.to_string expected (TypeLevelParameters.needs_hypothesis_support function_definitions)
+      end
+  in
+  "needs_hypothesis_support" >::: [
+    test "no functions"                                 []                                                                                     false;
+    test "no hypotheses or specialised branches"        [ function_on_n "f" unit_body ]                                                         false;
+    test "a hypothesis"                                 [ function_on_n "f" unit_body; function_on_n "g" unit_body ~constraints:[ LessThan (constant 0, var "n") ] ] true;
+    test "a constraint that is no hypothesis"           [ function_on_n "f" unit_body ~constraints:[ LessThan (constant 0, var "k") ] ]       false;
+    test "a specialised branch, even on no parameter"   [ function_on_n "f" (specialize ~equalities:[ ("k", 8) ] ()) ]                         true;
+  ]
+
+
 let test_suite =
   "type-level parameters" >::: [
     of_type_tests;
@@ -266,4 +339,7 @@ let test_suite =
     integer_type_variables_tests;
     of_signature_tests;
     of_function_tests;
+    decides_in_rocq_tests;
+    specialised_functions_tests;
+    needs_hypothesis_support_tests;
   ]

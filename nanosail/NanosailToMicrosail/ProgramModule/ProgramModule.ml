@@ -66,35 +66,19 @@ let generate_program_prelude () : PP.t GC.t =
 
 
 (*
-   stm_bindfree of each body, by vm_compute. A body with branches that Sail's flow typing
-   specialises (Ast.Statement.Specialize) matches on PeanoNat.Nat.eq_dec of a size variable,
-   which vm_compute cannot reduce: those definitions are unfolded and the decisions case-split first.
+   stm_bindfree of each body, by vm_compute. The bodies that decide a branch in Rocq
+   (see Ast.TypeLevelParameters.specialised_functions) are unfolded and the decisions case-split first.
 *)
-(* Whether the function's body decides a branch fact or equality in Rocq (see Statements.pp_specialize) *)
-let decides_in_rocq (function_definition : Ast.Definition.Function.t) : bool =
-  let parameters = List.map ~f:fst @@ FunDeclKit.type_level_parameters function_definition
-  in
-  let is_parameter (identifier : Ast.Identifier.t) = List.mem parameters identifier ~equal:Ast.Identifier.equal
-  in
-  List.exists (Ast.Statement.specialisations function_definition.function_body) ~f:(fun (equalities, facts) ->
-      List.exists equalities ~f:(fun (identifier, _) -> is_parameter identifier)
-      || not (List.is_empty (Ast.TypeLevelParameters.constraints_over ~is_variable:is_parameter facts))
-    )
-
-
 let fundef_bindfree
     ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
     (function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : string
   =
   let specialised =
-    List.concat_map function_definitions ~f:(fun (_, (function_definition : Ast.Definition.Function.t)) ->
-        Ast.Definition.Function.concrete_instances function_definition
-      )
-    |> List.filter ~f:(fun (function_definition : Ast.Definition.Function.t) -> decides_in_rocq function_definition)
-    |> List.map ~f:(fun (function_definition : Ast.Definition.Function.t) ->
-        let identifier = Ast.Identifier.to_string @@ Ast.Identifier.add_prefix "fun_" function_definition.function_name
+    Ast.TypeLevelParameters.specialised_functions (Ast.Definition.Select.drop_sail_definitions function_definitions)
+    |> List.map ~f:(fun (function_name : Ast.Identifier.t) ->
+        let identifier = Ast.Identifier.to_string @@ Ast.Identifier.add_prefix "fun_" function_name
         in
-        match qualifier function_definition.function_name with
+        match qualifier function_name with
         | Some library -> library ^ "." ^ identifier
         | None         -> identifier
       )
