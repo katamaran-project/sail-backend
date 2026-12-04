@@ -1,9 +1,7 @@
 (*
-   The externs that the translated function bodies call as foreign functions (stm_foreign): each gets a
-   FunX constructor and a ForeignCall case in the generated program (see NanosailToMicrosail.ProgramModule).
-
-   A call to an extern is a foreign call unless it becomes a muSail operation (see BuiltinCalls), which
-   can depend on what is known at compile time: with
+   What a call to a builtin or an extern is, given what is known at compile time (classify): an operation,
+   a literal, a foreign call (stm_foreign), ... (see BuiltinCalls). A call to an extern is a foreign call
+   unless it becomes a muSail operation, which can depend on what is known: with
 
      val sail_zero_extend = pure "zero_extend" : forall 'n 'm, 'm >= 'n. (bits('n), int('m)) -> bits('m)
 
@@ -12,8 +10,8 @@
      let m = 8 in sail_zero_extend(v, m)       is an operation, uop.zext, and in
      sail_zero_extend(v, m)                    with m a parameter, a foreign call.
 
-   Each call is classified with the local variables in scope where it is (see
-   CompileTimeIntegers.calls_of_body), as MuSailIR.Translation classifies it.
+   MuSailIR.Translation classifies each call with the local variables in scope where it is; the foreign
+   functions of the program are those its translated bodies call (see MuSailIR.Translation.foreign_functions).
 *)
 open ExtBase
 
@@ -54,70 +52,3 @@ let classify
       | Ok builtin_call -> Ok (Some builtin_call)
       | Error message   -> Error message
     end
-
-
-(*
-   The extern a classified call calls as a foreign function, if any: a ForeignCall, or a Call of a builtin
-   that the model declares as an extern (sail_ones(n) with n not known, for instance).
-*)
-let foreign_function
-    ~(externs     : Extern.table  )
-    (builtin_call : BuiltinCalls.t) : Identifier.t option
-  =
-  let if_extern (identifier : Identifier.t) : Identifier.t option =
-    Option.map (Extern.find externs identifier) ~f:(fun (extern : Extern.t) -> extern.identifier)
-  in
-  match builtin_call with
-  | ForeignCall (identifier, _)
-  | Call (identifier, _)        -> if_extern identifier
-  | Zeros _
-  | Ones _
-  | Extend _
-  | Truncate _
-  | Unsupported _
-  | ExtendToUnknownWidth _
-  | UnaryOperation _
-  | BinaryOperation _
-  | UnitEquality
-  | Shift _
-  | BitsIntOperation _
-  | WrongArgumentCount _
-  | KnownInteger _
-  | Identity _
-  | Assert _
-  | Slice _
-  | UpdateSlice _
-  | GetSliceInt _
-  | Concatenation _             -> None
-
-
-(*
-   The externs the bodies of the function definitions call as foreign functions, in the order of the Sail
-   definitions. A function with monomorphs has one body per monomorph (see Definition.Function.concrete_instances).
-*)
-let of_function_definitions
-    ~(externs              : Extern.table                )
-    ~(top_level_integers   : CompileTimeIntegers.top_level)
-    ~(top_level_strings    : CompileTimeStrings.top_level )
-    (function_definitions  : Definition.Function.t list   ) : Extern.t list
-  =
-  let known_string (expression : Expression.t) : string option =
-    CompileTimeStrings.of_expression ~top_level:top_level_strings expression
-  in
-  let foreign_function_of_call (call : CompileTimeIntegers.call) : Identifier.t option =
-    let known_integer (expression : Expression.t) : Z.t option =
-      CompileTimeIntegers.of_expression ~scope:call.scope ~top_level:top_level_integers expression
-    in
-    (* a call whose classification fails makes the translation fail *)
-    match classify ~externs ~known_integer ~known_string call.identifier call.arguments with
-    | Ok (Some builtin_call) -> foreign_function ~externs builtin_call
-    | Ok None                -> None
-    | Error _                -> None
-  in
-  let used : Identifier.Set.t =
-    List.concat_map function_definitions ~f:Definition.Function.concrete_instances
-    |> List.concat_map ~f:(fun (function_definition : Definition.Function.t) -> CompileTimeIntegers.calls_of_body function_definition.function_body ~top_level:top_level_integers)
-    |> List.filter_map ~f:foreign_function_of_call
-    |> Identifier.Set.of_list
-  in
-  Extern.among externs used

@@ -285,3 +285,36 @@ let rec to_string (statement : t) : string =
     end
   | Located { statement; _ } -> to_string statement
   | Failure message -> Printf.sprintf "Failure(%s)" message
+
+
+(*
+   The foreign functions the statement calls (stm_foreign), in the order of the calls, with repeats:
+   in  let x = gcd_int(a, b) in gcd_int(x, c)  gcd_int twice.
+*)
+let rec foreign_functions (statement : t) : Identifier.t list =
+  match statement with
+  | ForeignCall { foreign_function; arguments = _ }                    -> [ foreign_function ]
+  | Expression _
+  | Call _
+  | CallWithWrongArgumentCount _
+  | Assert _
+  | ReadRegister _
+  | WriteRegister _
+  | Fail _
+  | Unconstrained _
+  | Hole _
+  | Failure _                                                          -> []
+  | Let { binder = _; typ = _; bound; body }                           -> foreign_functions bound @ foreign_functions body
+  | Sequence { left; right; discarded_type = _ }                       -> foreign_functions left @ foreign_functions right
+  | Assign { variable_identifier = _; assigned_value }                 -> foreign_functions assigned_value
+  | MatchList { matched; when_nil; head = _; tail = _; when_cons }     -> List.concat_map ~f:foreign_functions [ matched; when_nil; when_cons ]
+  | MatchProduct { matched; first = _; second = _; body }              -> foreign_functions matched @ foreign_functions body
+  | MatchTuple { matched; binders = _; body }                          -> foreign_functions matched @ foreign_functions body
+  | If { condition; when_true; when_false }                            -> List.concat_map ~f:foreign_functions [ condition; when_true; when_false ]
+  | MatchEnum { matched; enum_identifier = _; cases }                  -> foreign_functions matched @ List.concat_map cases ~f:(fun (_, body) -> foreign_functions body)
+  | MatchUnion { matched; tag = _; cases }                             -> foreign_functions matched @ List.concat_map cases ~f:(fun (_, _, body) -> foreign_functions body)
+  | MatchSum { matched; left_binder = _; when_left; right_binder = _; when_right } -> List.concat_map ~f:foreign_functions [ matched; when_left; when_right ]
+  | MatchRecord { record; tag = _; bindings = _; body }                -> foreign_functions record @ foreign_functions body
+  | DecideEquality { variable = _; value = _; when_equal; otherwise }  -> foreign_functions when_equal @ foreign_functions otherwise
+  | DecideFacts { facts = _; when_true; otherwise }                    -> foreign_functions when_true @ foreign_functions otherwise
+  | Located { location = _; statement }                                -> foreign_functions statement

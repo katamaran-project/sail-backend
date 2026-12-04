@@ -8,8 +8,7 @@
 
    Known are integer literals, + - * and negation over known values, local variables bound to a known
    value, and top-level values (let width = 32). This module evaluates, and decides what each binder
-   binds (of_let_binder, bind_unknown). calls_of_body walks a function body and gives the scope at each
-   call; MuSailIR.Translation.of_statement gives each call the same scope, by the same rules.
+   binds (of_let_binder, bind_unknown); MuSailIR.Translation.of_statement keeps the scope at each call.
 *)
 open ExtBase
 
@@ -159,74 +158,3 @@ let of_let_binder
 *)
 let bind_unknown (scope : scope) (binders : Identifier.t list) : scope =
   List.fold binders ~init:scope ~f:(fun scope binder -> Identifier.Map.set scope ~key:binder ~data:None)
-
-
-(*
-   A call in a function body, with the local variables in scope where it is: in
-
-     let n = 8 in match v { (a, b) => f(n, a) }
-
-   f(n, a) has the scope n = 8, a and b unknown.
-*)
-type call = {
-  scope      : scope            ;
-  identifier : Identifier.t     ;
-  arguments  : Expression.t list;
-}
-
-
-(*
-   The calls in a function body, each with its scope, as MuSailIR.Translation.of_statement gives it to
-   them: a let binds its binder in its body (see of_let_binder), except a let that only
-   names a match's scrutinee (see InlinedScrutinee), which disappears; pattern variables and the
-   variables of a record destructuring are unknown (see bind_unknown). The body starts with no local
-   variables in scope.
-*)
-let calls_of_body (body : Statement.t) ~(top_level : top_level) : call list =
-  let rec of_statement' (scope : scope) (statement : Statement.t) : call list =
-    match statement with
-    | Call (identifier, arguments) -> [ { scope; identifier; arguments } ]
-    | Let { binder; binding_statement_type; binding_statement; body_statement } -> begin
-        let binding_calls = of_statement' scope binding_statement
-        in
-        match InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
-        | Some match_pattern -> binding_calls @ of_match scope match_pattern
-        | None -> begin
-            let value = of_let_binder ~scope ~top_level ~binder ~binding_statement ~body_statement
-            in
-            binding_calls @ of_statement' (Identifier.Map.set scope ~key:binder ~data:value) body_statement
-          end
-      end
-    | Match match_pattern                                   -> of_match scope match_pattern
-    | DestructureRecord { binders; destructured_record; body; _ } -> begin
-        of_statement' scope destructured_record @ of_statement' (bind_unknown scope binders) body
-      end
-    | Seq (left, right)                                     -> of_statement' scope left @ of_statement' scope right
-    | AssignVariable { assigned_value; _ }                  -> of_statement' scope assigned_value
-    | Cast (inner, _typ)                                    -> of_statement' scope inner
-    | Located (_, inner)                                    -> of_statement' scope inner
-    | Specialize { body; _ }                                -> of_statement' scope body
-    | Try { body; exception_binder; handler; _ }            -> of_statement' scope body @ of_statement' (bind_unknown scope [ exception_binder ]) handler
-    | Expression _
-    | ReadRegister _
-    | WriteRegister _
-    | Fail (_, _)
-    | Unconstrained _
-    | Throw _                                               -> []
-  and of_match (scope : scope) (match_pattern : Statement.match_pattern) : call list =
-    match match_pattern with
-    | MatchList { when_cons = (id_head, id_tail, when_cons); when_nil; _ } -> begin
-        of_statement' scope when_nil @ of_statement' (bind_unknown scope [ id_head; id_tail ]) when_cons
-      end
-    | MatchProduct { id_fst; id_snd; body; _ } -> of_statement' (bind_unknown scope [ id_fst; id_snd ]) body
-    | MatchTuple { binders; body; _ }          -> of_statement' (bind_unknown scope (List.map binders ~f:fst)) body
-    | MatchBool { when_true; when_false; _ }   -> of_statement' scope when_true @ of_statement' scope when_false
-    | MatchEnum { cases; _ }                   -> List.concat_map (Identifier.Map.data cases) ~f:(of_statement' scope)
-    | MatchVariant { cases; _ } -> begin
-        List.concat_map (Identifier.Map.data cases) ~f:(fun (binders, body) -> of_statement' (bind_unknown scope binders) body)
-      end
-    | MatchSum { when_left = (left_binder, when_left); when_right = (right_binder, when_right); _ } -> begin
-        of_statement' (bind_unknown scope [ left_binder ]) when_left @ of_statement' (bind_unknown scope [ right_binder ]) when_right
-      end
-  in
-  of_statement' Identifier.Map.empty body

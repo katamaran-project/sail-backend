@@ -537,60 +537,67 @@ let test_statements =
 
 
 (*
-   Ast.ForeignCalls finds the externs that get a FunX constructor with its own walk over the bodies
-   (Ast.CompileTimeIntegers.calls_of_body); they must be the ones the translation makes foreign calls of.
+   The foreign functions that translated bodies call (Translation.foreign_functions), in the order of the
+   externs (gcd_int, then access). access(v, i) is a slice if i is known where it is called, a foreign call
+   otherwise: each call is translated with the local variables in scope where it is.
 *)
-let test_foreign_calls_agree =
-  let rec foreign_calls (statement : Stm.t) : string list =
-    match statement with
-    | ForeignCall { foreign_function; _ }                     -> [ Identifier.to_string foreign_function ]
-    | Let { bound; body; _ }                                  -> foreign_calls bound @ foreign_calls body
-    | Sequence { left; right; _ }                             -> foreign_calls left @ foreign_calls right
-    | Assign { assigned_value; _ }                            -> foreign_calls assigned_value
-    | MatchList { matched; when_nil; when_cons; _ }         -> foreign_calls matched @ foreign_calls when_nil @ foreign_calls when_cons
-    | MatchProduct { matched; body; _ }                     -> foreign_calls matched @ foreign_calls body
-    | MatchTuple { matched; body; _ }                       -> foreign_calls matched @ foreign_calls body
-    | If { condition; when_true; when_false }                 -> foreign_calls condition @ foreign_calls when_true @ foreign_calls when_false
-    | MatchEnum { matched; cases; _ }                       -> foreign_calls matched @ List.concat_map cases ~f:(fun (_, clause) -> foreign_calls clause)
-    | MatchUnion { matched; cases; _ }                      -> foreign_calls matched @ List.concat_map cases ~f:(fun (_, _, clause) -> foreign_calls clause)
-    | MatchSum { matched; when_left; when_right; _ }        -> foreign_calls matched @ foreign_calls when_left @ foreign_calls when_right
-    | MatchRecord { record; body; _ }                         -> foreign_calls record @ foreign_calls body
-    | DecideEquality { when_equal; otherwise; _ }             -> foreign_calls when_equal @ foreign_calls otherwise
-    | DecideFacts { when_true; otherwise; _ }                 -> foreign_calls when_true @ foreign_calls otherwise
-    | Located { statement; _ }                                -> foreign_calls statement
-    | Expression _ | Call _ | CallWithWrongArgumentCount _ | Assert _ | Hole _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
-  in
-  let test (description : string) (body : Statement.t) =
+let test_foreign_functions =
+  let test (description : string) (bodies : Statement.t list) (expected : string list) =
     description >:: fun _ -> begin
-        let expected =
-          Nanosail.Ast.ForeignCalls.of_function_definitions
-            ~externs:context.externs
-            ~top_level_integers:context.top_level_integers
-            ~top_level_strings:context.top_level_strings
-            [ ForeignCallsTests.mk_function "f" body ]
-          |> List.map ~f:(fun (extern : Nanosail.Ast.Extern.t) -> Identifier.to_string extern.identifier)
-          |> List.sort ~compare:String.compare
-        and actual =
-          List.dedup_and_sort ~compare:String.compare @@ foreign_calls @@ Translation.of_statement ~context ~scope:Identifier.Map.empty body
+        let actual =
+          List.map ~f:(Translation.of_statement ~context ~scope:Identifier.Map.empty) bodies
+          |> Translation.foreign_functions ~context
+          |> List.map ~f:(fun (foreign : Nanosail.MuSailIR.Foreign.t) -> Identifier.to_string foreign.identifier)
         in
-        assert_equal ~printer:(String.concat ~sep:", ") expected actual
+        assert_equal ~printer:(String.concat ~sep:", ") ~cmp:(List.equal String.equal) expected actual
       end
   and v : Expression.t = Variable (id "v", Bitvector (Constant (Z.of_int 4)))
   and i : Expression.t = Variable (id "i", Int None)
   in
-  "foreign calls agree with Ast.ForeignCalls" >::: [
+  let access : Statement.t = call "access" [ v; i ]
+  in
+  "foreign functions" >::: [
+    test "gcd_int(n, 2) is a foreign call" [ call "gcd_int" [ n; int 2 ] ] [ "gcd_int" ];
+
+    test "access(v, 2) is a slice, no foreign call" [ call "access" [ v; int 2 ] ] [];
+
+    test "let i = 2 in access(v, i) is a slice: i is known where access is called" [ let_in "i" (Expression (int 2)) access ] [];
+
+    test "access(v, n) is a foreign call: n is not known" [ call "access" [ v; n ] ] [ "access" ];
+
+    test "access(v, i) after let i = 2 in another body is a foreign call: i is not in scope"
+      [ let_in "i" (Expression (int 2)) (call "g" []); access ]
+      [ "access" ];
+
+    test "let i = 1 in let i = i + 1 in access(v, i) is a slice: the inner i is 2"
+      [ let_in "i" (Expression (int 1)) (let_in "i" (Expression (BinaryOperation (Plus, i, int 1))) access) ]
+      [];
+
+    test "a call to a function that is no extern is no foreign call" [ call "g" [ n ] ] [];
+
+    test "the externs come in the order of their declarations, not of their calls"
+      [ Seq (call "access" [ v; n ], call "gcd_int" [ n; n ]) ] [ "gcd_int"; "access" ];
+
+    test "an extern called in one branch of a match is used"
+      [ Match (MatchBool { condition = id "c"; when_true = call "g" []; when_false = call "gcd_int" [ n; n ] }) ] [ "gcd_int" ];
+
     test "let i = 2 in access(v, i) is a slice; access(v, i) after i = 3 is a foreign call"
-      (let_in "i" (Expression (int 2))
-         (Seq (call "access" [ v; i ],
-               Seq (AssignVariable { variable_identifier = id "i"; assigned_value = Expression (int 3) }, call "access" [ v; i ]))));
+      [ let_in "i" (Expression (int 2))
+          (Seq (access, Seq (AssignVariable { variable_identifier = id "i"; assigned_value = Expression (int 3) }, access))) ]
+      [ "access" ];
 
     test "access(v, i) with i a pattern variable, in a let left out for its match, is a foreign call"
-      (let_in "i" (Expression (int 2))
-         (let_in ~typ:(Enum (id "E")) "e" (call "gcd_int" [ n; n ])
-            (enum_match "e" [ ("A", Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "i"; id_snd = id "j"; body = call "access" [ v; i ] }));
-                              ("B", call "access" [ v; i ]) ])));
-  ]
+      [ let_in "i" (Expression (int 2))
+          (let_in ~typ:(Enum (id "E")) "e" (call "gcd_int" [ n; n ])
+             (enum_match "e" [ ("A", Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "i"; id_snd = id "j"; body = access }));
+                               ("B", call "access" [ v; int 2 ]) ])) ]
+      [ "gcd_int"; "access" ];
 
+    test "a record destructuring makes its variables unknown: access(v, i) is a foreign call"
+      [ let_in "i" (Expression (int 2))
+          (DestructureRecord { record_type_identifier = id "R"; field_identifiers = [ id "f" ]; binders = [ id "i" ]; destructured_record = call "g" []; body = access }) ]
+      [ "access" ];
+  ]
 
 
 (*
@@ -726,6 +733,6 @@ let test_suite =
     test_sizes;
     test_specialize;
     test_statements;
-    test_foreign_calls_agree;
+    test_foreign_functions;
     test_module_layer;
   ]

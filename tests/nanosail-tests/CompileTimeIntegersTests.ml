@@ -154,60 +154,9 @@ let test_of_let_binder =
   ]
 
 
-let test_calls_of_body =
-  (* a call as f(n = 8, a = ?): the name, and the scope, in order of the names *)
-  let call_to_string (call : CompileTimeIntegers.call) : string =
-    let bindings =
-      List.map (Identifier.Map.to_alist call.scope) ~f:(fun (name, value) -> Printf.sprintf "%s = %s" (Identifier.to_string name) (Option.value_map value ~default:"?" ~f:Z.to_string))
-    in
-    Printf.sprintf "%s(%s)" (Identifier.to_string call.identifier) (String.concat ~sep:", " bindings)
-  in
-  let test (description : string) (body : Statement.t) (expected : string list) =
-    description >:: fun _ -> begin
-        assert_equal ~printer:(String.concat ~sep:"; ") ~cmp:(List.equal String.equal) expected
-          (List.map ~f:call_to_string @@ CompileTimeIntegers.calls_of_body body ~top_level:(top_level ()))
-      end
-  in
-  let bool (name : string) : Expression.t = Variable (id name, Bool)
-  in
-  "calls_of_body" >::: [
-    test "let n = 8 in f(n): f sees n = 8" (let_in "n" (Expression (int 8)) (call "f" [ variable "n" ])) [ "f(n = 8)" ];
-
-    test "let n = g() in f(n): g sees nothing, f sees n unknown"
-      (let_in "n" (call "g" []) (call "f" [ variable "n" ])) [ "g()"; "f(n = ?)" ];
-
-    test "let n = 8 in let n = n + 1 in f(n): f sees the inner n = 9"
-      (let_in "n" (Expression (int 8)) (let_in "n" (Expression (plus (variable "n") (int 1))) (call "f" [ variable "n" ]))) [ "f(n = 9)" ];
-
-    test "let n = 8 in { n = 9; f(n) }: n is mutable, so unknown"
-      (let_in "n" (Expression (int 8)) (Seq (assign "n" 9, call "f" [ variable "n" ]))) [ "f(n = ?)" ];
-
-    test "let a = 1 in match p { (a, b) => f(a) }: the pattern variables are unknown"
-      (let_in "a" (Expression (int 1))
-         (Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "a"; id_snd = id "b"; body = call "f" [ variable "a" ] })))
-      [ "f(a = ?, b = ?)" ];
-
-    test "let c = g() in match c { true => f(), false => h() }: the let only names the scrutinee, so c is not in scope"
-      (let_in ~typ:Bool "c" (call "g" [])
-         (Match (MatchBool { condition = id "c"; when_true = call "f" []; when_false = call "h" [] })))
-      [ "g()"; "f()"; "h()" ];
-
-    test "let c = g() in match c { true => f(c), false => h() }: the cases use c, so the let stays"
-      (let_in ~typ:Bool "c" (call "g" [])
-         (Match (MatchBool { condition = id "c"; when_true = call "f" [ bool "c" ]; when_false = call "h" [] })))
-      [ "g()"; "f(c = ?)"; "h(c = ?)" ];
-
-    test "a record destructuring makes its variables unknown"
-      (let_in "x" (Expression (int 1))
-         (DestructureRecord { record_type_identifier = id "r"; field_identifiers = [ id "field" ]; binders = [ id "x" ]; destructured_record = call "g" []; body = call "f" [] }))
-      [ "g(x = 1)"; "f(x = ?)" ];
-  ]
-
-
 let test_suite =
   "CompileTimeIntegers" >::: [
     test_of_expression;
     test_of_statement;
     test_of_let_binder;
-    test_calls_of_body;
   ]

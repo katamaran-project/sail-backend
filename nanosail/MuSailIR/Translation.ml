@@ -536,9 +536,9 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
 
 (*
    A statement, with the compile-time integers in scope (see Ast.CompileTimeIntegers): a function body
-   starts with none. Each call is classified with the scope where it is (see of_call); a let binds its binder in its body (see
-   Ast.CompileTimeIntegers.of_let_binder), and pattern variables are unknown (bind_unknown). The same rules
-   as Ast.CompileTimeIntegers.calls_of_body.
+   starts with none. Each call is classified with the scope where it is (see of_call): a let binds its
+   binder in its body (see Ast.CompileTimeIntegers.of_let_binder), and pattern variables and the
+   variables of a record destructuring are unknown (bind_unknown).
 
    It also decides:
    - a let that only names the value a match matches on disappears: the match is on the bound statement
@@ -886,18 +886,17 @@ let of_extern
 
 
 (*
-   The foreign functions the bodies of the function definitions call, in the order of the Sail definitions
-   (see Ast.ForeignCalls): FunDeclKit gives each a FunX constructor and ForeignKit its semantics.
+   The foreign functions that translated function bodies call (their Stm.ForeignCall nodes), in the order
+   of the externs' Sail definitions: FunDeclKit gives each a FunX constructor and ForeignKit its semantics.
 *)
 let foreign_functions
-    ~(context             : context                       )
-    (function_definitions : Ast.Definition.Function.t list) : Foreign.t list
+    ~(context : context    )
+    (bodies   : Stm.t list) : Foreign.t list
   =
-  Ast.ForeignCalls.of_function_definitions
-    ~externs:context.externs
-    ~top_level_integers:context.top_level_integers
-    ~top_level_strings:context.top_level_strings
-    function_definitions
+  let used : Identifier.Set.t =
+    Identifier.Set.of_list @@ List.concat_map ~f:Stm.foreign_functions bodies
+  in
+  Ast.Extern.among context.externs used
   |> List.map ~f:(of_extern ~context)
 
 
@@ -994,16 +993,22 @@ let of_program
   in
   let nanosail_functions : Ast.Definition.Function.t list =
     List.map ~f:snd function_definitions
+  and functions : (Sail.sail_definition * Fun.t) list =
+    List.map function_definitions ~f:(fun ((sail_definition, _) as definition) ->
+        (sail_definition, of_function ~context ~top_level_type_constraint_definitions definition))
   in
   {
     type_definitions           = List.map (select Ast.Definition.Select.(with_sail_definition @@ type_definition of_anything)) ~f:(fun (sail_definition, type_definition) ->
         (sail_definition, of_type_definition ~context type_definition));
     registers                  = List.map ~f:(of_register ~context) @@ select Ast.Definition.Select.(without_sail_definition register_definition);
     value_definitions          = List.map ~f:(of_value_definition ~context) @@ select Ast.Definition.Select.(without_sail_definition value_definition);
-    functions                  = List.map function_definitions ~f:(fun ((sail_definition, _) as definition) ->
-        (sail_definition, of_function ~context ~top_level_type_constraint_definitions definition));
+    functions;
     declarations               = function_declarations ~context nanosail_functions;
-    foreign_functions          = foreign_functions ~context nanosail_functions;
+    foreign_functions          = begin
+      (* a polymorphic function has one body per monomorph (see Ast.Definition.Function.concrete_instances) *)
+      List.concat_map functions ~f:(fun (_, (function_ : Fun.t)) -> List.map function_.instances ~f:(fun (instance : Fun.definition) -> instance.body))
+      |> foreign_functions ~context
+    end;
     needs_hypothesis_support   = needs_hypothesis_support ~context nanosail_functions;
     specialised_functions      = Ast.TypeLevelParameters.specialised_functions ~signature_of:(Ast.Signatures.find context.signatures) nanosail_functions;
     polymorphic_argument_types = List.map (Identifier.Map.to_alist program.polymorphic_argtypes) ~f:(fun (identifier, argument_types_list) ->

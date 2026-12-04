@@ -48,7 +48,6 @@ let tests =
     CompileTimeStringsTests.test_suite;
     LinearNormalisationTests.test_suite;
     BuiltinCallsTests.test_suite;
-    ForeignCallsTests.test_suite;
     MuSailIRTranslationTests.test_suite;
     MuSailIRPrintingTests.test_suite;
     EqDecPlanTests.test_suite;
