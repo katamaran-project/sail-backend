@@ -387,6 +387,16 @@ and pp_call_in_context (name : Ast.Identifier.t) (pp_call : PP.t GC.t) : PP.t GC
     end
 
 
+(* stm_assert (<condition>) (exp_string "<message>") *)
+and pp_assert
+      ~(condition : MuSailIR.Exp.t)
+      ~(message   : string        ) : PP.t GC.t
+  =
+  let* pp_condition = Expressions.pp_exp condition
+  in
+  GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_assert ~condition:pp_condition ~message:(MuSail.Expression.pp_string @@ Coq.pp_string message)
+
+
 and pp_let
       ~(binder : Ast.Identifier.t)
       ~(typ    : Ast.Type.t      )
@@ -672,7 +682,10 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
       end
     | Call { callee; arguments }                                             -> pp_call_in_context callee.name @@ FunctionCalls.pp_call callee arguments
     | ForeignCall { foreign_function; arguments }                            -> pp_call_in_context foreign_function @@ FunctionCalls.pp_foreign_call foreign_function arguments
-    | Builtin { function_identifier; arguments; call }                       -> pp_call_in_context function_identifier @@ FunctionCalls.pp_builtin function_identifier arguments call
+    | CallWithWrongArgumentCount { callee; arguments; expected } -> begin
+        pp_call_in_context callee.name @@ FunctionCalls.pp_call_with_wrong_argument_count callee arguments expected
+      end
+    | Assert { condition; message }                                          -> pp_assert ~condition ~message
     | Let { binder; typ; bound; body }                                       -> pp_let ~binder ~typ ~bound ~body
     | Sequence { left; right; discarded_type }                               -> pp_sequence ~left ~right ~discarded_type
     | ReadRegister register_identifier                                       -> pp_read_register register_identifier
@@ -690,6 +703,7 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | Unconstrained typ                                                      -> pp_unconstrained typ
     | Specialize { equalities; facts; rebinds; result_type; body }           -> pp_specialize ~equalities ~facts ~rebinds ~result_type ~body
     | Located { location; statement }                                        -> GC.with_sail_location location @@ pp_stm statement
+    | Hole { message }                                                       -> GC.not_yet_implemented ~message [%here]
     | Failure message                                                        -> GC.fail [%here] message
   end
 

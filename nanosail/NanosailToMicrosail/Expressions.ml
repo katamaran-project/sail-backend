@@ -7,6 +7,38 @@ module GC = struct
 end
 
 
+(* The width an operator takes: 4, a size as in types (kid__n), or a hole *)
+let pp_width (width : MuSailIR.Exp.width) : PP.t GC.t =
+  match width with
+  | Constant width      -> GC.return @@ PP.string @@ Z.to_string width
+  | Size size           -> Numeric.Expression.pp_argument size
+  | Unknown { message } -> GC.not_yet_implemented ~message [%here]
+
+
+(* A unary operator: uop.bvnot, (uop.zext (n := 8)), (uop.truncate 8), ... *)
+let pp_unary_operator (operator : MuSailIR.Exp.unary_operator) : PP.t GC.t =
+  (* (<name> (n := <width>)) *)
+  let pp_with_width (name : string) (width : MuSailIR.Exp.width) : PP.t GC.t =
+    let* pp_width = pp_width width
+    in
+    GC.return @@ PP.(surround parens) @@ PP.horizontal [ PP.string name; PP.string " (n := "; pp_width; PP.string ")" ]
+  in
+  match operator with
+  | Not                                             -> GC.return @@ PP.string "uop.not"
+  | BitvectorNot                                    -> GC.return @@ PP.string "uop.bvnot"
+  | Signed                                          -> GC.return @@ PP.string "uop.signed"
+  | Unsigned                                        -> GC.return @@ PP.string "uop.unsigned"
+  (* an extension to an unknown width is a hole as a whole, not uop.zext applied to a hole *)
+  | Extend { signed = _; width = Unknown { message } } -> GC.not_yet_implemented ~message [%here]
+  | Extend { signed; width }                        -> pp_with_width (if signed then "uop.sext" else "uop.zext") width
+  | Truncate width                                  -> GC.return @@ PP.(surround parens) @@ Coq.pp_application (PP.string "uop.truncate") [ PP.string (Z.to_string width) ]
+  | VectorSubrange { low; length } -> begin
+      GC.return @@ PP.(surround parens) @@ Coq.pp_application (PP.string "uop.vector_subrange") [ PP.string (Z.to_string low); PP.string (Z.to_string length) ]
+    end
+  | GetSliceInt None                                -> GC.return @@ PP.string "uop.get_slice_int"
+  | GetSliceInt (Some width)                        -> pp_with_width "uop.get_slice_int" width
+
+
 (*
    Prints an expression of the muSail IR.
 *)
@@ -26,8 +58,27 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
       (left     : MuSailIR.Exp.t              )
       (right    : MuSailIR.Exp.t              ) : PP.t GC.t
     =
-    let* pp_left  = pp_parenthesized left
-    and* pp_right = pp_parenthesized right
+    (*
+       The operands are printed left to right, except for bop.bvapp, whose right operand holds the most
+       significant bits: it is printed first, as the left operand of Sail's x @ y. The order only
+       matters for the numbering of holes.
+    *)
+    let* pp_left, pp_right =
+      match operator with
+      | BitvectorAppend _ -> begin
+          let* pp_right = pp_parenthesized right
+          and* pp_left  = pp_parenthesized left
+          in
+          GC.return (pp_left, pp_right)
+        end
+      | Plus | Minus | Times | And | Or | EqualTo | NotEqualTo | Comparison _ | BitvectorComparison _ | Pair | Cons | Append
+      | BitEquality | BitvectorEquality | Equality | Inequality | BitvectorAddition | BitvectorSubtraction
+      | BitvectorAnd | BitvectorOr | BitvectorXor | ShiftLeft | ShiftRight | UpdateVectorSubrange _ -> begin
+          let* pp_left  = pp_parenthesized left
+          and* pp_right = pp_parenthesized right
+          in
+          GC.return (pp_left, pp_right)
+        end
     in
     (* exp_binop <operator> (<left>) (<right>) *)
     let pp_function_notation (pp_operator : PP.t) : PP.t GC.t =
@@ -36,22 +87,49 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
     and pp_infix_notation (pp_operator : PP.t) : PP.t GC.t =
       GC.return @@ PP.horizontal [ PP.(surround parens) pp_left; pp_operator; PP.(surround parens) pp_right ]
     in
+    (*
+       The operators of Sail's builtins have an infix notation ((<left>) <operator> (<right>)) and/or a function
+       notation; with both, pretty-print-binary-operators chooses.
+    *)
+    let pp_builtin_notation
+        ~(infix : PP.t option)
+        ~(name  : PP.t option) : PP.t GC.t
+      =
+      let pp_spaced_infix_notation (pp_operator : PP.t) : PP.t GC.t =
+        GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ pp_left; pp_operator; pp_right ]
+      in
+      match Configuration.(get pretty_print_binary_operators), infix, name with
+      | true , Some infix, _         -> pp_spaced_infix_notation infix
+      | false, Some infix, None      -> pp_spaced_infix_notation infix
+      | _    , _         , Some name -> pp_function_notation name
+      | _    , None      , None      -> GC.fail [%here] @@ "no notation for " ^ MuSailIR.Exp.binary_operator_to_string operator
+    in
     GC.pp_annotate [%here] begin
       match operator with
       | Pair                                               -> pp_function_notation @@ PP.string "bop.pair"
       | Cons                                               -> pp_function_notation @@ PP.string "bop.cons"
       | Append                                             -> pp_function_notation @@ PP.string "bop.append"
       | BitvectorAppend { low_width; high_width } -> begin
+          let* pp_high_width = pp_width high_width
+          and* pp_low_width  = pp_width low_width
+          in
           pp_function_notation begin
             PP.(surround parens) begin
               Coq.pp_explicit_application
                 (PP.string "bop.bvapp")
                 [
                   PP.string "_";
-                  PP.string @@ Int.to_string low_width;
-                  PP.string @@ Int.to_string high_width;
+                  pp_low_width;
+                  pp_high_width;
                 ]
             end
+          end
+        end
+      | UpdateVectorSubrange { low; length } -> begin
+          let* pp_length = pp_width length
+          in
+          pp_function_notation begin
+            PP.(surround parens) @@ Coq.pp_application (PP.string "bop.update_vector_subrange") [ PP.string (Z.to_string low); pp_length ]
           end
         end
       | Plus                                               -> pp_infix_notation Coq.Operator.addition
@@ -73,6 +151,17 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
       | BitvectorComparison (Unsigned, LessThanOrEqualTo)  -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_less_than_or_equal_to
       | BitvectorComparison (Unsigned, GreaterThan)        -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_greater_than
       | BitvectorComparison (Unsigned, GreaterThanOrEqualTo) -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_greater_than_or_equal_to
+      | BitEquality                                        -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bit_equality)          ~name:None
+      | BitvectorEquality                                  -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.equality)    ~name:None
+      | Equality                                           -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bool_equality)         ~name:(Some MuSail.Operator.Name.bool_equality)
+      | Inequality                                         -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bool_equality)         ~name:(Some MuSail.Operator.Name.bool_inequality)
+      | BitvectorAddition                                  -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.addition)    ~name:(Some MuSail.Operator.Name.bitvector_addition)
+      | BitvectorSubtraction                               -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.subtraction) ~name:(Some MuSail.Operator.Name.bitvector_subtraction)
+      | BitvectorAnd                                       -> pp_builtin_notation ~infix:None ~name:(Some MuSail.Operator.Name.bitvector_conjunction)
+      | BitvectorOr                                        -> pp_builtin_notation ~infix:None ~name:(Some MuSail.Operator.Name.bitvector_disjunction)
+      | BitvectorXor                                       -> pp_builtin_notation ~infix:None ~name:(Some MuSail.Operator.Name.bitvector_xor)
+      | ShiftLeft                                          -> pp_builtin_notation ~infix:None ~name:(Some (PP.string "bop.shiftl"))
+      | ShiftRight                                         -> pp_builtin_notation ~infix:None ~name:(Some (PP.string "bop.shiftr"))
     end
   in
   GC.pp_annotate [%here] begin
@@ -92,7 +181,35 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
         in
         GC.return @@ PP.annotate [%here] @@ MuSail.Expression.pp_value ~typ:enum_type ~value:(Identifier.pp constructor_identifier)
       end
-    | BitvectorLiteral bits -> GC.return @@ MuSail.Expression.pp_bitvector ~size:(List.length bits) ~value:(Util.convert_bits_to_z bits)
+    | BitvectorLiteral { size; value } -> GC.return @@ MuSail.Expression.pp_bitvector ~size ~value
+    | Zeros width -> begin
+        GC.return begin
+          if
+            Configuration.(get bitvectors_zeros_ones_as_literal)
+          then
+            MuSail.Expression.pp_zero_bitvector_using_literal (Z.to_int width)
+          else
+            MuSail.Expression.pp_zero_bitvector_using_function (Z.to_int width)
+        end
+      end
+    | Ones width -> begin
+        GC.return begin
+          if
+            Configuration.(get bitvectors_zeros_ones_as_literal)
+          then
+            MuSail.Expression.pp_ones_bitvector_using_literal (Z.to_int width)
+          else
+            MuSail.Expression.pp_ones_bitvector_using_function (Z.to_int width)
+        end
+      end
+    (* exp_unop <operator> (<operand>); the operand is printed first *)
+    | UnaryOperation { operator; operand } -> begin
+        let* pp_operand  = pp_parenthesized operand
+        in
+        let* pp_operator = pp_unary_operator operator
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_unop") [ pp_operator; pp_operand ]
+      end
     | Negation operand -> begin
         let* pp_operand = pp_parenthesized operand
         in

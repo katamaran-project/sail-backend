@@ -165,14 +165,14 @@ let test_constructors =
 
 let test_bitvectors =
   let append (low_width : int) (high_width : int) (low : Exp.t) (high : Exp.t) : Exp.t =
-    BinaryOperation { operator = BitvectorAppend { low_width; high_width }; left = low; right = high }
+    BinaryOperation { operator = BitvectorAppend { low_width = Constant (Z.of_int low_width); high_width = Constant (Z.of_int high_width) }; left = low; right = high }
   in
   "bitvectors" >::: [
-    test "[0b1, 0b0] is the literal 0b10" (Bitvector [ bit true; bit false ]) (BitvectorLiteral [ true; false ]);
+    test "[0b1, 0b0] is the literal 0b10" (Bitvector [ bit true; bit false ]) (BitvectorLiteral { size = 2; value = Z.of_int 2 });
 
     test "[b, 0b1, 0b0, c] is (b @ 0b10) @ c, appended from c, the least significant"
       (Bitvector [ b; bit true; bit false; c ])
-      (append 3 1 (append 1 2 (Variable (id "c")) (BitvectorLiteral [ true; false ])) (Variable (id "b")));
+      (append 3 1 (append 1 2 (Variable (id "c")) (BitvectorLiteral { size = 2; value = Z.of_int 2 })) (Variable (id "b")));
   ]
 
 
@@ -199,7 +199,7 @@ let n : Expression.t = Variable (id "n", Int None)
 
 (* sail_ones(n): n ones if n is known, a call to the Sail function sail_ones otherwise *)
 let ones : Statement.t = call "sail_ones" [ n ]
-let ones_known (width : int) : Stm.t = Builtin { function_identifier = id "sail_ones"; arguments = [ Variable (id "n") ]; call = Ones (Z.of_int width) }
+let ones_known (width : int) : Stm.t = Expression (Ones (Z.of_int width))
 let ones_unknown : Stm.t = stm_call "sail_ones" [ Variable (id "n") ]
 
 
@@ -269,11 +269,7 @@ let test_calls =
 
     test_statement "access(v, 2) is a slice: an extern bound to an operation, with a known index"
       (call "access" [ v; int 2 ])
-      (Builtin {
-          function_identifier = id "access";
-          arguments           = [ Variable (id "v"); Int (Z.of_int 2) ];
-          call                = Slice { bitvector = v; low = Z.of_int 2; length = Z.one };
-        });
+      (Expression (UnaryOperation { operator = VectorSubrange { low = Z.of_int 2; length = Z.one }; operand = Variable (id "v") }));
 
     test_statement "access(v, n) is a foreign call: the index is not known"
       (call "access" [ v; n ])
@@ -282,6 +278,51 @@ let test_calls =
     test_statement "sail_zeros() has the wrong number of arguments: the translation fails"
       (call "sail_zeros" [])
       (Failure "expected sail_zeros to receive exactly one argument; instead got 0");
+  ]
+
+
+(* Sail's builtins: muSail operators, or an assertion *)
+let test_builtins =
+  let v : Expression.t = Variable (id "v", Bitvector (Constant (Z.of_int 4)))
+  and w : Expression.t = Variable (id "w", Bitvector (Constant (Z.of_int 2)))
+  and p : Expression.t = Variable (id "p", Bool)
+  in
+  let expression (expression : Exp.t) : Stm.t = Expression expression
+  and unary (operator : Exp.unary_operator) (operand : Exp.t) : Stm.t = Expression (UnaryOperation { operator; operand })
+  and binary (operator : Exp.binary_operator) (left : Exp.t) (right : Exp.t) : Stm.t = Expression (BinaryOperation { operator; left; right })
+  in
+  "builtins" >::: [
+    test_statement "not_bool(p) is uop.not" (call "not_bool" [ p ]) (unary Not (Variable (id "p")));
+
+    test_statement "add_bits(v, v) is bop.bvadd" (call "add_bits" [ v; v ]) (binary BitvectorAddition (Variable (id "v")) (Variable (id "v")));
+
+    test_statement "not_bool(p, p) has the wrong number of arguments: a call that says it expected one"
+      (call "not_bool" [ p; p ])
+      (CallWithWrongArgumentCount { callee = { name = id "not_bool"; named_size_arguments = [] }; arguments = [ Variable (id "p"); Variable (id "p") ]; expected = 1 });
+
+    test_statement "bitvector_concat(v, w) is bop.bvapp applied to w, the least significant bits, and v"
+      (call "bitvector_concat" [ v; w ])
+      (binary (BitvectorAppend { low_width = Constant (Z.of_int 2); high_width = Constant (Z.of_int 4) }) (Variable (id "w")) (Variable (id "v")));
+
+    test_statement "sail_zero_extend(v, 8) is uop.zext to 8"
+      (call "sail_zero_extend" [ v; int 8 ])
+      (unary (Extend { signed = false; width = Constant (Z.of_int 8) }) (Variable (id "v")));
+
+    test_statement "add_bits_int(v, 3) adds 3 as a bitvector of v's width"
+      (call "add_bits_int" [ v; int 3 ])
+      (binary BitvectorAddition (Variable (id "v")) (BitvectorLiteral { size = 4; value = Z.of_int 3 }));
+
+    test_statement "add_bits_int(v, x) converts x to a bitvector with uop.get_slice_int"
+      (call "add_bits_int" [ v; x ])
+      (binary BitvectorAddition (Variable (id "v")) (UnaryOperation { operator = GetSliceInt None; operand = Variable (id "x") }));
+
+    test_statement "eq_unit(u, u) is true" (call "eq_unit" [ Value Unit; Value Unit ]) (expression (Bool true));
+
+    test_statement "sail_zeros(4) is four zeros" (call "sail_zeros" [ int 4 ]) (expression (Zeros (Z.of_int 4)));
+
+    test_statement "sail_assert(p, \"message\") is an assertion"
+      (call "sail_assert" [ p; Value (String "message") ])
+      (Assert { condition = Variable (id "p"); message = "message" });
   ]
 
 
@@ -353,7 +394,7 @@ let test_foreign_calls_agree =
     | MatchRecord { record; body; _ }                         -> foreign_calls record @ foreign_calls body
     | Specialize { body; _ }                                  -> foreign_calls body
     | Located { statement; _ }                                -> foreign_calls statement
-    | Expression _ | Call _ | Builtin _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
+    | Expression _ | Call _ | CallWithWrongArgumentCount _ | Assert _ | Hole _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
   in
   let test (description : string) (body : Statement.t) =
     description >:: fun _ -> begin
@@ -396,6 +437,7 @@ let test_suite =
     test_bitvectors;
     test_scopes;
     test_calls;
+    test_builtins;
     test_statements;
     test_foreign_calls_agree;
   ]

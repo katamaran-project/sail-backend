@@ -1,6 +1,6 @@
 (*
    What a call to a Sail builtin becomes in muSail: an operation, a literal, a call, or a hole.
-   This module decides; NanosailToMicrosail.FunctionCalls prints.
+   This module decides; MuSailIR.Translation turns the result into muSail operators.
 
    It covers
    - the builtins that make a bitvector or change its width: sail_zeros, sail_ones, sail_zero_extend,

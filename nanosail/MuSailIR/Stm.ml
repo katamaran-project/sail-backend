@@ -5,8 +5,8 @@
      let x = f(4) in x + 1     becomes   Let { binder = x; typ = int; bound = Call f(4); body = Expression (x + 1) }
                                printed   stm_let "x" ty.int (call f (exp_int 4%Z)) (stm_exp (...))
 
-   A call is a call, a foreign call or a builtin; a builtin keeps what Ast.BuiltinCalls decided, and a
-   Specialize what Ast.Specialization needs. Types are still nanosail's (Ast.Type.t).
+   A call to a builtin is an expression with muSail's operators (see Exp), or an assertion; a Specialize
+   keeps what Ast.Specialization needs. Types are still nanosail's (Ast.Type.t).
 *)
 open ExtBase
 
@@ -39,10 +39,11 @@ type t =
   (* stm_foreign, of an extern that becomes a foreign function (see Ast.Extern) *)
   | ForeignCall   of { foreign_function : Identifier.t; arguments : Exp.t list }
   (*
-     A call to a builtin, as Ast.BuiltinCalls decides it (never a ForeignCall or a Call: those are the nodes
-     above), with the call's arguments
+     An operator builtin called with the wrong number of arguments (see Ast.BuiltinCalls.WrongArgumentCount):
+     a call to the builtin, with an annotation that it expects the given number of arguments
   *)
-  | Builtin       of { function_identifier : Identifier.t; arguments : Exp.t list; call : Ast.BuiltinCalls.t }
+  | CallWithWrongArgumentCount of { callee : callee; arguments : Exp.t list; expected : int }
+  | Assert        of { condition : Exp.t; message : string }                               (* stm_assert *)
   | Let           of { binder : Identifier.t; typ : Ast.Type.t; bound : t; body : t }      (* stm_let *)
   (*
      stm_seq; with discarded_type when nothing determines the type of the left statement's value, which is
@@ -67,6 +68,8 @@ type t =
   (* a branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize) *)
   | Specialize    of { equalities : (Identifier.t * Z.t) list; facts : Ast.Numeric.Constraint.t list; rebinds : (Identifier.t * Ast.Type.t) list; result_type : Ast.Type.t; body : t }
   | Located       of { location : Libsail.Parse_ast.l; statement : t }                   (* the Sail location of the statement *)
+  (* a hole: a statement the translation cannot express, such as sail_zeros(n) with n not known *)
+  | Hole          of { message : string }
   (* a statement the translation rejects: the translation fails with the message *)
   | Failure       of string
 
@@ -85,9 +88,11 @@ let rec equal (statement : t) (statement' : t) : bool =
   | ForeignCall { foreign_function; arguments }, ForeignCall { foreign_function = foreign_function'; arguments = arguments' } -> begin
       Identifier.equal foreign_function foreign_function' && List.equal Exp.equal arguments arguments'
     end
-  | Builtin { function_identifier; arguments; call }, Builtin { function_identifier = function_identifier'; arguments = arguments'; call = call' } -> begin
-      Identifier.equal function_identifier function_identifier' && List.equal Exp.equal arguments arguments' && Ast.BuiltinCalls.equal call call'
+  | CallWithWrongArgumentCount { callee; arguments; expected }, CallWithWrongArgumentCount { callee = callee'; arguments = arguments'; expected = expected' } -> begin
+      equal_callee callee callee' && List.equal Exp.equal arguments arguments' && Int.equal expected expected'
     end
+  | Assert { condition; message }, Assert { condition = condition'; message = message' } -> Exp.equal condition condition' && String.equal message message'
+  | Hole { message }, Hole { message = message' } -> String.equal message message'
   | Let { binder; typ; bound; body }, Let { binder = binder'; typ = typ'; bound = bound'; body = body' } -> begin
       Identifier.equal binder binder' && Ast.Type.equal typ typ' && equal bound bound' && equal body body'
     end
@@ -150,7 +155,9 @@ let rec equal (statement : t) (statement' : t) : bool =
   | Expression _, _    -> false
   | Call _, _          -> false
   | ForeignCall _, _   -> false
-  | Builtin _, _       -> false
+  | CallWithWrongArgumentCount _, _ -> false
+  | Assert _, _        -> false
+  | Hole _, _          -> false
   | Let _, _           -> false
   | Sequence _, _      -> false
   | ReadRegister _, _  -> false
@@ -194,9 +201,11 @@ let rec to_string (statement : t) : string =
       Printf.sprintf "%s(%s)" callee (arguments_to_string arguments)
     end
   | ForeignCall { foreign_function; arguments } -> Printf.sprintf "foreign %s(%s)" (identifier foreign_function) (arguments_to_string arguments)
-  | Builtin { function_identifier; arguments; call } -> begin
-      Printf.sprintf "builtin %s(%s) = %s" (identifier function_identifier) (arguments_to_string arguments) (Ast.BuiltinCalls.to_string call)
+  | CallWithWrongArgumentCount { callee; arguments; expected } -> begin
+      Printf.sprintf "%s(%s), which expects %d arguments" (identifier callee.name) (arguments_to_string arguments) expected
     end
+  | Assert { condition; message } -> Printf.sprintf "assert(%s, %S)" (Exp.to_string condition) message
+  | Hole { message } -> Printf.sprintf "Hole(%s)" message
   | Let { binder; typ; bound; body } -> Printf.sprintf "let %s : %s = %s in %s" (identifier binder) (Ast.Type.to_string typ) (to_string bound) (to_string body)
   | Sequence { left; right; discarded_type = None } -> Printf.sprintf "%s; %s" (to_string left) (to_string right)
   | Sequence { left; right; discarded_type = Some typ } -> Printf.sprintf "(%s : %s); %s" (to_string left) (Ast.Type.to_string typ) (to_string right)

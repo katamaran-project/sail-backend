@@ -191,6 +191,11 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
   | Bitvector elements -> of_bitvector ~context elements
 
 
+(* The bitvector literal of the bits, most significant first *)
+and bitvector_literal (bits : bool list) : Exp.t =
+  BitvectorLiteral { size = List.length bits; value = Util.convert_bits_to_z bits }
+
+
 (*
    A bitvector built from single bits, most significant bit first (Sail's [e1, ..., en]).
 
@@ -205,18 +210,21 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
 *)
 and of_bitvector ~(context : context) (elements : Ast.Expression.t list) : Exp.t =
   match Ast.Bitvector.of_elements elements with
-  | Literal bits         -> BitvectorLiteral bits
+  | Literal bits         -> bitvector_literal bits
   | Concatenation chunks -> begin
       (* the chunks, most significant first, with their width *)
       let chunks : (Exp.t * int) list =
         List.map chunks ~f:(fun (chunk : Ast.Bitvector.chunk) ->
             match chunk with
-            | Known bits      -> (Exp.BitvectorLiteral bits, List.length bits)
+            | Known bits      -> (bitvector_literal bits, List.length bits)
             | Element element -> (of_expression ~context element, 1)
           )
       in
       let append ((low, low_width) : Exp.t * int) ((high, high_width) : Exp.t * int) : Exp.t * int =
-        (BinaryOperation { operator = BitvectorAppend { low_width; high_width }; left = low; right = high }, low_width + high_width)
+        let operator : Exp.binary_operator =
+          BitvectorAppend { low_width = Constant (Z.of_int low_width); high_width = Constant (Z.of_int high_width) }
+        in
+        (BinaryOperation { operator; left = low; right = high }, low_width + high_width)
       in
       match List.rev chunks with
       | []            -> Failure "empty bitvector"
@@ -237,6 +245,104 @@ let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arg
       match context.named_size_arguments ~bound:context.bound_type_level_identifiers function_identifier arguments with
       | Ok named_size_arguments -> Call { callee = { name = function_identifier; named_size_arguments }; arguments = translated_arguments }
       | Error message           -> Failure message
+    end
+
+
+(* The muSail operators of the builtins' operators *)
+let unary_operator (operator : Ast.BuiltinCalls.unary_operator) : Exp.unary_operator =
+  match operator with
+  | Not          -> Not
+  | BitvectorNot -> BitvectorNot
+  | Signed       -> Signed
+  | Unsigned     -> Unsigned
+
+
+let builtin_binary_operator (operator : Ast.BuiltinCalls.binary_operator) : Exp.binary_operator =
+  match operator with
+  | BitEquality          -> BitEquality
+  | BitvectorEquality    -> BitvectorEquality
+  | Equality             -> Equality
+  | Inequality           -> Inequality
+  | BitvectorAddition    -> BitvectorAddition
+  | BitvectorSubtraction -> BitvectorSubtraction
+  | BitvectorAnd         -> BitvectorAnd
+  | BitvectorOr          -> BitvectorOr
+  | BitvectorXor         -> BitvectorXor
+  | ShiftLeft            -> ShiftLeft
+  | ShiftRight           -> ShiftRight
+
+
+(*
+   A call to a builtin, as Ast.BuiltinCalls classified it, with the call's arguments: muSail's operators,
+   a literal, an assertion, a call or a hole. For example,
+
+     sail_zero_extend(v, 32)       is   exp_unop (uop.zext (n := 32)) v
+     sail_shiftleft(v, 3)          is   exp_binop bop.shiftl v [bv 2 3]
+     bitvector_concat(x, y)        is   exp_binop (bop.bvapp _ <width of y> <width of x>) y x
+*)
+let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin : Ast.BuiltinCalls.t) : Stm.t =
+  let translate (expression : Ast.Expression.t) : Exp.t =
+    of_expression ~context expression
+  in
+  let unary (operator : Exp.unary_operator) (operand : Ast.Expression.t) : Stm.t =
+    Expression (UnaryOperation { operator; operand = translate operand })
+  and binary (operator : Exp.binary_operator) (left : Exp.t) (right : Exp.t) : Stm.t =
+    Expression (BinaryOperation { operator; left; right })
+  in
+  match builtin with
+  | Zeros width                                   -> Expression (Zeros width)
+  | Ones width                                    -> Expression (Ones width)
+  | Extend { signed; width; bitvector }           -> unary (Extend { signed; width = Constant width }) bitvector
+  | ExtendToUnknownWidth { signed; bitvector; message } -> unary (Extend { signed; width = Unknown { message } }) bitvector
+  | Truncate { width; bitvector }                 -> unary (Truncate width) bitvector
+  | ForeignCall (identifier, arguments)
+  | Call (identifier, arguments)                  -> of_plain_call ~context identifier arguments
+  | Unsupported { message }                       -> Hole { message }
+  | UnaryOperation { operator; operand }          -> unary (unary_operator operator) operand
+  | BinaryOperation { operator; left; right }     -> binary (builtin_binary_operator operator) (translate left) (translate right)
+  | UnitEquality                                  -> Expression (Bool true)
+  (* muSail shifts by a bitvector: the literal amount, or the amount converted to the width of the shifted bitvector *)
+  | Shift { operator; bitvector; amount = Known { value; width }; _ } -> begin
+      binary (builtin_binary_operator operator) (translate bitvector) (BitvectorLiteral { size = width; value })
+    end
+  | Shift { operator; bitvector; amount = Converted { amount; width }; _ } -> begin
+      binary (builtin_binary_operator operator) (translate bitvector) (UnaryOperation { operator = GetSliceInt (Some (Size width)); operand = translate amount })
+    end
+  (* the integer as a bitvector of the width of the bitvector (see Ast.BuiltinCalls.integer_operand) *)
+  | BitsIntOperation { operator; bitvector; integer } -> begin
+      let operand : Exp.t =
+        match integer with
+        | KnownLiteral { value; width } -> BitvectorLiteral { size = width; value }
+        | KnownConverted value          -> UnaryOperation { operator = GetSliceInt None; operand = Int value }
+        | Converted integer             -> UnaryOperation { operator = GetSliceInt None; operand = translate integer }
+      in
+      binary (builtin_binary_operator operator) (translate bitvector) operand
+    end
+  | WrongArgumentCount { identifier; expected } -> begin
+      CallWithWrongArgumentCount { callee = { name = identifier; named_size_arguments = [] }; arguments = List.map arguments ~f:translate; expected }
+    end
+  | KnownInteger value                            -> Expression (Int value)
+  | Identity argument                             -> Expression (translate argument)
+  | Assert { condition; message }                 -> Assert { condition = translate condition; message }
+  | Slice { bitvector; low; length }              -> unary (VectorSubrange { low; length }) bitvector
+  | UpdateSlice { bitvector; low; length; new_bitvector } -> begin
+      let length : Exp.width =
+        match length with
+        | KnownLength length -> Constant length
+        | WidthOf width      -> Size width
+      in
+      binary (UpdateVectorSubrange { low; length }) (translate bitvector) (translate new_bitvector)
+    end
+  | GetSliceInt { width; integer }                -> unary (GetSliceInt (Some (Constant width))) integer
+  (* bop.bvapp takes the least significant bits first: Sail's right operand *)
+  | Concatenation { left; right; left_width; right_width } -> begin
+      let width (width : Ast.BuiltinCalls.operand_width) : Exp.width =
+        match width with
+        | ConstantWidth width -> Constant width
+        | SymbolicWidth width -> Size width
+        | NotABitvector       -> Unknown { message = "expected a bitvector type" }
+      in
+      binary (BitvectorAppend { low_width = width right_width; high_width = width left_width }) (translate right) (translate left)
     end
 
 
@@ -263,11 +369,9 @@ let of_call
     Ast.CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
   in
   match Ast.ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
-  | Error message                                  -> Failure message
-  | Ok None                                        -> of_plain_call ~context function_identifier arguments
-  | Ok (Some (ForeignCall (identifier, arguments)))
-  | Ok (Some (Call (identifier, arguments)))       -> of_plain_call ~context identifier arguments
-  | Ok (Some call)                                 -> Builtin { function_identifier; arguments = List.map arguments ~f:(of_expression ~context); call }
+  | Error message     -> Failure message
+  | Ok None           -> of_plain_call ~context function_identifier arguments
+  | Ok (Some builtin) -> of_builtin ~context arguments builtin
 
 
 (*

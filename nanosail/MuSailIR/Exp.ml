@@ -16,6 +16,75 @@ module Numeric        = Ast.Numeric
 module SumSide        = Ast.SumSide
 
 
+(*
+   The width of a bitvector that an operator takes explicitly: 4, a size such as 'n (kid__n), or not known,
+   which is a hole with the message.
+*)
+type width =
+  | Constant of Z.t
+  | Size     of Numeric.Expression.t
+  | Unknown  of { message : string }
+
+let equal_width (width : width) (width' : width) : bool =
+  match width, width' with
+  | Constant width, Constant width' -> Z.equal width width'
+  | Size size     , Size size'      -> Numeric.Expression.equal size size'
+  | Unknown { message }, Unknown { message = message' } -> String.equal message message'
+  | Constant _, _ -> false
+  | Size _    , _ -> false
+  | Unknown _ , _ -> false
+
+let width_to_string (width : width) : string =
+  match width with
+  | Constant width      -> Z.to_string width
+  | Size size           -> Numeric.Expression.to_string size
+  | Unknown { message } -> Printf.sprintf "?(%s)" message
+
+
+(* muSail's unary operators (uop) *)
+type unary_operator =
+  | Not                                                      (* uop.not, of a bool *)
+  | BitvectorNot                                             (* uop.bvnot *)
+  | Signed                                                   (* uop.signed: the bitvector as a signed integer *)
+  | Unsigned                                                 (* uop.unsigned *)
+  | Extend         of { signed : bool; width : width }       (* uop.sext or uop.zext, to the width *)
+  | Truncate       of Z.t                                    (* uop.truncate 8: the 8 least significant bits *)
+  | VectorSubrange of { low : Z.t; length : Z.t }            (* uop.vector_subrange low length *)
+  (* uop.get_slice_int: an integer as a bitvector of the width, modulo 2^width; None if Rocq infers the width *)
+  | GetSliceInt    of width option
+
+let equal_unary_operator (operator : unary_operator) (operator' : unary_operator) : bool =
+  match operator, operator' with
+  | Not, Not                   -> true
+  | BitvectorNot, BitvectorNot -> true
+  | Signed, Signed             -> true
+  | Unsigned, Unsigned         -> true
+  | Extend { signed; width }, Extend { signed = signed'; width = width' } -> Bool.equal signed signed' && equal_width width width'
+  | Truncate width, Truncate width' -> Z.equal width width'
+  | VectorSubrange { low; length }, VectorSubrange { low = low'; length = length' } -> Z.equal low low' && Z.equal length length'
+  | GetSliceInt width, GetSliceInt width' -> Option.equal equal_width width width'
+  | Not, _            -> false
+  | BitvectorNot, _   -> false
+  | Signed, _         -> false
+  | Unsigned, _       -> false
+  | Extend _, _       -> false
+  | Truncate _, _     -> false
+  | VectorSubrange _, _ -> false
+  | GetSliceInt _, _  -> false
+
+let unary_operator_to_string (operator : unary_operator) : string =
+  match operator with
+  | Not                          -> "not"
+  | BitvectorNot                 -> "bvnot"
+  | Signed                       -> "signed"
+  | Unsigned                     -> "unsigned"
+  | Extend { signed; width }     -> Printf.sprintf "%s %s" (if signed then "sext" else "zext") (width_to_string width)
+  | Truncate width               -> Printf.sprintf "truncate %s" (Z.to_string width)
+  | VectorSubrange { low; length } -> Printf.sprintf "vector_subrange %s %s" (Z.to_string low) (Z.to_string length)
+  | GetSliceInt None             -> "get_slice_int"
+  | GetSliceInt (Some width)     -> Printf.sprintf "get_slice_int %s" (width_to_string width)
+
+
 (* muSail's binary operators on expressions *)
 type binary_operator =
   | Plus
@@ -34,7 +103,21 @@ type binary_operator =
      bop.bvapp, whose left operand holds the least significant bits: Sail's x @ y with x : bits(2) and
      y : bits(1) is BitvectorAppend { low_width = 1; high_width = 2 } applied to y and x.
   *)
-  | BitvectorAppend     of { low_width : int; high_width : int }
+  | BitvectorAppend     of { low_width : width; high_width : width }
+  (* the operators of Sail's builtins (see Ast.BuiltinCalls), which are printed in their own notations *)
+  | BitEquality                                                                      (* of two bits *)
+  | BitvectorEquality                                                                (* of two bitvectors *)
+  | Equality                                                                         (* bop.relop bop.eq, of any two values of the same type *)
+  | Inequality                                                                       (* bop.relop bop.neq *)
+  | BitvectorAddition                                                                (* bop.bvadd *)
+  | BitvectorSubtraction                                                             (* bop.bvsub *)
+  | BitvectorAnd                                                                     (* bop.bvand *)
+  | BitvectorOr                                                                      (* bop.bvor *)
+  | BitvectorXor                                                                     (* bop.bvxor *)
+  | ShiftLeft                                                                        (* bop.shiftl: a bitvector shifted by a bitvector *)
+  | ShiftRight                                                                       (* bop.shiftr *)
+  (* bop.update_vector_subrange low length: the left operand with the length bits from low replaced by the right one *)
+  | UpdateVectorSubrange of { low : Z.t; length : width }
 
 let equal_binary_operator (operator : binary_operator) (operator' : binary_operator) : bool =
   match operator, operator' with
@@ -53,8 +136,20 @@ let equal_binary_operator (operator : binary_operator) (operator' : binary_opera
   | Cons, Cons             -> true
   | Append, Append         -> true
   | BitvectorAppend { low_width; high_width }, BitvectorAppend { low_width = low_width'; high_width = high_width' } -> begin
-      Int.equal low_width low_width' && Int.equal high_width high_width'
+      equal_width low_width low_width' && equal_width high_width high_width'
     end
+  | BitEquality, BitEquality                   -> true
+  | BitvectorEquality, BitvectorEquality       -> true
+  | Equality, Equality                         -> true
+  | Inequality, Inequality                     -> true
+  | BitvectorAddition, BitvectorAddition       -> true
+  | BitvectorSubtraction, BitvectorSubtraction -> true
+  | BitvectorAnd, BitvectorAnd                 -> true
+  | BitvectorOr, BitvectorOr                   -> true
+  | BitvectorXor, BitvectorXor                 -> true
+  | ShiftLeft, ShiftLeft                       -> true
+  | ShiftRight, ShiftRight                     -> true
+  | UpdateVectorSubrange { low; length }, UpdateVectorSubrange { low = low'; length = length' } -> Z.equal low low' && equal_width length length'
   | Plus, _                -> false
   | Minus, _               -> false
   | Times, _               -> false
@@ -68,6 +163,18 @@ let equal_binary_operator (operator : binary_operator) (operator' : binary_opera
   | Cons, _                -> false
   | Append, _              -> false
   | BitvectorAppend _, _   -> false
+  | BitEquality, _         -> false
+  | BitvectorEquality, _   -> false
+  | Equality, _            -> false
+  | Inequality, _          -> false
+  | BitvectorAddition, _   -> false
+  | BitvectorSubtraction, _ -> false
+  | BitvectorAnd, _        -> false
+  | BitvectorOr, _         -> false
+  | BitvectorXor, _        -> false
+  | ShiftLeft, _           -> false
+  | ShiftRight, _          -> false
+  | UpdateVectorSubrange _, _ -> false
 
 let binary_operator_to_string (operator : binary_operator) : string =
   let comparison_to_string (comparison : BinaryOperator.Comparison.t) : string =
@@ -91,7 +198,19 @@ let binary_operator_to_string (operator : binary_operator) : string =
   | Pair                                    -> "pair"
   | Cons                                    -> "cons"
   | Append                                  -> "append"
-  | BitvectorAppend { low_width; high_width } -> Printf.sprintf "bvapp %d %d" low_width high_width
+  | BitvectorAppend { low_width; high_width } -> Printf.sprintf "bvapp %s %s" (width_to_string low_width) (width_to_string high_width)
+  | BitEquality                             -> "eq_bit"
+  | BitvectorEquality                       -> "eq_bits"
+  | Equality                                -> "eq"
+  | Inequality                              -> "neq"
+  | BitvectorAddition                       -> "bvadd"
+  | BitvectorSubtraction                    -> "bvsub"
+  | BitvectorAnd                            -> "bvand"
+  | BitvectorOr                             -> "bvor"
+  | BitvectorXor                            -> "bvxor"
+  | ShiftLeft                               -> "shiftl"
+  | ShiftRight                              -> "shiftr"
+  | UpdateVectorSubrange { low; length }    -> Printf.sprintf "update_vector_subrange %s %s" (Z.to_string low) (width_to_string length)
 
 
 (*
@@ -118,9 +237,13 @@ type t =
   | Value            of { typ : Ast.Type.t; value : Ast.Value.t }    (* exp_val τ v: a record, enum, union, sum or pair value *)
   | TopLevelValue    of { typ : Ast.Type.t; rocq_name : Identifier.t }  (* exp_val τ width_value: the Rocq definition of a Sail let *)
   | Enum             of { type_identifier : Identifier.t; constructor_identifier : Identifier.t }
-  | BitvectorLiteral of bool list                                    (* most significant bit first *)
+  | BitvectorLiteral of { size : int; value : Z.t }                 (* exp_val (ty.bvec 8) [bv 5] *)
+  | Zeros            of Z.t                                          (* a bitvector of that many zeros *)
+  | Ones             of Z.t                                          (* a bitvector of that many ones *)
   | Negation         of t                                            (* - e *)
-  | Not              of t                                            (* exp_not e *)
+  (* exp_not e, Sail's not; the builtin not_bool is the operator Not, printed exp_unop uop.not e *)
+  | Not              of t
+  | UnaryOperation   of { operator : unary_operator; operand : t }   (* exp_unop *)
   | BinaryOperation  of { operator : binary_operator; left : t; right : t }
   | List             of t list                                       (* exp_list *)
   | Tuple            of t list                                       (* exp_tuple *)
@@ -151,7 +274,12 @@ let rec equal (expression : t) (expression' : t) : bool =
   | Enum { type_identifier; constructor_identifier }, Enum { type_identifier = type_identifier'; constructor_identifier = constructor_identifier' } -> begin
       Identifier.equal type_identifier type_identifier' && Identifier.equal constructor_identifier constructor_identifier'
     end
-  | BitvectorLiteral bits, BitvectorLiteral bits' -> List.equal Bool.equal bits bits'
+  | BitvectorLiteral { size; value }, BitvectorLiteral { size = size'; value = value' } -> Int.equal size size' && Z.equal value value'
+  | Zeros width, Zeros width'                     -> Z.equal width width'
+  | Ones width, Ones width'                       -> Z.equal width width'
+  | UnaryOperation { operator; operand }, UnaryOperation { operator = operator'; operand = operand' } -> begin
+      equal_unary_operator operator operator' && equal operand operand'
+    end
   | Negation operand, Negation operand'           -> equal operand operand'
   | Not operand, Not operand'                     -> equal operand operand'
   | BinaryOperation { operator; left; right }, BinaryOperation { operator = operator'; left = left'; right = right' } -> begin
@@ -182,6 +310,9 @@ let rec equal (expression : t) (expression' : t) : bool =
   | TopLevelValue _, _    -> false
   | Enum _, _             -> false
   | BitvectorLiteral _, _ -> false
+  | Zeros _, _            -> false
+  | Ones _, _             -> false
+  | UnaryOperation _, _   -> false
   | Negation _, _         -> false
   | Not _, _              -> false
   | BinaryOperation _, _  -> false
@@ -211,7 +342,10 @@ let rec to_string (expression : t) : string =
   | Value { typ; value }                            -> Printf.sprintf "Value (%s : %s)" (FExpr.to_string @@ Ast.Value.to_fexpr value) (Ast.Type.to_string typ)
   | TopLevelValue { typ; rocq_name }                -> Printf.sprintf "TopLevelValue (%s : %s)" (identifier rocq_name) (Ast.Type.to_string typ)
   | Enum { type_identifier; constructor_identifier } -> Printf.sprintf "%s.%s" (identifier type_identifier) (identifier constructor_identifier)
-  | BitvectorLiteral bits                           -> "0b" ^ String.concat (List.map bits ~f:(fun bit -> if bit then "1" else "0"))
+  | BitvectorLiteral { size; value }                 -> Printf.sprintf "[bv %d %s]" size (Z.to_string value)
+  | Zeros width                                     -> Printf.sprintf "zeros %s" (Z.to_string width)
+  | Ones width                                      -> Printf.sprintf "ones %s" (Z.to_string width)
+  | UnaryOperation { operator; operand }            -> Printf.sprintf "%s(%s)" (unary_operator_to_string operator) (to_string operand)
   | Negation operand                                -> Printf.sprintf "-(%s)" (to_string operand)
   | Not operand                                     -> Printf.sprintf "not(%s)" (to_string operand)
   | BinaryOperation { operator; left; right }       -> Printf.sprintf "(%s %s %s)" (to_string left) (binary_operator_to_string operator) (to_string right)
