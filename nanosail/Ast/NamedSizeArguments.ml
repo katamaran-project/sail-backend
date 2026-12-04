@@ -1,6 +1,7 @@
 (*
    The size variables a call passes by name, with their sizes.
-   NanosailToMicrosail.FunctionCalls.pp_callee prints them; this module decides them.
+   This module decides them; MuSailIR.Translation decides their sizes (see MuSailIR.Stm.named_size_argument)
+   and NanosailToMicrosail.FunctionCalls.pp_callee prints them.
 
    A size variable that is a parameter of the callee only because its constraints relate it to the types
    (see TypeLevelParameters.of_signature) cannot be inferred by Rocq; it is passed by name, from the

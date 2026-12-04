@@ -10,19 +10,19 @@ end
 (* The callee of a call to a function of the program, as the translation decides it (see MuSailIR.Stm.callee) *)
 type callee = MuSailIR.Stm.callee = {
   name                 : Ast.Identifier.t;
-  named_size_arguments : Ast.NamedSizeArguments.t list;
+  named_size_arguments : MuSailIR.Stm.named_size_argument list;
 }
 
 
 (*
    The callee as a Rocq term: its name, or the application of its name to the named size arguments.
-   A size is printed with Numeric.Expression.pp, so it can be a hole.
+   A size is decided by the translation (see MuSailIR.Ty.size), so it can be a hole.
 *)
 let pp_callee (callee : callee) : PP.t GC.t =
   let pp_name = Identifier.pp callee.name
   in
-  let pp_named_size_argument (named_size_argument : Ast.NamedSizeArguments.t) : PP.t GC.t =
-    let* pp_size = Numeric.Expression.pp named_size_argument.size
+  let pp_named_size_argument (named_size_argument : MuSailIR.Stm.named_size_argument) : PP.t GC.t =
+    let* pp_size = Numeric.Expression.pp_size named_size_argument.size
     in
     let pp_size =
       match named_size_argument.divided_by with

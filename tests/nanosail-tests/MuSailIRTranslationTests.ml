@@ -23,6 +23,7 @@ module Statement   = Nanosail.Ast.Statement
      struct R('n) = { ... }                               a record family, with the parameter kid__n
      val internal_error : forall 'a. string -> 'a         a result type that nothing determines
      val read : forall 'n. int('n) -> bits(8 * 'n)        a call passes 'n by name: read (kid__n := 4)
+     read_w(...)                                          a call that passes 'n by name as kid__w: (read_w (kid__n := kid__w))
      val gcd_int = pure {_: "gcd_int"} : (int, int) -> int
                                                           an extern: a foreign function
      val access  = pure {_: "vector_access"} : (bitvector(4), int) -> bitvector(1)
@@ -72,6 +73,7 @@ let context : Translation.context = {
       (* read(4) passes 4 *)
       match Identifier.to_string identifier, arguments with
       | "read", [ Value (Int size) ] -> Ok [ { parameter = id "kid__n"; size = Constant size; divided_by = None } ]
+      | "read_w", _                  -> Ok [ { parameter = id "kid__n"; size = Var (id "kid__w"); divided_by = None } ]
       | _                            -> Ok []
     );
   bound_type_level_identifiers = None;
@@ -152,7 +154,7 @@ let test_constructors =
 
     test "a record of a family has its indices simplified: (Rs 8), not (Rs (2 * 4))"
       (Record { type_identifier = id "S"; indices = [ BinaryOperation (Mul, Constant (Z.of_int 2), Constant (Z.of_int 4)) ]; fields = [ id "a" ] })
-      (Record { type_identifier = id "S"; indices = [ Constant (Z.of_int 8) ]; fields = [ id "a" ] });
+      (Record { type_identifier = id "S"; indices = [ Size (Constant (Z.of_int 8)) ]; fields = [ id "a" ] });
 
     test "inl(x) of int + bool has the type of the other side, bool"
       (Injection { side = Left; left_type = Int None; right_type = Bool; value = x })
@@ -222,6 +224,51 @@ let test_types =
     test ~context:binding_nothing "bits('n) where the function does not bind 'n has a hole for its width"
       (Bitvector (Var kid_n))
       (Bitvector (Hole { message = "the width depends on kid__n, which the function's signature does not bind (a value-dependent or existential size)" }));
+  ]
+
+
+(*
+   The sizes in a function body that are not inside a type are decided in the same way (see
+   Translation.decide_size): an operator's width, a record family's index, a named size argument.
+*)
+let test_sizes =
+  let unbound_w = "the width depends on kid__w, which the function's signature does not bind (a value-dependent or existential size)"
+  in
+  (* inside a function that binds no size variable *)
+  let binding_nothing : Translation.context =
+    { context with bound_type_level_identifiers = Some Identifier.Set.empty }
+  (* type xlen : Int = 32, inlined *)
+  and inlining : Translation.context =
+    { context with inline_abbreviations = Some (Identifier.Map.of_alist_exn [ (id "xlen", [ (Ast.TypeQuantifier.TypeQuantifier [], Ast.Numeric.Expression.Constant (Z.of_int 32)) ]) ]) }
+  in
+  let test_statement ~(context : Translation.context) (description : string) (statement : Statement.t) (expected : Stm.t) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Stm.to_string ~cmp:Stm.equal expected (Translation.of_statement ~context ~scope:Identifier.Map.empty statement)
+      end
+  and test_expression ~(context : Translation.context) (description : string) (expression : Expression.t) (expected : Exp.t) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Exp.to_string ~cmp:Exp.equal expected (Translation.of_expression ~context expression)
+      end
+  in
+  let v : Expression.t = Variable (id "v", Bitvector (Var (id "kid__w")))
+  and u : Expression.t = Variable (id "u", Bitvector (Constant (Z.of_int 2)))
+  in
+  "sizes outside types" >::: [
+    test_statement ~context:binding_nothing "bitvector_concat(v, u) with v : bits('w) and 'w unbound: bop.bvapp's high width is a hole"
+      (Call (id "bitvector_concat", [ v; u ]))
+      (Expression (BinaryOperation {
+           operator = BitvectorAppend { low_width = Constant (Z.of_int 2); high_width = Size (Hole { message = unbound_w }) };
+           left     = Variable (id "u");
+           right    = Variable (id "v");
+         }));
+
+    test_expression ~context:inlining "a record of a family at the index xlen: (Rs 32), with xlen inlined"
+      (Record { type_identifier = id "S"; indices = [ Id (id "xlen") ]; fields = [ id "a" ] })
+      (Record { type_identifier = id "S"; indices = [ Size (Constant (Z.of_int 32)) ]; fields = [ id "a" ] });
+
+    test_statement ~context:binding_nothing "read_w() passes kid__w by name, which the function does not bind: a hole"
+      (Call (id "read_w", []))
+      (Call { callee = { name = id "read_w"; named_size_arguments = [ { parameter = id "kid__n"; size = Hole { message = unbound_w }; divided_by = None } ] }; arguments = [] });
   ]
 
 
@@ -310,7 +357,7 @@ let test_calls =
 
     test_statement "read(4) passes its size by name: read (kid__n := 4)"
       (call "read" [ int 4 ])
-      (Call { callee = { name = id "read"; named_size_arguments = [ { parameter = id "kid__n"; size = Constant (Z.of_int 4); divided_by = None } ] }; arguments = [ Int (Z.of_int 4) ] });
+      (Call { callee = { name = id "read"; named_size_arguments = [ { parameter = id "kid__n"; size = Size (Constant (Z.of_int 4)); divided_by = None } ] }; arguments = [ Int (Z.of_int 4) ] });
 
     test_statement "gcd_int(x, y) is a foreign call: an extern bound to no operation"
       (call "gcd_int" [ x; y ])
@@ -534,6 +581,7 @@ let test_suite =
     test_calls;
     test_types;
     test_builtins;
+    test_sizes;
     test_specialize;
     test_statements;
     test_foreign_calls_agree;

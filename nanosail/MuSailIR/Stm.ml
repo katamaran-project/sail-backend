@@ -20,13 +20,37 @@ module Identifier = Ast.Identifier
      read                                  no named size arguments
      (read (kid__p := 16) (kid__n := 2))   two named size arguments
 *)
+
+(*
+   One size variable passed by name, with its size decided as a size inside a type (see Ty.size), possibly
+   divided: (kid__n := 2), or (kid__n := (w / 8)).
+*)
+type named_size_argument = {
+  parameter  : Identifier.t;
+  size       : Ty.size     ;
+  divided_by : Z.t option  ;
+}
+
+let equal_named_size_argument (argument : named_size_argument) (argument' : named_size_argument) : bool =
+  Identifier.equal argument.parameter argument'.parameter
+  && Ty.equal_size argument.size argument'.size
+  && Option.equal Z.equal argument.divided_by argument'.divided_by
+
+let named_size_argument_to_string (argument : named_size_argument) : string =
+  let size =
+    match argument.divided_by with
+    | None         -> Ty.size_to_string argument.size
+    | Some divisor -> Printf.sprintf "(%s / %s)" (Ty.size_to_string argument.size) (Z.to_string divisor)
+  in
+  Printf.sprintf "(%s := %s)" (Identifier.to_string argument.parameter) size
+
 type callee = {
   name                 : Identifier.t;
-  named_size_arguments : Ast.NamedSizeArguments.t list;
+  named_size_arguments : named_size_argument list;
 }
 
 let equal_callee (callee : callee) (callee' : callee) : bool =
-  Identifier.equal callee.name callee'.name && List.equal Ast.NamedSizeArguments.equal callee.named_size_arguments callee'.named_size_arguments
+  Identifier.equal callee.name callee'.name && List.equal equal_named_size_argument callee.named_size_arguments callee'.named_size_arguments
 
 
 (*
@@ -197,7 +221,7 @@ let rec to_string (statement : t) : string =
       let callee =
         match callee.named_size_arguments with
         | []     -> identifier callee.name
-        | _ :: _ -> Printf.sprintf "%s {%s}" (identifier callee.name) (String.concat ~sep:", " @@ List.map callee.named_size_arguments ~f:Ast.NamedSizeArguments.to_string)
+        | _ :: _ -> Printf.sprintf "%s {%s}" (identifier callee.name) (String.concat ~sep:", " @@ List.map callee.named_size_arguments ~f:named_size_argument_to_string)
       in
       Printf.sprintf "%s(%s)" callee (arguments_to_string arguments)
     end

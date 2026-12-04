@@ -255,7 +255,7 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
   | List elements                    -> List (List.map elements ~f:translate)
   | Tuple elements                   -> Tuple (List.map elements ~f:translate)
   (* a record family's indices are simplified: (Rs 8), not (Rs (2 * 4)) *)
-  | Record { type_identifier; indices; fields } -> Record { type_identifier; indices = List.map indices ~f:Ast.Numeric.Expression.simplify; fields }
+  | Record { type_identifier; indices; fields } -> Record { type_identifier; indices = List.map indices ~f:(of_size ~context ~simplify:true); fields }
   | Enum { type_identifier; constructor_identifier } -> Enum { type_identifier; constructor_identifier }
   | Variant { type_identifier; constructor_identifier; fields } -> begin
       match context.union_parameters type_identifier with
@@ -335,7 +335,14 @@ let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arg
   | Some extern -> ForeignCall { foreign_function = extern.identifier; arguments = translated_arguments }
   | None        -> begin
       match context.named_size_arguments ~bound:context.bound_type_level_identifiers function_identifier arguments with
-      | Ok named_size_arguments -> Call { callee = { name = function_identifier; named_size_arguments }; arguments = translated_arguments }
+      | Ok named_size_arguments -> begin
+          let named_size_arguments : Stm.named_size_argument list =
+            List.map named_size_arguments ~f:(fun ({ parameter; size; divided_by } : Ast.NamedSizeArguments.t) : Stm.named_size_argument ->
+                { parameter; size = of_size ~context ~simplify:false size; divided_by }
+              )
+          in
+          Call { callee = { name = function_identifier; named_size_arguments }; arguments = translated_arguments }
+        end
       | Error message           -> Failure message
     end
 
@@ -398,7 +405,7 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
       binary (builtin_binary_operator operator) (translate bitvector) (BitvectorLiteral { size = width; value })
     end
   | Shift { operator; bitvector; amount = Converted { amount; width }; _ } -> begin
-      binary (builtin_binary_operator operator) (translate bitvector) (UnaryOperation { operator = GetSliceInt (Some (Size width)); operand = translate amount })
+      binary (builtin_binary_operator operator) (translate bitvector) (UnaryOperation { operator = GetSliceInt (Some (Size (of_size ~context ~simplify:false width))); operand = translate amount })
     end
   (* the integer as a bitvector of the width of the bitvector (see Ast.BuiltinCalls.integer_operand) *)
   | BitsIntOperation { operator; bitvector; integer } -> begin
@@ -421,7 +428,7 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
       let length : Exp.width =
         match length with
         | KnownLength length -> Constant length
-        | WidthOf width      -> Size width
+        | WidthOf width      -> Size (of_size ~context ~simplify:false width)
       in
       binary (UpdateVectorSubrange { low; length }) (translate bitvector) (translate new_bitvector)
     end
@@ -431,7 +438,7 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
       let width (width : Ast.BuiltinCalls.operand_width) : Exp.width =
         match width with
         | ConstantWidth width -> Constant width
-        | SymbolicWidth width -> Size width
+        | SymbolicWidth width -> Size (of_size ~context ~simplify:false width)
         | NotABitvector       -> Unknown { message = "expected a bitvector type" }
       in
       binary (BitvectorAppend { low_width = width right_width; high_width = width left_width }) (translate right) (translate left)

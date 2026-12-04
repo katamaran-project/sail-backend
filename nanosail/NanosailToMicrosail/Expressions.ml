@@ -11,7 +11,7 @@ end
 let pp_width (width : MuSailIR.Exp.width) : PP.t GC.t =
   match width with
   | Constant width      -> GC.return @@ PP.string @@ Z.to_string width
-  | Size size           -> Numeric.Expression.pp_argument size
+  | Size size           -> Numeric.Expression.pp_size_argument size
   | Unknown { message } -> GC.not_yet_implemented ~message [%here]
 
 
@@ -241,7 +241,7 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
           match indices with
           | []     -> GC.return tag
           | _ :: _ -> begin
-              let* pp_indices = GC.map indices ~f:Numeric.Expression.pp_argument
+              let* pp_indices = GC.map indices ~f:Numeric.Expression.pp_size_argument
               in
               GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (tag :: pp_indices)
             end

@@ -56,13 +56,13 @@ let in_generation_context (document : PP.t Nanosail.NanosailToMicrosail.Generati
   Nanosail.NanosailToMicrosail.GenerationContext.generate Ast.Program.empty document
 
 (* (kid__n := size), a size variable 'n passed by name *)
-let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Ast.NamedSizeArguments.t =
-  { parameter = Ast.Identifier.mk "kid__n"; size; divided_by }
+let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Nanosail.MuSailIR.Stm.named_size_argument =
+  { parameter = Ast.Identifier.mk "kid__n"; size = Size size; divided_by }
 
 
 (* The callee as a Rocq term: the name alone, or applied to the size variables passed by name *)
 let test_callee =
-  let callee (named_size_arguments : Ast.NamedSizeArguments.t list) () : PP.t =
+  let callee (named_size_arguments : Nanosail.MuSailIR.Stm.named_size_argument list) () : PP.t =
     in_generation_context @@ FunctionCalls.pp_callee { name = Ast.Identifier.mk "foo"; named_size_arguments }
   in
   "callee" >::: [
@@ -76,7 +76,7 @@ let test_callee =
       (callee [ kid_n_is ~divided_by:(Some (Z.of_int 8)) (Constant (Z.of_int 32)) ]) "(foo (kid__n := (32 / 8)))";
 
     test_case "two named size arguments, in order"
-      (callee [ kid_n_is (Constant (Z.of_int 4)); { parameter = Ast.Identifier.mk "kid__m"; size = Constant (Z.of_int 2); divided_by = None } ])
+      (callee [ kid_n_is (Constant (Z.of_int 4)); { parameter = Ast.Identifier.mk "kid__m"; size = Size (Constant (Z.of_int 2)); divided_by = None } ])
       "(foo (kid__n := 4) (kid__m := 2))";
   ]
 

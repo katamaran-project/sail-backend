@@ -16,18 +16,18 @@ module SumSide        = Ast.SumSide
 
 
 (*
-   The width of a bitvector that an operator takes explicitly: 4, a size such as 'n (kid__n), or not known,
-   which is a hole with the message.
+   The width of a bitvector that an operator takes explicitly: 4, a size such as 'n (kid__n), decided as
+   a size inside a type (see Ty.size), or not known, which is a hole with the message.
 *)
 type width =
   | Constant of Z.t
-  | Size     of Numeric.Expression.t
+  | Size     of Ty.size
   | Unknown  of { message : string }
 
 let equal_width (width : width) (width' : width) : bool =
   match width, width' with
   | Constant width, Constant width' -> Z.equal width width'
-  | Size size     , Size size'      -> Numeric.Expression.equal size size'
+  | Size size     , Size size'      -> Ty.equal_size size size'
   | Unknown { message }, Unknown { message = message' } -> String.equal message message'
   | Constant _, _ -> false
   | Size _    , _ -> false
@@ -36,7 +36,7 @@ let equal_width (width : width) (width' : width) : bool =
 let width_to_string (width : width) : string =
   match width with
   | Constant width      -> Z.to_string width
-  | Size size           -> Numeric.Expression.to_string size
+  | Size size           -> Ty.size_to_string size
   | Unknown { message } -> Printf.sprintf "?(%s)" message
 
 
@@ -247,7 +247,7 @@ type t =
   | List             of t list                                       (* exp_list *)
   | Tuple            of t list                                       (* exp_tuple *)
   (* exp_record, with the indices of a record family (see Ast.TypeFamily) and the fields as variables *)
-  | Record           of { type_identifier : Identifier.t; indices : Numeric.Expression.t list; fields : Identifier.t list }
+  | Record           of { type_identifier : Identifier.t; indices : Ty.size list; fields : Identifier.t list }
   (* exp_union, with the constructor's fields as one value (see Ast.ConstructorFields) *)
   | Union            of { tag : tag; constructor_identifier : Identifier.t; field : t }
   (* exp_unop uop.inl or uop.inr, with the type of the other side, which Rocq cannot always infer *)
@@ -288,7 +288,7 @@ let rec equal (expression : t) (expression' : t) : bool =
   | Tuple elements, Tuple elements' -> List.equal equal elements elements'
   | Record { type_identifier; indices; fields }, Record { type_identifier = type_identifier'; indices = indices'; fields = fields' } -> begin
       Identifier.equal type_identifier type_identifier'
-      && List.equal Numeric.Expression.equal indices indices'
+      && List.equal Ty.equal_size indices indices'
       && List.equal Identifier.equal fields fields'
     end
   | Union { tag; constructor_identifier; field }, Union { tag = tag'; constructor_identifier = constructor_identifier'; field = field' } -> begin
@@ -353,7 +353,7 @@ let rec to_string (expression : t) : string =
   | Record { type_identifier; indices; fields } -> begin
       Printf.sprintf "Record %s [%s] {%s}"
         (identifier type_identifier)
-        (String.concat ~sep:", " @@ List.map indices ~f:Numeric.Expression.to_string)
+        (String.concat ~sep:", " @@ List.map indices ~f:Ty.size_to_string)
         (String.concat ~sep:", " @@ List.map fields ~f:identifier)
     end
   | Union { tag; constructor_identifier; field } -> begin
