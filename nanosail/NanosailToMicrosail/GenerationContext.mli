@@ -56,9 +56,6 @@ val log : Lexing.position -> (Lexing.position -> PP.t lazy_t -> unit) -> PP.t la
 
 val get_program : Ast.Program.t t
 
-(* The externs that calls were translated into foreign calls to (see ForeignFunctions) *)
-val use_foreign_function   : Ast.Identifier.t -> unit t
-val used_foreign_functions : Ast.Identifier.Set.t t
 
 (* The type-level variables (kid__n) bound by the signature of the function definition being generated,
    if any (see Ast.TypeLevelParameters and Numeric.Expression.pp) *)

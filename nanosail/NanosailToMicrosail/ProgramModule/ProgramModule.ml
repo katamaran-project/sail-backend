@@ -144,12 +144,12 @@ let pp_program_module
     let* contents =
       (* bind all these kits monadically to PP.t values in the GC.t monad *)
       (* the function definitions decide which foreign functions FunDeclKit (FunX) and ForeignKit contain *)
-      let* function_definition_kit, foreign_functions =
-        ForeignFunctions.recording begin
-          GC.pp_annotate [%here] begin
-              FunDefKit.pp_function_definition_kit function_definitions top_level_type_constraint_definitions
-            end
+      let* function_definition_kit =
+        GC.pp_annotate [%here] begin
+          FunDefKit.pp_function_definition_kit function_definitions top_level_type_constraint_definitions
         end
+      and* foreign_functions =
+        ForeignFunctions.used_by (List.map function_definitions ~f:snd)
       in
       let* function_declaration_kit =
         GC.pp_annotate [%here] begin
@@ -272,8 +272,14 @@ let generate_files
     PP.annotate [%here] @@ Coq.pp_imports [ declarations_identifier ]
   in
   (* the bodies decide which foreign functions FunDeclKit (FunX) and ForeignKit contain *)
-  let* (sail_file_bodies, assembly_bodies), foreign_functions =
-    ForeignFunctions.recording begin
+  let printed_function_definitions : Ast.Definition.Function.t list =
+    List.map ~f:snd (List.concat_map grouping.sail_files ~f:(fun (sail_file : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) -> sail_file.items) @ grouping.assembly)
+  in
+  let* foreign_functions =
+    ForeignFunctions.used_by printed_function_definitions
+  in
+  let* sail_file_bodies, assembly_bodies =
+    begin
       let* sail_file_bodies : (FileStructure.ModulePath.t * string * PP.t list) list =
         GC.map grouping.sail_files ~f:(fun ({ module_path; relative_path; items; path = _ } : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) ->
             let* bodies = FunDefKit.pp_function_definitions items top_level_type_constraint_definitions

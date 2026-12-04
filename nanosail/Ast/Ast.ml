@@ -38,4 +38,5 @@ module ValueNames           = ValueNames
 module InlinedScrutinee     = InlinedScrutinee
 module CompileTimeIntegers  = CompileTimeIntegers
 module CompileTimeStrings   = CompileTimeStrings
-module BuiltinCalls        = BuiltinCalls
+module BuiltinCalls         = BuiltinCalls
+module ForeignCalls         = ForeignCalls

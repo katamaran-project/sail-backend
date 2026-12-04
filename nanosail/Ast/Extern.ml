@@ -30,6 +30,23 @@ let equal (extern : t) (extern' : t) : bool =
 
 
 (*
+   The name by which the translator recognises the builtin an extern binds to:
+   its binding for all targets (_), or else its binding for C, or else its Sail name.
+*)
+let binding_key (foreign_function : t) : string =
+  let find (target : string) : string option =
+    List.Assoc.find foreign_function.bindings ~equal:String.equal target
+  in
+  match find "_" with
+  | Some key -> key
+  | None     -> begin
+      match find "c" with
+      | Some key -> key
+      | None     -> foreign_function.sail_name
+    end
+
+
+(*
    The extern declared by the Sail definition, if it is the val specification of an extern:
    its Sail name and its extern binding.
 *)

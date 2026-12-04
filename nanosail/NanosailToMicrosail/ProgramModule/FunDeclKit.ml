@@ -93,7 +93,7 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
    (ForeignProgress needs one); see pp_unconstrained_inhabitant.
 
    Then one constructor for each extern that a call was translated into a foreign call to
-   (foreign_functions, see ForeignFunctions.recording), with the extern's signature; for example
+   (foreign_functions, see ForeignFunctions.used_by), with the extern's signature; for example
 
      | popcount {kid__n : nat} : FunX [ "arg1" ∷ ty.bvec (kid__n) ] (ty.int)
 
@@ -169,7 +169,7 @@ let pp_hypothesis_support () : PP.t =
 
 (*
    The function declarations. foreign_functions are the externs that the function bodies call as foreign
-   functions (see ForeignFunctions.recording): the bodies must be printed first.
+   functions (see ForeignFunctions.used_by).
 *)
 let generate
     ~(foreign_functions    : ForeignFunctions.t list   )

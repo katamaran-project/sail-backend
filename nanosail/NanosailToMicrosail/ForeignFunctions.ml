@@ -11,7 +11,7 @@
      equality, ...), the call becomes that operation.
    * Otherwise, the extern is a foreign function: a constructor of FunX with the extern's
      signature, and the call a stm_foreign. Only the externs that are called this way get a
-     constructor (GenerationContext.use_foreign_function records them).
+     constructor (see used_by and Ast.ForeignCalls).
 
    Externs are recognised by their binding (see binding_key), not by their Sail name:
    models declare the same builtins under different names (sail-riscv's shiftl is Sail's
@@ -42,23 +42,6 @@ module Semantics = Configuration.ForeignFunctionSemantics
 
 (* An extern that can become a foreign function, and which ones a program has (see Ast.Extern) *)
 include Ast.Extern
-
-
-(*
-   The name by which the translator recognises the builtin an extern binds to:
-   its binding for all targets (_), or else its binding for C, or else its Sail name.
-*)
-let binding_key (foreign_function : t) : string =
-  let find (target : string) : string option =
-    List.Assoc.find foreign_function.bindings ~equal:String.equal target
-  in
-  match find "_" with
-  | Some key -> key
-  | None     -> begin
-      match find "c" with
-      | Some key -> key
-      | None     -> foreign_function.sail_name
-    end
 
 
 (* The names of the parameters, in the signature (FunX) and in the semantics *)
@@ -134,18 +117,15 @@ let find (identifier : Ast.Identifier.t) : t option GC.t =
 
 
 (*
-   Runs the computation, which prints function bodies, and returns its result with the foreign functions
-   the generated program uses once it has run (GenerationContext.used_foreign_functions), in the order of the
-   Sail definitions. A call is translated into a foreign call (stm_foreign) while its body is printed, so
-   FunDeclKit's FunX constructors and ForeignKit's semantics need this list: they take it as an argument.
+   The foreign functions the bodies of the function definitions call, in the order of the Sail definitions
+   (see Ast.ForeignCalls): FunDeclKit gives each a FunX constructor and ForeignKit its semantics.
 *)
-let recording (computation : 'a GC.t) : ('a * t list) GC.t =
-  let* result = computation
+let used_by (function_definitions : Ast.Definition.Function.t list) : t list GC.t =
+  let* externs            = GC.get_externs
+  and* top_level_integers = GC.get_top_level_integers
+  and* top_level_strings  = GC.get_top_level_strings
   in
-  let* externs = GC.get_externs
-  and* used    = GC.used_foreign_functions
-  in
-  GC.return (result, Ast.Extern.among externs used)
+  GC.return @@ Ast.ForeignCalls.of_function_definitions ~externs ~top_level_integers ~top_level_strings function_definitions
 
 
 (* Name of the Rocq definition that computes the result of a foreign function with given semantics *)

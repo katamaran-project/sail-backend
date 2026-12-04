@@ -883,7 +883,7 @@ let of_sail_name (name : string) : classifier option =
 
 
 (*
-   The externs this module classifies, by their binding (see ForeignFunctions.binding_key), whatever their
+   The externs this module classifies, by their binding (see Extern.binding_key), whatever their
    name in the model: a model may declare val shiftl = pure "shiftl" : ...
    None for any other binding: such an extern is a foreign call.
 *)

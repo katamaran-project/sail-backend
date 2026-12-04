@@ -18,17 +18,6 @@ let parenthesize =
 
 
 (*
-   The integer value of a statement if it is known at generation time (see Ast.CompileTimeIntegers.of_statement),
-   with the local variables currently in scope.
-*)
-let extract_compile_time_integer_from_statement (statement : Ast.Statement.t) : Z.t option GC.t =
-  let* scope     = GC.get_compile_time_integer_scope
-  and* top_level = GC.get_top_level_integers
-  in
-  GC.return @@ Ast.CompileTimeIntegers.of_statement ~scope ~top_level statement
-
-
-(*
    The statement a match matches on: the matched variable, or the statement that computes it
    when pp_let leaves out a let that only binds the scrutinee (see Ast.InlinedScrutinee).
 *)
@@ -517,13 +506,11 @@ and pp_let
   | None ->
   let* pp_binding_statement_type = Type.pp_type binding_statement_type
   and* compile_time_value        =
-    (* A mutable variable (one the body assigns to) has no fixed value *)
-    if
-      Ast.Identifier.Set.mem (Ast.Statement.assigned_variables body_statement) binder
-    then
-      GC.return None
-    else
-      extract_compile_time_integer_from_statement binding_statement
+    (* the value of the binding statement, or None for a mutable variable (see Ast.CompileTimeIntegers.of_let_binder) *)
+    let* scope     = GC.get_compile_time_integer_scope
+    and* top_level = GC.get_top_level_integers
+    in
+    GC.return @@ Ast.CompileTimeIntegers.of_let_binder ~scope ~top_level ~binder ~binding_statement ~body_statement
   in
   (*
      The body, on the other hand, does see the binder. Binding it to None when its

@@ -109,7 +109,8 @@ let pp_foreign_call_using_configured_syntax
 
 (*
    If the function is an extern that can be a foreign function (see ForeignFunctions),
-   the call as a foreign call: stm_foreign f args. The extern gets a constructor of FunX.
+   the call as a foreign call: stm_foreign f args. The extern gets a constructor of FunX
+   (Ast.ForeignCalls finds the same foreign calls before the bodies are printed).
 *)
 let try_foreign_call
     (function_identifier : Ast.Identifier.t     )
@@ -120,8 +121,6 @@ let try_foreign_call
   match foreign_function with
   | None                  -> GC.return None
   | Some foreign_function -> begin
-      let* () = GC.use_foreign_function foreign_function.identifier
-      in
       let* pp_arguments =
         GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
       in

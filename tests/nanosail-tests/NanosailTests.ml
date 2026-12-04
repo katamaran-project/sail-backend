@@ -48,6 +48,7 @@ let tests =
     CompileTimeStringsTests.test_suite;
     LinearNormalisationTests.test_suite;
     BuiltinCallsTests.test_suite;
+    ForeignCallsTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;
