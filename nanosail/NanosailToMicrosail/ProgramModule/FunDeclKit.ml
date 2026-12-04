@@ -89,7 +89,7 @@ let pp_fun_inductive_type (declarations : MuSailIR.Fun.declaration list) : PP.t 
 let pp_foreign_function_inductive_type (foreign_functions : MuSailIR.Foreign.t list) : PP.t GC.t =
   GC.pp_inductive_type (PP.string "FunX") (PP.string "PCtx -> Ty -> Set") @@ fun add_constructor -> begin
     let* () =
-      add_constructor ~typ:(PP.string "FunX ctx.nil σ") ~parameters:(PP.string "(σ : Ty) {inhabitant : Unconstrained σ}") (PP.string "unconstrained")
+      add_constructor ~typ:(PP.string "FunX ctx.nil σ") ~parameters:(PP.string "(σ : Ty) {inhabitant : Unconstrained σ}") (PP.string MuSail.unconstrained_foreign_function)
     in
     GC.iter foreign_functions ~f:(fun (foreign_function : MuSailIR.Foreign.t) ->
         let* name, parameters, typ = ForeignFunctions.pp_constructor foreign_function

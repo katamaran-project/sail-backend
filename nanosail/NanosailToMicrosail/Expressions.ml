@@ -172,8 +172,8 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
     | Int value           -> GC.return @@ MuSail.Expression.pp_integer @@ MuSail.Value.pp_integer value
     | String value        -> GC.return @@ MuSail.Expression.pp_string @@ Coq.pp_string value
     | Unit                -> GC.return @@ MuSail.Expression.pp_unit ()
-    (* Sail's bit is bitvector(1) *)
-    | Bit value           -> GC.return @@ MuSail.Expression.pp_value ~typ:(PP.string "ty.bvec 1") ~value:(MuSail.Value.pp_bit value)
+    (* Sail's bit is bitvector(1): exp_val (ty.bvec 1) ... *)
+    | Bit value           -> pp_with_type Bit (GC.return @@ MuSail.Value.pp_bit value)
     | Value { typ; value }             -> pp_with_type typ (ValueDefinitions.pp_value value)
     | TopLevelValue { typ; rocq_name } -> GC.lift ~f:(PP.annotate [%here]) @@ pp_with_type typ (GC.return @@ Identifier.pp rocq_name)
     | Enum { type_identifier; constructor_identifier } -> begin

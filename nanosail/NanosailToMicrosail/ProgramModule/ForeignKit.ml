@@ -43,7 +43,7 @@ let pp_foreign_kit ~(foreign_functions : MuSailIR.Foreign.t list) : PP.t GC.t =
           "Definition ForeignCall {σs σ} (f : 𝑭𝑿 σs σ) (args : NamedEnv Val σs)";
           "  (res : string + Val σ) (γ γ' : RegStore) (μ μ' : Memory) : Prop :=";
           "  match f in FunX σs σ return NamedEnv Val σs -> string + Val σ -> Prop with";
-          "  | @unconstrained _ _ => fun _ res => γ' = γ /\\ μ' = μ /\\ exists v, res = inr v";
+          "  | @" ^ MuSail.unconstrained_foreign_function ^ " _ _ => fun _ res => γ' = γ /\\ μ' = μ /\\ exists v, res = inr v";
         ];
         List.map ~f:(fun foreign_function -> PP.indent @@ ForeignFunctions.pp_foreign_call_case foreign_function) foreign_functions;
         [ PP.string "  end args res." ];

@@ -6,6 +6,13 @@
 open ExtBase
 
 
+(*
+   The FunX constructor of the foreign function that produces an unconstrained value of a type
+   (stm_foreign (unconstrained σ) env.nil): FunDeclKit defines it, ForeignKit gives its semantics.
+*)
+let unconstrained_foreign_function : string = "unconstrained"
+
+
 module Value = struct
   let pp_integer (value : Z.t) : PP.t =
     Coq.pp_z_integer value
@@ -314,7 +321,7 @@ module Statement = struct
     Coq.pp_application
       (PP.string "stm_foreign")
       [
-        PP.(surround parens) @@ Coq.pp_application (PP.string "unconstrained") [ PP.(surround parens) typ ];
+        PP.(surround parens) @@ Coq.pp_application (PP.string unconstrained_foreign_function) [ PP.(surround parens) typ ];
         PP.string "env.nil"
       ]
 
