@@ -21,11 +21,11 @@
           Encountered polymorphic top level type constraint __id without requests for monomorphization
 [INFO] nanosail/SailToNanosail/Translate/TopLevelTypeConstraint.ml:123
        Translated top level type constraint __id
-[DEBUG] musail/NanosailToMicrosail/Translation.ml:10
+[DEBUG] microsail/Rocq/Translation.ml:10
         Generating code for function sail_mask
-[WARNING] musail/NanosailToMicrosail/Statements.ml:651
+[WARNING] microsail/Rocq/Statements.ml:651
           Ignored cast
-Error occurred during generation: (musail/NanosailToMicrosail/FunctionCalls.ml:358) only calls to add_bits_int supported where second argument's value is known at compile time
+Error occurred during generation: (microsail/Rocq/FunctionCalls.ml:358) only calls to add_bits_int supported where second argument's value is known at compile time
   at model.sail:418
   in call to add_bits_int
   in body of function getCapBoundsBits

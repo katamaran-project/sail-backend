@@ -308,7 +308,7 @@ def extract_log(source: NanosailSource, run: str, logfile: Path) -> list[Item]:
                 generated = first[len('Generating code for function '):]
             continue
         ocaml_loc = f'{ocaml_file} line {ocaml_line}'
-        in_generation = ocaml_file.startswith('musail/NanosailToMicrosail')
+        in_generation = ocaml_file.startswith('microsail/Rocq')
         if level == 'INFO':
             if first == 'Skipping this definition':
                 code = text[1:]

@@ -1,9 +1,9 @@
 open Base
 open OUnit2
 open Nanosail
-open Musail
+open Microsail
 
-module FileStructure = NanosailToMicrosail.FileStructure
+module FileStructure = Microsail.Rocq.FileStructure
 
 
 let test_module_name_of_path =

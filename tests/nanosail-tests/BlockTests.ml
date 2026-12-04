@@ -1,6 +1,6 @@
 open Base
 open OUnit2
-open Musail.Templates
+open Microsail.Templates
 
 
 let create_input (lines : string list) : (module Blocks.INPUT) =

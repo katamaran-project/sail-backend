@@ -1,13 +1,13 @@
 open Base
 open OUnit2
 
-module Bitvector  = Musail.MuSailIR.Translation.Bitvector
+module Bitvector  = Microsail.Translation.Bitvector
 module Expression = Nanosail.Ast.Expression
 module Identifier = Nanosail.Ast.Identifier
 
 
 (*
-   MuSailIR.Translation.Bitvector.of_elements: how Sail's [e1, ..., en] is built in Rocq. Bits known at compile time
+   Microsail.Translation.Bitvector.of_elements: how Sail's [e1, ..., en] is built in Rocq. Bits known at compile time
    are gathered into runs (literals); other elements stay expressions. Bit literals such as 0b1 are
    themselves bitvectors of one bit, so they appear here as Value (Bitvector [true]).
 *)

@@ -12,10 +12,10 @@ let test_formatting =
   let test ast expected =
     expected >:: fun _ -> begin
         let document =
-          Musail.NanosailToMicrosail.Numeric.Expression.pp_size @@ Musail.MuSailIR.Translation.decide_size ~inline_abbreviations:None ~bound:None ast
+          Microsail.Rocq.Numeric.Expression.pp_size @@ Microsail.Translation.decide_size ~inline_abbreviations:None ~bound:None ast
         in
         let document =
-          Musail.NanosailToMicrosail.GenerationContext.generate document
+          Microsail.Rocq.GenerationContext.generate document
         in
         let actual =
           Nanosail.PP.to_string document

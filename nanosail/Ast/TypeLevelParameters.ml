@@ -1,7 +1,7 @@
 (*
    Type-level parameters of a function signature: which size variables (and type variables) a function's
    Fun or FunX constructor takes as implicit arguments, which of them Rocq can infer at a call, and which of
-   its constraints become a hypothesis. This module decides; NanosailToMicrosail.TypeLevelParameterPrinting prints.
+   its constraints become a hypothesis. This module decides; Microsail.Rocq.TypeLevelParameterPrinting prints.
 
    muSail types are first-order, but Rocq can index a family of functions by a value:
    Katamaran's own RiscvPmp declares read_ram (bytes : nat) : FunX [...] (ty_bytes bytes).
@@ -113,7 +113,7 @@ let rec numeric_variables (numeric_expression : Numeric.Expression.t) : Identifi
 
 (*
    The size variables of a constraint, if Rocq can express it as a boolean over Z
-   (see NanosailToMicrosail.TypeLevelParameterPrinting.pp_constraint); None otherwise
+   (see Microsail.Rocq.TypeLevelParameterPrinting.pp_constraint); None otherwise
 *)
 let rec constraint_variables (numeric_constraint : Numeric.Constraint.t) : Identifier.t list option =
   match numeric_constraint with
@@ -284,7 +284,7 @@ let uninferable_parameters
    The uninferable parameters (see uninferable_parameters) that the result type mentions: 'p for read above,
    and 'a for internal_error : forall ('a : Type). (string, int, string) -> 'a.
    Rocq can only infer them from the type the context of a call expects. A call whose value is discarded
-   fixes no such type (MuSailIR.Translation.discards_ambiguous_type).
+   fixes no such type (Microsail.Translation.discards_ambiguous_type).
 *)
 let result_only_parameters
     (function_definition : Definition.Function.t)
@@ -316,7 +316,7 @@ let decided_in_rocq
 (*
    Whether the function's body decides a branch fact or equality in Rocq: a branch that Sail's flow typing
    specialises (Statement.Specialize) on a type-level parameter, such as 'n == 8 in the then-branch of
-   if n == 8 for a function f(n : int('n)) with 'n a parameter. MuSailIR.Translation
+   if n == 8 for a function f(n : int('n)) with 'n a parameter. Microsail.Translation
    makes it a match on PeanoNat.Nat.eq_dec (an equality) or sail_decide (a fact).
 *)
 let decides_in_rocq
@@ -338,7 +338,7 @@ let decides_in_rocq
    The names of the Rocq functions (the concrete instances, see Definition.Function.concrete_instances)
    whose body decides in Rocq (see decides_in_rocq), in order. vm_compute cannot reduce those decisions,
    so the proof of stm_bindfree unfolds these functions and case-splits the decisions first
-   (see NanosailToMicrosail.ProgramModule.fundef_bindfree). signature_of gives a function's signature
+   (see Microsail.Rocq.ProgramModule.fundef_bindfree). signature_of gives a function's signature
    (Signatures.find, to compute each once).
 *)
 let specialised_functions
@@ -352,7 +352,7 @@ let specialised_functions
 
 (*
    Whether some function has a hypothesis (see of_signature) or a specialised branch (Statement.Specialize):
-   then the program needs the support for them (NanosailToMicrosail.ProgramModule.FunDeclKit.pp_hypothesis_support:
+   then the program needs the support for them (Microsail.Rocq.ProgramModule.FunDeclKit.pp_hypothesis_support:
    the hint sail_constraint, sail_cast and sail_decide).
 *)
 let needs_hypothesis_support

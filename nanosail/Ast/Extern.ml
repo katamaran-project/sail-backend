@@ -4,7 +4,7 @@
 
      val emod_int = pure {ocaml: "modulus", ..., _: "emod_int"} : (int, int) -> int
 
-   Which of them a FunX constructor gets depends on the calls (see NanosailToMicrosail.ForeignFunctions).
+   Which of them a FunX constructor gets depends on the calls (see Microsail.Rocq.ForeignFunctions).
 *)
 open ExtBase
 
@@ -155,7 +155,7 @@ let of_program (program : Program.t) : t list =
 
 (*
    The externs of a program, in the order of the Sail definitions and by name, computed once per program
-   (NanosailToMicrosail.GenerationContext keeps it). If two externs share a name, the first wins.
+   (Microsail.Rocq.GenerationContext keeps it). If two externs share a name, the first wins.
 *)
 type table = {
   in_order : t list;

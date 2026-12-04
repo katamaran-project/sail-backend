@@ -14,7 +14,7 @@ type t =
   (*
      Reference to a top-level value (a Sail top-level let), with the type of the reference.
      It is generated as exp_val <type> <identifier>, where <identifier> is the Rocq definition of the value
-     (see NanosailToMicrosail/ValueDefinitions.ml).
+     (see microsail/Rocq/ValueDefinitions.ml).
   *)
   | TopLevelValue   of Identifier.t * Type.t
   | Value           of Value.t
@@ -22,7 +22,7 @@ type t =
   | UnaryOperation  of UnaryOperator.t * t
   | BinaryOperation of BinaryOperator.t * t * t
   (*
-     indices: the widths of a record family (struct S('m) at 4, see NanosailToMicrosail.Types.Records),
+     indices: the widths of a record family (struct S('m) at 4, see Microsail.Rocq.Types.Records),
      [] for other records.
   *)
   | Record          of { type_identifier        : Identifier.t;

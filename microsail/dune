@@ -1,0 +1,21 @@
+(include_subdirs qualified)
+
+(env
+ (dev
+  (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
+                    -warn-error -A))))    ;; Turn off fatal warnings
+
+;; microsail: the translation of a nanosail program into the muSail IR (Ast, Translation), its printing as
+;; Rocq (Rocq), and the templates
+(library
+ (name microsail)
+ (public_name nanosail.microsail)
+ (preprocess (pps ppx_here))
+ (flags (:standard -open Sail_katamaran_common -open Nanosail))
+ (libraries nanosail
+            nanosail.common
+            base
+            stdio
+            libsail
+            pprint
+            monads))

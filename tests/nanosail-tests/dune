@@ -7,5 +7,5 @@
 
 (test
  (preprocess (pps ppx_here))
- (libraries base ounit2 nanosail nanosail.musail nanosail.sail_rewrites)
+ (libraries base ounit2 nanosail nanosail.microsail nanosail.sail_rewrites)
  (name NanosailTests))

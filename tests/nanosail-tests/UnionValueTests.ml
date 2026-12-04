@@ -4,7 +4,7 @@ open OUnit2
 module S = Libsail.Ast
 module U = Libsail.Ast_util
 module TC = Nanosail.SailToNanosail.TranslationContext
-module GC = Musail.NanosailToMicrosail.GenerationContext
+module GC = Microsail.Rocq.GenerationContext
 module ValueDefinition = Nanosail.SailToNanosail.Translate.ValueDefinition
 module Variant = Nanosail.SailToNanosail.Translate.Variant
 module Value = Nanosail.Ast.Value
@@ -104,7 +104,7 @@ let describe (converted : (Value.t, string) Result.t) : string =
 let test_rocq (name : string) (type_source : string) (value : S.value) (expected : string) =
   name >:: fun _ ->
     match convert type_source value with
-    | Ok converted  -> assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ GC.generate (Musail.NanosailToMicrosail.ValueDefinitions.pp_value @@ Musail.MuSailIR.Translation.val_of_value converted))
+    | Ok converted  -> assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ GC.generate (Microsail.Rocq.ValueDefinitions.pp_value @@ Microsail.Translation.val_of_value converted))
     | Error message -> assert_failure message
 
 let test_value (name : string) (type_source : string) (value : S.value) (expected : Value.t) =

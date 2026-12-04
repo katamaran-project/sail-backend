@@ -68,7 +68,7 @@ let katamaran_target
       Stdio.print_endline "Done with translation from Sail to nanoSail";
       Stdio.print_endline "Starting translation from nanoSail to muSail";
       (* process the templates, which will cause the nanosail program to be translated into muSail *)
-      Musail.Templates.process translation;
+      Microsail.Templates.process translation;
       Stdio.print_endline "Done with translation from nanoSail to muSail"
     end
   | None -> begin

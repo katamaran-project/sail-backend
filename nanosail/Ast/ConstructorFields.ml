@@ -8,7 +8,7 @@
    ty.prod bool (bits 8), and of D as the tuple ty.tuple [bool; bool; bits 8]. muSail tells a pair, whose
    value is (a, b), from a longer tuple, whose value is Katamaran's EnvRec (tt, a, b, c).
    The base module, the EqDec instances and the union expressions all pack the fields this way
-   (NanosailToMicrosail.BaseModule, EqDec, Expressions.pp_variant).
+   (Microsail.Rocq.BaseModule, EqDec, Expressions.pp_variant).
 *)
 open ExtBase
 
