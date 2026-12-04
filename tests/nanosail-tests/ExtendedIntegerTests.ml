@@ -1,8 +1,8 @@
 open Base
 open OUnit2
 
-module EI = Nanosail.ExtendedInteger
-module ExtendedIntegerNotations = Nanosail.ComparisonNotations.Make(Nanosail.ExtendedInteger)
+module EI = ExtendedInteger
+module ExtendedIntegerNotations = ComparisonNotations.Make(ExtendedInteger)
 
 
 let test_comparisons =

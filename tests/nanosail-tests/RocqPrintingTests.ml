@@ -1,8 +1,7 @@
-open Nanosail.ExtBase
+open ExtBase
 open OUnit2
 
 
-module PP          = Nanosail.PP
 module Ast         = Nanosail.Ast
 module Exp         = Microsail.Ast.Exp
 module Stm         = Microsail.Ast.Stm

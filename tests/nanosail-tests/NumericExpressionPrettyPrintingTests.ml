@@ -1,4 +1,4 @@
-open Nanosail.ExtBase
+open ExtBase
 open OUnit2
 
 
@@ -18,7 +18,7 @@ let test_formatting =
           Microsail.Rocq.GenerationContext.generate document
         in
         let actual =
-          Nanosail.PP.to_string document
+          PP.to_string document
         in
         let msg =
           Printf.sprintf "expected %s; got %s" expected actual

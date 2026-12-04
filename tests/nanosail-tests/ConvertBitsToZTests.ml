@@ -1,14 +1,14 @@
-open Nanosail.ExtBase
+open ExtBase
 open OUnit2
 
 
-let converts_bits_to_z = Nanosail.Util.convert_bits_to_z
+let converts_bits_to_z = Util.convert_bits_to_z
 
 
 let test_convert_bits_to_z =
   let check (bits : int list) (expected : Z.t) =
     let test_name =
-      let formatted_bits = Nanosail.StringOf.OCaml.list Int.to_string bits
+      let formatted_bits = StringOf.OCaml.list Int.to_string bits
       in
       Printf.sprintf "converting bits %s should return %s" formatted_bits (Z.to_string expected)
     in

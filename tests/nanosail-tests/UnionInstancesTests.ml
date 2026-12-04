@@ -106,10 +106,10 @@ let assert_copies (union_instances : UnionInstances.t) (name : string) (expected
 
 (* Runs f with the setting polymorphic-function-max-copies at maximum, and restores it (settings are global) *)
 let with_maximum_copies (maximum : int) (f : unit -> unit) : unit =
-  let original = Nanosail.Configuration.(get polymorphic_function_maximum_copies)
+  let original = Configuration.(get polymorphic_function_maximum_copies)
   in
-  Nanosail.Configuration.(set polymorphic_function_maximum_copies) maximum;
-  Exn.protect ~f ~finally:(fun () -> Nanosail.Configuration.(set polymorphic_function_maximum_copies) original)
+  Configuration.(set polymorphic_function_maximum_copies) maximum;
+  Exn.protect ~f ~finally:(fun () -> Configuration.(set polymorphic_function_maximum_copies) original)
 
 let is_inlined (union_instances : UnionInstances.t) (name : string) : bool =
   Option.is_some (UnionInstances.inlined_function union_instances (U.mk_id name))
@@ -241,7 +241,7 @@ let copy_tests =
         let late_index =
           let defines_late (definition : Libsail.Type_check.typed_def) : bool =
             match UnionInstances.type_definition_of definition with
-            | Some type_definition -> String.equal (Nanosail.Sail.identifier_of_type_definition type_definition) "late"
+            | Some type_definition -> String.equal (Sail.identifier_of_type_definition type_definition) "late"
             | None                 -> false
           in
           match List.findi ast.defs ~f:(fun _ definition -> defines_late definition) with

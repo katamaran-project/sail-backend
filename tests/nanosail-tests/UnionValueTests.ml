@@ -36,7 +36,7 @@ let model : string list = [
    The type checked model: its definitions, its environment,
    and the context in which to parse types that mention its unions
 *)
-let model_environment : (Nanosail.Sail.sail_definition list * Libsail.Type_check.Env.t * Libsail.Initial_check.ctx) Lazy.t =
+let model_environment : (Sail.sail_definition list * Libsail.Type_check.Env.t * Libsail.Initial_check.ctx) Lazy.t =
   lazy begin
     let definitions, context =
       List.fold model ~init:([], Libsail.Initial_check.initial_ctx) ~f:(fun (definitions, context) source ->
@@ -66,7 +66,7 @@ let load_configuration (contents : string) : unit =
   let path = Stdlib.Filename.temp_file "union-values" ".sexp"
   in
   Stdio.Out_channel.write_all path ~data:contents;
-  Nanosail.Configuration.load_configuration path;
+  Configuration.load_configuration path;
   Stdlib.Sys.remove path
 
 let typ (source : string) : S.typ =
@@ -97,14 +97,14 @@ let convert (type_source : string) (value : S.value) : (Value.t, string) Result.
 
 let describe (converted : (Value.t, string) Result.t) : string =
   match converted with
-  | Ok value      -> Nanosail.FExpr.to_string @@ Value.to_fexpr value
+  | Ok value      -> FExpr.to_string @@ Value.to_fexpr value
   | Error message -> message
 
 (* The Rocq term that ValueDefinitions prints for the converted value *)
 let test_rocq (name : string) (type_source : string) (value : S.value) (expected : string) =
   name >:: fun _ ->
     match convert type_source value with
-    | Ok converted  -> assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ GC.generate (Microsail.Rocq.ValueDefinitions.pp_value @@ Microsail.Translation.val_of_value converted))
+    | Ok converted  -> assert_equal ~printer:Fn.id expected (PP.to_string @@ GC.generate (Microsail.Rocq.ValueDefinitions.pp_value @@ Microsail.Translation.val_of_value converted))
     | Error message -> assert_failure message
 
 let test_value (name : string) (type_source : string) (value : S.value) (expected : Value.t) =

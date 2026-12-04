@@ -133,7 +133,7 @@ let test_check =
 let test_to_pp =
   let test (input : Numeric.Expression.t) ~(level : int) (expected : string) =
     expected >:: fun _ -> begin
-        assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ Microsail.Rocq.Numeric.Expression.to_pp ~level input)
+        assert_equal ~printer:Fn.id expected (PP.to_string @@ Microsail.Rocq.Numeric.Expression.to_pp ~level input)
       end
   in
   "to_pp" >::: [

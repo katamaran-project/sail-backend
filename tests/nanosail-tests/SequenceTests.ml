@@ -1,6 +1,6 @@
 open Base
 open OUnit2
-open Nanosail.ExtBase
+open ExtBase
 
 
 let test_permutations =

@@ -17,7 +17,7 @@ let string_of_numeric_expression (nexp : S.Ast.nexp)  =
   | (TC.Success (nano_nexp, _)) -> begin
       let document = GC.generate (Microsail.Rocq.Numeric.Expression.pp_size @@ Microsail.Translation.decide_size ~inline_abbreviations:None ~bound:None nano_nexp)
       in
-      Nanosail.PP.to_string document
+      PP.to_string document
     end
   | _ -> assert_failure "translation failed"
 

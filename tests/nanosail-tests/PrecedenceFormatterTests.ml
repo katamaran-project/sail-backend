@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module PF = Nanosail.PrecedenceFormatter
+module PF = PrecedenceFormatter
 
 module StringOutput : PF.Output with type t = string = struct
   type t = string

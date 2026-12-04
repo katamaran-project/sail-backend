@@ -38,7 +38,7 @@ let green : Statement.t = Expression (Enum { type_identifier = id "color"; const
 
 let to_string (result : Statement.match_pattern option) : string =
   match result with
-  | Some match_pattern -> Nanosail.FExpr.to_string @@ Statement.to_fexpr (Match match_pattern)
+  | Some match_pattern -> FExpr.to_string @@ Statement.to_fexpr (Match match_pattern)
   | None               -> "the let stays"
 
 let equal (result : Statement.match_pattern option) (result' : Statement.match_pattern option) : bool =

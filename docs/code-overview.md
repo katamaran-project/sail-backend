@@ -5,7 +5,7 @@
 This repository contains six projects:
 
 * `monads`: a small library providing a number of monads used by the Sail backend.
-* `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. `nanosail` opens it, so its modules are used by their own names.
+* `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. The other libraries and the unit tests open it, so its modules are used by their own names; the plugin names them in full (`Sail_katamaran_common.Configuration`).
 * `sail_rewrites`: relies on `common`; the plugin's own Sail-to-Sail rewrites.
 * `nanosail`: relies on `common`, `sail_rewrites` and `monads`; the nanosail AST and the translation of Sail into it.
 * `microsail`: relies on `nanosail`, `common` and `monads`; the muSail IR (`Ast`), the translation of nanosail into it (`Translation`), its printing as Rocq (`Rocq`), and the templates. It opens `Nanosail`, so `SailToNanosail` is used by its own name; nanosail's AST is `Nanosail.Ast`, since its own `Ast` is the muSail IR.

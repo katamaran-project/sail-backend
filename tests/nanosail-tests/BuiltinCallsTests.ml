@@ -116,7 +116,7 @@ let test_extend =
            signed    = true;
            bitvector = v;
            message   = "only calls to sail_sign_extend supported where second argument's value is known at compile time; was given "
-                       ^ Nanosail.FExpr.to_string (Expression.to_fexpr n) ^ " instead";
+                       ^ FExpr.to_string (Expression.to_fexpr n) ^ " instead";
          }));
 
     test "sail_zero_extend(v) is an error"

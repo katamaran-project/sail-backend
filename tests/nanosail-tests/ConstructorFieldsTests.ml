@@ -30,7 +30,7 @@ let test_packed_type =
   let test (description : string) (field_types : Type.t list) (expected : Type.t) =
     description >:: fun _ -> begin
         assert_equal
-          ~printer:(fun typ -> Nanosail.FExpr.to_string @@ Type.to_fexpr typ)
+          ~printer:(fun typ -> FExpr.to_string @@ Type.to_fexpr typ)
           ~cmp:Type.equal
           expected
           (ConstructorFields.packed_type field_types)

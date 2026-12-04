@@ -1,9 +1,7 @@
-open Nanosail.ExtBase
+open ExtBase
 open OUnit2
 
 
-module Configuration = Nanosail.Configuration
-module PP            = Nanosail.PP
 module Statement     = Microsail.Rocq.MuSail.Statement
 module FunctionCalls = Microsail.Rocq.FunctionCalls
 module Ast           = Nanosail.Ast

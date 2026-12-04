@@ -16,7 +16,7 @@ module Identifier = Nanosail.Ast.Identifier
 let id = Identifier.mk
 
 (* The Sail definitions of the sources, in order, without those of EarlyReturnsTests' prelude *)
-let sail_definitions (sources : string list) : Nanosail.Sail.sail_definition list =
+let sail_definitions (sources : string list) : Sail.sail_definition list =
   let ast, _ = EarlyReturnsTests.type_check sources
   in
   List.drop ast.defs (List.length ast.defs - List.length sources)

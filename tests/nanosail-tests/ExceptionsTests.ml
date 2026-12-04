@@ -7,7 +7,6 @@ module Statement  = Nanosail.Ast.Statement
 module Expression = Nanosail.Ast.Expression
 module Type       = Nanosail.Ast.Type
 module Identifier = Nanosail.Ast.Identifier
-module FExpr      = Nanosail.FExpr
 
 
 (*
