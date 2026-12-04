@@ -9,8 +9,7 @@
    Known are integer literals, + - * and negation over known values, local variables bound to a known
    value, and top-level values (let width = 32). This module evaluates, and decides what each binder
    binds (of_let_binder, bind_unknown). calls_of_body walks a function body and gives the scope at each
-   call; the printer still keeps its own scope while it prints (GenerationContext.with_compile_time_integers),
-   following the same rules.
+   call; MuSailIR.Translation.of_statement gives each call the same scope, by the same rules.
 *)
 open ExtBase
 
@@ -177,8 +176,8 @@ type call = {
 
 
 (*
-   The calls in a function body, each with its scope, as NanosailToMicrosail.Statements sees them when
-   it prints the body: a let binds its binder in its body (see of_let_binder), except a let that only
+   The calls in a function body, each with its scope, as MuSailIR.Translation.of_statement gives it to
+   them: a let binds its binder in its body (see of_let_binder), except a let that only
    names a match's scrutinee (see InlinedScrutinee), which disappears; pattern variables and the
    variables of a record destructuring are unknown (see bind_unknown). The body starts with no local
    variables in scope.

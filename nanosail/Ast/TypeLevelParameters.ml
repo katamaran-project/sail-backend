@@ -284,7 +284,7 @@ let uninferable_parameters
    The uninferable parameters (see uninferable_parameters) that the result type mentions: 'p for read above,
    and 'a for internal_error : forall ('a : Type). (string, int, string) -> 'a.
    Rocq can only infer them from the type the context of a call expects. A call whose value is discarded
-   fixes no such type (NanosailToMicrosail.Statements.calls_function_with_ambiguous_result_type).
+   fixes no such type (MuSailIR.Translation.discards_ambiguous_type).
 *)
 let result_only_parameters
     (function_definition : Definition.Function.t)

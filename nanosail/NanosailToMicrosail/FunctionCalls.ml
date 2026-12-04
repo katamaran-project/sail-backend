@@ -246,22 +246,22 @@ let translate_binary_operator
 
 
 (*
-   A builtin call as Ast.BuiltinCalls decides it, given what is known at compile time (the integers with
-   the local variables currently in scope, the top-level strings) and which functions are externs.
+   A builtin call as Ast.BuiltinCalls decides it, given what is known at compile time (the integers, with
+   the local variables in scope where the call is, the top-level strings) and which functions are externs.
    Error: the call cannot be translated (the wrong number of arguments, an assertion's message not known).
 *)
 let classify_builtin_call
-    (classify            : Ast.BuiltinCalls.classifier)
-    (function_identifier : Ast.Identifier.t           )
-    (arguments           : Ast.Expression.t list      ) : Ast.BuiltinCalls.t GC.t
+    ~(known_integers     : Ast.CompileTimeIntegers.scope)
+    (classify            : Ast.BuiltinCalls.classifier  )
+    (function_identifier : Ast.Identifier.t             )
+    (arguments           : Ast.Expression.t list        ) : Ast.BuiltinCalls.t GC.t
   =
-  let* scope             = GC.get_compile_time_integer_scope
-  and* top_level         = GC.get_top_level_integers
+  let* top_level         = GC.get_top_level_integers
   and* top_level_strings = GC.get_top_level_strings
   and* externs           = GC.get_externs
   in
   let known_integer (expression : Ast.Expression.t) : Z.t option =
-    Ast.CompileTimeIntegers.of_expression ~scope ~top_level expression
+    Ast.CompileTimeIntegers.of_expression ~scope:known_integers ~top_level expression
   and known_string (expression : Ast.Expression.t) : string option =
     Ast.CompileTimeStrings.of_expression ~top_level:top_level_strings expression
   and is_extern (identifier : Ast.Identifier.t) : bool =
@@ -532,12 +532,13 @@ let pp_builtin_call
 *)
 let translate_builtin_call
     ?(context            : string option = None        )
+    ~(known_integers     : Ast.CompileTimeIntegers.scope)
     (classify            : Ast.BuiltinCalls.classifier )
     (function_identifier : Ast.Identifier.t            )
     (arguments           : Ast.Expression.t list       )
     (pp_arguments        : PP.t list                   ) : PP.t GC.t
   =
-  let* builtin_call = classify_builtin_call classify function_identifier arguments
+  let* builtin_call = classify_builtin_call ~known_integers classify function_identifier arguments
   in
   match context with
   | Some context -> GC.with_context context @@ pp_builtin_call function_identifier pp_arguments builtin_call
@@ -550,6 +551,7 @@ let translate_builtin_call
    allow it; all other calls become foreign calls (stm_foreign).
 *)
 let translate_extern_call
+    ~(known_integers  : Ast.CompileTimeIntegers.scope)
     (foreign_function : ForeignFunctions.t   )
     (arguments        : Ast.Expression.t list)
     (pp_arguments     : PP.t list            ) : PP.t GC.t
@@ -558,12 +560,14 @@ let translate_extern_call
   in
   GC.pp_annotate [%here] begin
     match Ast.BuiltinCalls.of_extern_binding (ForeignFunctions.binding_key foreign_function) with
-    | Some classify -> translate_builtin_call classify function_identifier arguments pp_arguments
+    | Some classify -> translate_builtin_call ~known_integers classify function_identifier arguments pp_arguments
     | None          -> translate_call function_identifier arguments
   end
 
 
+(* A call, with the compile-time integers known where it is (see MuSailIR.Stm.Call) *)
 let translate
+    ~(known_integers     : Ast.CompileTimeIntegers.scope)
     (function_identifier : Ast.Identifier.t     )
     (arguments           : Ast.Expression.t list) : PP.t GC.t
   =
@@ -580,13 +584,13 @@ let translate
           | "sail_zeros" | "sail_ones" -> Some "argument 1"
           | _                          -> None
         in
-        translate_builtin_call ~context classify function_identifier arguments pp_arguments
+        translate_builtin_call ~context ~known_integers classify function_identifier arguments pp_arguments
       end
     | None -> begin
         let* foreign_function = ForeignFunctions.find function_identifier
         in
         match foreign_function with
-        | Some foreign_function -> translate_extern_call foreign_function arguments pp_arguments
+        | Some foreign_function -> translate_extern_call ~known_integers foreign_function arguments pp_arguments
         | None                  -> begin
             let* callee = callee_of_call function_identifier arguments
             in

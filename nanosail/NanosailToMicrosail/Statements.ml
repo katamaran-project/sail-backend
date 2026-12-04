@@ -6,28 +6,16 @@ module GC = struct
   include Monads.Util.Make(GenerationContext)
 end
 
-
-let pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
-  let* pp_expression = Expressions.pp_expression expression
-  in
-  GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_expression pp_expression
+module Stm = MuSailIR.Stm
 
 
 let parenthesize =
   GC.lift ~f:(PP.(surround parens))
 
 
-(*
-   The statement a match matches on: the matched variable, or the statement that computes it
-   when pp_let leaves out a let that only binds the scrutinee (see Ast.InlinedScrutinee).
-*)
-let pp_scrutinee
-    (matched   : Ast.Identifier.t)
-    (scrutinee : PP.t option     ) : PP.t
-  =
-  match scrutinee with
-  | Some scrutinee -> PP.(surround parens) scrutinee
-  | None           -> PP.(surround parens) @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_variable @@ Identifier.pp matched
+(* The tag of a union or record type: Ures_bool, or (Ures_bits _) for a family (see Exp.tag) *)
+let pp_tag (reified_name : Ast.Identifier.t -> Ast.Identifier.t) (tag : MuSailIR.Exp.tag) : PP.t =
+  Types.Families.tag_argument tag.parameters (Identifier.pp @@ reified_name tag.type_identifier)
 
 
 (*
@@ -41,24 +29,18 @@ let pp_scrutinee
 
 *)
 let rec pp_match_list
-    ~(scrutinee : PP.t option                                          )
-    ~(matched   : Ast.Identifier.t                                     )
-    ~(when_nil  : Ast.Statement.t                                      )
-    ~(when_cons : Ast.Identifier.t * Ast.Identifier.t * Ast.Statement.t) : PP.t GC.t
+    ~(scrutinee : Stm.scrutinee)
+    ~(when_nil  : Stm.t        )
+    ~(head      : Ast.Identifier.t)
+    ~(tail      : Ast.Identifier.t)
+    ~(when_cons : Stm.t        ) : PP.t GC.t
   =
-  let id_head, id_tail, when_cons_body = when_cons
+  let* pp_matched   = pp_scrutinee scrutinee
+  and* pp_when_nil  = parenthesize @@ pp_stm when_nil
+  and* pp_when_cons = parenthesize @@ pp_stm when_cons
   in
-  let* pp_matched =
-    GC.return @@ pp_scrutinee matched scrutinee
-  and* pp_when_nil  = parenthesize @@ pp_statement when_nil
-  (* the head and tail binders shadow any outer binding of the same name *)
-  and* pp_when_cons =
-    GC.with_compile_time_integers [ (id_head, None); (id_tail, None) ] begin
-      parenthesize @@ pp_statement when_cons_body
-    end
-  in
-  let pp_id_head = Identifier.pp id_head
-  and pp_id_tail = Identifier.pp id_tail
+  let pp_id_head = Identifier.pp head
+  and pp_id_tail = Identifier.pp tail
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -72,22 +54,16 @@ let rec pp_match_list
   end
 
 and pp_match_product
-    ~(scrutinee : PP.t option     )
-    ~(matched   : Ast.Identifier.t)
-    ~(id_fst    : Ast.Identifier.t)
-    ~(id_snd    : Ast.Identifier.t)
-    ~(body      : Ast.Statement.t ) : PP.t GC.t
+    ~(scrutinee : Stm.scrutinee   )
+    ~(first     : Ast.Identifier.t)
+    ~(second    : Ast.Identifier.t)
+    ~(body      : Stm.t           ) : PP.t GC.t
   =
-  let* pp_matched =
-    GC.return @@ pp_scrutinee matched scrutinee
-  (* the binders shadow any outer binding of the same name *)
-  and* pp_body =
-    GC.with_compile_time_integers [ (id_fst, None); (id_snd, None) ] begin
-      parenthesize @@ pp_statement body
-    end
+  let* pp_matched = pp_scrutinee scrutinee
+  and* pp_body    = parenthesize @@ pp_stm body
   in
-  let pp_id_fst = PP.(surround dquotes) (Identifier.pp id_fst)
-  and pp_id_snd = PP.(surround dquotes) (Identifier.pp id_snd)
+  let pp_id_fst = PP.(surround dquotes) (Identifier.pp first)
+  and pp_id_snd = PP.(surround dquotes) (Identifier.pp second)
   in
   GC.return begin
       PP.annotate [%here] begin
@@ -100,21 +76,15 @@ and pp_match_product
     end
 
 and pp_match_tuple
-    ~(scrutinee : PP.t option                         )
-    ~(matched   : Ast.Identifier.t                    )
-    ~(binders   : (Ast.Identifier.t * Ast.Type.t) list)
-    ~(body      : Ast.Statement.t                     ) : PP.t GC.t
+    ~(scrutinee : Stm.scrutinee        )
+    ~(binders   : Ast.Identifier.t list)
+    ~(body      : Stm.t                ) : PP.t GC.t
   =
-  let* pp_matched =
-    GC.return @@ pp_scrutinee matched scrutinee
-  (* the binders shadow any outer binding of the same name *)
-  and* pp_body =
-    GC.with_compile_time_integers (List.map binders ~f:(fun (id, _) -> (id, None))) begin
-      parenthesize @@ pp_statement body
-    end
+  let* pp_matched = pp_scrutinee scrutinee
+  and* pp_body    = parenthesize @@ pp_stm body
   in
   let pp_binders : PP.t list =
-    List.map binders ~f:(fun (id, _) -> PP.(surround dquotes) (Identifier.pp id))
+    List.map binders ~f:(fun id -> PP.(surround dquotes) (Identifier.pp id))
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -125,16 +95,14 @@ and pp_match_tuple
     end
   end
 
-and pp_match_bool
-    ~(scrutinee  : PP.t option     )
-    ~(condition  : Ast.Identifier.t)
-    ~(when_true  : Ast.Statement.t )
-    ~(when_false : Ast.Statement.t ) : PP.t GC.t
+and pp_if
+    ~(condition  : Stm.scrutinee)
+    ~(when_true  : Stm.t        )
+    ~(when_false : Stm.t        ) : PP.t GC.t
   =
-  let* pp_condition =
-    GC.return @@ pp_scrutinee condition scrutinee
-  and* pp_when_true  = pp_statement when_true
-  and* pp_when_false = pp_statement when_false
+  let* pp_condition  = pp_scrutinee condition
+  and* pp_when_true  = pp_stm when_true
+  and* pp_when_false = pp_stm when_false
   in
   GC.return begin
       PP.annotate [%here] @@ begin
@@ -154,205 +122,185 @@ and pp_match_bool
    - ugly printed using the raw pp_match_enum
 *)
 and pp_match_enum
-    ~(scrutinee    : PP.t option                         )
-    ~(matched      : Ast.Identifier.t                    )
-    ~(matched_type : Ast.Identifier.t                    )
-    ~(cases        : Ast.Statement.t Ast.Identifier.Map.t) : PP.t GC.t
+    ~(scrutinee       : Stm.scrutinee                 )
+    ~(enum_identifier : Ast.Identifier.t              )
+    ~(cases           : (Ast.Identifier.t * Stm.t) list) : PP.t GC.t
   =
-  if
-    Ast.Identifier.equal matched_type (Ast.Identifier.mk "unit")
-  then
-    (* deal with a match against unit separately *)
-    match Ast.Identifier.Map.data cases with
-    | [ clause ] -> begin
-        pp_statement clause
-      end
-    | _ -> GC.fail [%here] "expected exactly one case for unit-typed matches"
-  else begin
-    (*
-       Reified enum type
-    *)
-    let pp_matched_type : PP.t =
-      PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_enum_name matched_type
+  (*
+     Reified enum type
+  *)
+  let pp_matched_type : PP.t =
+    PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_enum_name enum_identifier
+  in
+  (* Statement whose value is being matched, in parentheses *)
+  let* pp_matched_statement = pp_scrutinee scrutinee
+  in
+  (*
+     Translates match statement using muSail's special notation.
+      For example,
+        enum MyEnum = { x, y }
 
-    (*
-       Statement whose value is being matched
-        Nanosail only supports matching against variables, and muSail expects a statement,
-       so we start with an identifier, which we turn into an expression, which we
-       turn into a statement.
-    *)
-    and pp_matched_statement : PP.t =
-      match scrutinee with
-      | Some scrutinee -> PP.annotate [%here] scrutinee
-      | None           -> PP.annotate [%here] @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_variable @@ Identifier.pp matched
+       val foo : MyEnum -> int
+       function foo(e) = match e {
+         x => 1,
+         y => 2
+       }
+
+     has its match expression converted to
+
+       match: (stm_exp (exp_var "жmatched0")) in Emyenum with
+       | x  =>  stm_exp (exp_int 1%Z)
+       | y  =>  stm_exp (exp_int 2%Z)
+       end
+
+  *)
+  let pp_using_match_notation () =
+    let* pp_cases : PP.t list =
+      (*
+         Converts a match case
+
+           Foo => statement
+
+         to
+
+           | Foo => statement
+      *)
+      let pp_case
+          (constructor_identifier : Ast.Identifier.t)
+          (clause_statement       : Stm.t           ) : PP.t GC.t
+        =
+        let pp_pattern =
+          Identifier.pp constructor_identifier
+        in
+        let* pp_clause =
+          pp_stm clause_statement
+        in
+        GC.return begin
+            PP.annotate [%here] begin
+                PP.(separate_horizontally ~separator:space [
+                        string "|";
+                        pp_pattern;
+                        string " => ";
+                        pp_clause
+                ])
+              end
+          end
+      in
+      GC.map ~f:(Fn.uncurry pp_case) cases
     in
     (*
-       Translates match statement using muSail's special notation.
-        For example,
-          enum MyEnum = { x, y }
+       Generates final translation of match
 
-         val foo : MyEnum -> int
-         function foo(e) = match e {
-           x => 1,
-           y => 2
-         }
-
-       has its match expression converted to
-
-         match: (stm_exp (exp_var "жmatched0")) in Emyenum with
-         | x  =>  stm_exp (exp_int 1%Z)
-         | y  =>  stm_exp (exp_int 2%Z)
+         match: <matched> in <type> with
+         | c1 -> stm
+         | c2 -> stm
          end
-
     *)
-    let pp_using_match_notation () =
-      let* pp_cases : PP.t list =
-        (*
-           Converts a match case
-
-             Foo => statement
-
-           to
-
-             | Foo => statement
-        *)
-        let pp_case
-            (constructor_identifier : Ast.Identifier.t)
-            (clause_statement       : Ast.Statement.t ) : PP.t GC.t
-          =
-          let pp_pattern =
-            Identifier.pp constructor_identifier
-          in
-          let* pp_clause =
-            pp_statement clause_statement
-          in
-          GC.return begin
-              PP.annotate [%here] begin
-                  PP.(separate_horizontally ~separator:space [
-                          string "|";
-                          pp_pattern;
-                          string " => ";
-                          pp_clause
-                  ])
-                end
-            end
-        in
-        GC.map ~f:(Fn.uncurry pp_case) (Ast.Identifier.Map.to_alist cases)
-      in
-      (*
-         Generates final translation of match
-
-           match: <matched> in <type> with
-           | c1 -> stm
-           | c2 -> stm
-           end
-      *)
-      GC.return begin
-          PP.annotate [%here] begin
-              PP.vertical begin
-                  List.build_list begin fun { add; addall; _ } -> begin
-                        add @@ PP.annotate [%here] @@ PP.(separate_horizontally ~separator:space
-                                     [
-                                       string "match:";
-                                       surround parens pp_matched_statement;
-                                       string "in";
-                                       pp_matched_type;
-                                       string "with"
-                                     ]
-                               );
-                        addall pp_cases;
-                        add @@ PP.annotate [%here] @@ PP.string "end"
-                      end
+    GC.return begin
+        PP.annotate [%here] begin
+            PP.vertical begin
+                List.build_list begin fun { add; addall; _ } -> begin
+                      add @@ PP.annotate [%here] @@ PP.(separate_horizontally ~separator:space
+                                   [
+                                     string "match:";
+                                     pp_matched_statement;
+                                     string "in";
+                                     pp_matched_type;
+                                     string "with"
+                                   ]
+                             );
+                      addall pp_cases;
+                      add @@ PP.annotate [%here] @@ PP.string "end"
                     end
-                end
-            end
-        end
+                  end
+              end
+          end
+      end
 
+  (*
+     Alternative match translation function.
+     Uses stm_match_enum.
+
+     For example,
+
+       enum MyEnum = { x, y }
+
+       val foo : MyEnum -> int
+       function foo(e) = match e {
+         x => 1,
+         y => 2
+       }
+
+     has its match expression converted to
+
+       stm_match_enum Emyenum
+                      (stm_exp (exp_var "жmatched0"))
+                      (fun K => match K with
+                                | x => stm_exp (exp_int 1%Z)
+                                | y => stm_exp (exp_int 2%Z)
+                                end)
+  *)
+  and pp_using_stm_match_enum () =
     (*
-       Alternative match translation function.
-       Uses stm_match_enum.
-
-       For example,
-
-         enum MyEnum = { x, y }
-
-         val foo : MyEnum -> int
-         function foo(e) = match e {
-           x => 1,
-           y => 2
-         }
-
-       has its match expression converted to
-
-         stm_match_enum Emyenum
-                        (stm_exp (exp_var "жmatched0"))
-                        (fun K => match K with
-                                  | x => stm_exp (exp_int 1%Z)
-                                  | y => stm_exp (exp_int 2%Z)
-                                  end)
+       todo: should perhaps be a generated unique id
     *)
-    and pp_using_stm_match_enum () =
+    let pp_lambda_parameter : PP.t =
+      PP.annotate [%here] @@ PP.string "K"
+    in
+    let* pp_cases : PP.t =
       (*
-         todo: should perhaps be a generated unique id
+         Translates a match into a pair of PP's
       *)
-      let pp_lambda_parameter : PP.t =
-        PP.annotate [%here] @@ PP.string "K"
-      in
-      let* pp_cases : PP.t =
-        (*
-           Translates a match into a pair of PP's
-        *)
-        let pp_case
-            (constructor_identifier : Ast.Identifier.t)
-            (clause_statement       : Ast.Statement.t ) : (PP.t * PP.t) GC.t
-          =
-          let pp_constructor =
-            PP.annotate [%here] @@ Identifier.pp constructor_identifier
-          in
-          let* pp_clause =
-            pp_statement clause_statement
-          in
-          GC.return (pp_constructor, pp_clause)
+      let pp_case
+          (constructor_identifier : Ast.Identifier.t)
+          (clause_statement       : Stm.t           ) : (PP.t * PP.t) GC.t
+        =
+        let pp_constructor =
+          PP.annotate [%here] @@ Identifier.pp constructor_identifier
         in
-        (*
-           Generates the body of the lambda
-        *)
-        let* pp_lambda_body =
-          let* pp_match_cases =
-            GC.map ~f:(Fn.uncurry pp_case) @@ Ast.Identifier.Map.to_alist cases
-          in
-          (* Generate Coq match expression *)
-          GC.return @@ PP.annotate [%here] @@ Coq.pp_match pp_lambda_parameter pp_match_cases
+        let* pp_clause =
+          pp_stm clause_statement
         in
-        (* Wrap everything in a lambda *)
-        GC.return @@ PP.annotate [%here] @@ Coq.pp_lambda pp_lambda_parameter pp_lambda_body
+        GC.return (pp_constructor, pp_clause)
       in
       (*
-         Puts everything together
-
-           stm_match_enum <type> <matched> <lambda>
+         Generates the body of the lambda
       *)
-      GC.return begin
-          PP.annotate [%here] begin
-              Coq.pp_hanging_application
-                (PP.string "stm_match_enum")
-                [
-                  pp_matched_type;
-                  PP.(surround parens) pp_matched_statement;
-                  PP.(surround parens) pp_cases;
-                ]
-            end
-        end
+      let* pp_lambda_body =
+        let* pp_match_cases =
+          GC.map ~f:(Fn.uncurry pp_case) cases
+        in
+        (* Generate Coq match expression *)
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_match pp_lambda_parameter pp_match_cases
+      in
+      (* Wrap everything in a lambda *)
+      GC.return @@ PP.annotate [%here] @@ Coq.pp_lambda pp_lambda_parameter pp_lambda_body
     in
     (*
-       Pick between pretty and ugly printing
-       Note that pretty printing is only available for up to 14 cases
-       (notations are hardcoded in Katamaran codebase up to 14 cases)
+       Puts everything together
+
+         stm_match_enum <type> <matched> <lambda>
     *)
-    if Configuration.(get pretty_print_match_enum) && Ast.Identifier.Map.length cases <= 14
-    then GC.pp_annotate [%here] @@ pp_using_match_notation ()
-    else GC.pp_annotate [%here] @@ pp_using_stm_match_enum ()
-  end
+    GC.return begin
+        PP.annotate [%here] begin
+            Coq.pp_hanging_application
+              (PP.string "stm_match_enum")
+              [
+                pp_matched_type;
+                pp_matched_statement;
+                PP.(surround parens) pp_cases;
+              ]
+          end
+      end
+  in
+  (*
+     Pick between pretty and ugly printing
+     Note that pretty printing is only available for up to 14 cases
+     (notations are hardcoded in Katamaran codebase up to 14 cases)
+  *)
+  if Configuration.(get pretty_print_match_enum) && List.length cases <= 14
+  then GC.pp_annotate [%here] @@ pp_using_match_notation ()
+  else GC.pp_annotate [%here] @@ pp_using_stm_match_enum ()
 
 
 (*
@@ -365,34 +313,20 @@ and pp_match_enum
                               ... ]
                             Logic.I
 *)
-and pp_match_variant
-    ~(scrutinee    : PP.t option                                                   )
-    ~(matched      : Ast.Identifier.t                                              )
-    ~(matched_type : Ast.Identifier.t                                              )
-    ~(cases        : (Ast.Identifier.t list * Ast.Statement.t) Ast.Identifier.Map.t) : PP.t GC.t
+and pp_match_union
+    ~(scrutinee : Stm.scrutinee                                   )
+    ~(tag       : MuSailIR.Exp.tag                                )
+    ~(cases     : (Ast.Identifier.t * Ast.Identifier.t list * Stm.t) list) : PP.t GC.t
   =
-  (*
-     Reified union type
-  *)
-  let* pp_matched_type = GC.lift ~f:(PP.annotate [%here]) @@ Expressions.pp_union_tag matched_type
+  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ pp_scrutinee scrutinee
   in
-   (*
-     Statement whose value is being matched
-
-     Nanosail only supports matching against variables (i.e., not arbitrary expressions), and muSail expects a statement,
-     so we start with an identifier, which we turn into an expression, which we
-     turn into a statement.
-  *)
-  let pp_matched_statement =
-    PP.annotate [%here] @@ pp_scrutinee matched scrutinee
+  (* Reified union type *)
+  let pp_matched_type = PP.annotate [%here] @@ pp_tag Identifier.reified_variant_name tag
   in
-
   (* List of match cases *)
   let* pp_cases : (PP.t * PP.t list * PP.t) list =
     let pp_case
-        (constructor_id : Ast.Identifier.t     )
-        (bindings       : Ast.Identifier.t list)
-        (body           : Ast.Statement.t      ) : (PP.t * PP.t list * PP.t) GC.t
+        ((constructor_id, bindings, body) : Ast.Identifier.t * Ast.Identifier.t list * Stm.t) : (PP.t * PP.t list * PP.t) GC.t
       =
       let pp_constructor =
         PP.annotate [%here] begin
@@ -401,19 +335,11 @@ and pp_match_variant
       and pp_bindings =
         List.map ~f:Identifier.pp bindings
       in
-      (*
-         The bindings shadow whatever was in scope; since their values are not
-         known at compile time, bind them to None so that an outer binding of the
-         same name cannot leak into the body.
-      *)
-      let* pp_body =
-        GC.with_compile_time_integers (List.map bindings ~f:(fun id -> (id, None))) begin
-          pp_statement body
-        end
+      let* pp_body = pp_stm body
       in
       GC.return (pp_constructor, pp_bindings, pp_body)
     in
-    GC.map ~f:(fun (constructor, (pattern_ids, clause_statement)) -> pp_case constructor pattern_ids clause_statement) @@ Ast.Identifier.Map.to_alist cases
+    GC.map ~f:pp_case cases
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -426,25 +352,21 @@ and pp_match_variant
 
 
 and pp_match_sum
-    ~(scrutinee  : PP.t option                       )
-    ~(matched    : Ast.Identifier.t                  )
-    ~(when_left  : Ast.Identifier.t * Ast.Statement.t)
-    ~(when_right : Ast.Identifier.t * Ast.Statement.t) : PP.t GC.t
+    ~(scrutinee    : Stm.scrutinee   )
+    ~(left_binder  : Ast.Identifier.t)
+    ~(when_left    : Stm.t           )
+    ~(right_binder : Ast.Identifier.t)
+    ~(when_right   : Stm.t           ) : PP.t GC.t
   =
-  let pp_matched_statement =
-    PP.annotate [%here] @@ pp_scrutinee matched scrutinee
+  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ pp_scrutinee scrutinee
   in
-  let pp_case ((binder, clause) : Ast.Identifier.t * Ast.Statement.t) : (PP.t * PP.t) GC.t =
-    (* the binder shadows any outer binding of the same name *)
-    let* pp_clause =
-      GC.with_compile_time_integers [ (binder, None) ] begin
-        parenthesize @@ pp_statement clause
-      end
+  let pp_case (binder : Ast.Identifier.t) (clause : Stm.t) : (PP.t * PP.t) GC.t =
+    let* pp_clause = parenthesize @@ pp_stm clause
     in
     GC.return (Identifier.pp binder, pp_clause)
   in
-  let* pp_left_identifier,  pp_when_left  = pp_case when_left
-  and* pp_right_identifier, pp_when_right = pp_case when_right
+  let* pp_left_identifier,  pp_when_left  = pp_case left_binder when_left
+  and* pp_right_identifier, pp_when_right = pp_case right_binder when_right
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -458,69 +380,41 @@ and pp_match_sum
   end
 
 
-and pp_match
-    ?(scrutinee     : PP.t option = None         )
-    (match_pattern : Ast.Statement.match_pattern) : PP.t GC.t
-  =
-  match match_pattern with
-  | MatchList { matched; when_nil; when_cons; _ }     -> pp_match_list ~scrutinee ~matched ~when_nil ~when_cons
-  | MatchProduct { matched; id_fst; id_snd; body; _ } -> pp_match_product ~scrutinee ~matched ~id_fst ~id_snd ~body
-  | MatchBool { condition; when_true; when_false }    -> pp_match_bool ~scrutinee ~condition ~when_true ~when_false
-  | MatchEnum { matched; matched_type; cases }        -> pp_match_enum ~scrutinee ~matched ~matched_type ~cases
-  | MatchVariant { matched; matched_type; cases }     -> pp_match_variant ~scrutinee ~matched ~matched_type ~cases
-  | MatchTuple { matched; binders; body }             -> pp_match_tuple ~scrutinee ~matched ~binders ~body
-  | MatchSum { matched; when_left; when_right; _ }    -> pp_match_sum ~scrutinee ~matched ~when_left ~when_right
+(*
+   The statement a match matches on, in parentheses: the matched variable, or the statement that computes
+   it (see Ast.InlinedScrutinee).
+*)
+and pp_scrutinee (scrutinee : Stm.scrutinee) : PP.t GC.t =
+  match scrutinee with
+  | Variable matched    -> GC.return @@ PP.(surround parens) @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_variable @@ Identifier.pp matched
+  | Statement statement -> parenthesize @@ pp_stm statement
 
 
 and pp_call
-      ~(function_identifier : Ast.Identifier.t     )
-      ~(arguments           : Ast.Expression.t list) : PP.t GC.t
+      ~(function_identifier : Ast.Identifier.t             )
+      ~(arguments           : Ast.Expression.t list        )
+      ~(known_integers      : Ast.CompileTimeIntegers.scope) : PP.t GC.t
   =
   GC.pp_annotate [%here] begin
       GC.with_context (Printf.sprintf "call to %s" @@ Ast.Identifier.to_string function_identifier) begin
-          FunctionCalls.translate function_identifier arguments
+          FunctionCalls.translate ~known_integers function_identifier arguments
         end
     end
 
 
 and pp_let
-      ~(binder                 : Ast.Identifier.t)
-      ~(binding_statement_type : Ast.Type.t      )
-      ~(binding_statement      : Ast.Statement.t )
-      ~(body_statement         : Ast.Statement.t ) : PP.t GC.t
+      ~(binder : Ast.Identifier.t)
+      ~(typ    : Ast.Type.t      )
+      ~(bound  : Stm.t           )
+      ~(body   : Stm.t           ) : PP.t GC.t
   =
   let  pp_binder                 = PP.annotate [%here] @@ Identifier.pp binder
   in
-  (*
-     The bound value and its type belong to the enclosing scope: the binder is not
-     yet visible while they are being processed. This is what makes
-
-       let x = 1 in let x = x in ...
-
-     resolve the right hand x to the outer one.
-  *)
-  let* pp_binding_statement      = pp_statement binding_statement
+  let* pp_binding_statement      = pp_stm bound
   in
-  match Ast.InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
-  | Some match_pattern -> pp_match ~scrutinee:(Some pp_binding_statement) match_pattern
-  | None ->
-  let* pp_binding_statement_type = Type.pp_type binding_statement_type
-  and* compile_time_value        =
-    (* the value of the binding statement, or None for a mutable variable (see Ast.CompileTimeIntegers.of_let_binder) *)
-    let* scope     = GC.get_compile_time_integer_scope
-    and* top_level = GC.get_top_level_integers
-    in
-    GC.return @@ Ast.CompileTimeIntegers.of_let_binder ~scope ~top_level ~binder ~binding_statement ~body_statement
+  let* pp_binding_statement_type = Type.pp_type typ
   in
-  (*
-     The body, on the other hand, does see the binder. Binding it to None when its
-     value is unknown is deliberate: doing so shadows any outer binding of the same
-     name, which would otherwise leak a stale value into the body.
-  *)
-  let* pp_body_statement =
-    GC.with_compile_time_integer binder compile_time_value begin
-      pp_statement body_statement
-    end
+  let* pp_body_statement         = pp_stm body
   in
   if
     Configuration.(get pretty_print_let)
@@ -547,50 +441,21 @@ and pp_let
 
 
 and pp_sequence
-      (left  : Ast.Statement.t)
-      (right : Ast.Statement.t) : PP.t GC.t
+      ~(left           : Stm.t            )
+      ~(right          : Stm.t            )
+      ~(discarded_type : Ast.Type.t option) : PP.t GC.t
   =
-  let* pp_left  = parenthesize @@ pp_statement left
-  and* pp_right = parenthesize @@ pp_statement right
-  and* discarded_type_is_ambiguous = calls_function_with_ambiguous_result_type left
+  let* pp_left  = parenthesize @@ pp_stm left
+  and* pp_right = parenthesize @@ pp_stm right
   in
-  GC.return begin
-      PP.annotate [%here] begin
-          if
-            discarded_type_is_ambiguous
-          then
-            (* the value is discarded and nothing determines its type: any type will do *)
-            MuSail.Statement.pp_sequence ~left_type:(Some (PP.string "ty.unit")) pp_left pp_right
-          else
-            MuSail.Statement.pp_sequence pp_left pp_right
-        end
-    end
-
-
-(*
-   Whether the statement is a call to a function whose result type mentions a type variable that
-   its parameter types do not (such as internal_error : forall ('a : Type). (string, int, string) -> 'a).
-   Rocq cannot infer the type of such a call when its value is discarded
-   (see Ast.TypeLevelParameters.result_only_parameters).
-*)
-and calls_function_with_ambiguous_result_type (statement : Ast.Statement.t) : bool GC.t =
-  match statement with
-  | Located (_, inner) -> calls_function_with_ambiguous_result_type inner
-  (* lets that compute the call's arguments first: internal_error(__FILE__, __LINE__, "..." ^ BitStr(s)) *)
-  | Let { body_statement; _ } -> calls_function_with_ambiguous_result_type body_statement
-  | Call (function_identifier, _) -> begin
-      let* function_definition = GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ function_definition_named function_identifier)
+  match discarded_type with
+  | Some discarded_type -> begin
+      (* the value is discarded and nothing determines its type: any type will do *)
+      let* pp_discarded_type = Type.pp_type discarded_type
       in
-      match function_definition with
-      | None                     -> GC.return false
-      | Some function_definition -> begin
-          let* signature = GC.get_signature function_definition
-          in
-          GC.return @@ not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters function_definition signature))
-        end
+      GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_sequence ~left_type:(Some pp_discarded_type) pp_left pp_right
     end
-  | Expression _ | Match _ | Seq _ | ReadRegister _ | WriteRegister _ | AssignVariable _
-  | DestructureRecord _ | Cast _ | Fail _ | Unconstrained _ | Specialize _ | Throw _ | Try _ -> GC.return false
+  | None -> GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_sequence pp_left pp_right
 
 
 and pp_read_register (register_identifier : Ast.Identifier.t) : PP.t GC.t =
@@ -624,9 +489,9 @@ and pp_write_register_statement
 *)
 and pp_assign_variable
       ~(variable_identifier : Ast.Identifier.t)
-      ~(assigned_value      : Ast.Statement.t ) : PP.t GC.t
+      ~(assigned_value      : Stm.t           ) : PP.t GC.t
   =
-  let* pp_assigned_value = pp_statement assigned_value
+  let* pp_assigned_value = pp_stm assigned_value
   in
   GC.return begin
       PP.annotate [%here] begin
@@ -637,32 +502,25 @@ and pp_assign_variable
   end
 
 
-and pp_destructure_record
-      ~(record_type_identifier : Ast.Identifier.t     )
-      ~(field_identifiers      : Ast.Identifier.t list)
-      ~(binders                : Ast.Identifier.t list)
-      ~(destructured_record    : Ast.Statement.t      )
-      ~(body                   : Ast.Statement.t      ) : PP.t GC.t
+and pp_match_record
+      ~(record   : Stm.t                                       )
+      ~(tag      : MuSailIR.Exp.tag                            )
+      ~(bindings : (Ast.Identifier.t * Ast.Identifier.t) list )
+      ~(body     : Stm.t                                       ) : PP.t GC.t
   =
-  let* pp_matched_type =
-    Expressions.pp_record_tag record_type_identifier
+  let pp_matched_type =
+    pp_tag Identifier.reified_record_name tag
   in
   let* pp_matched_value =
-    pp_statement destructured_record
+    pp_stm record
   in
   let pp_bindings =
-    let pairs =
-      List.zip_exn field_identifiers binders
-    in
     List.map
       ~f:(fun (field, binder) -> (Identifier.pp field, Identifier.pp binder))
-      pairs
+      bindings
   in
-  (* the binders shadow any outer binding of the same name *)
   let* pp_body =
-    GC.with_compile_time_integers (List.map binders ~f:(fun id -> (id, None))) begin
-      pp_statement body
-    end
+    pp_stm body
   in
   GC.return begin
       PP.annotate [%here] begin
@@ -673,15 +531,6 @@ and pp_destructure_record
             ~body:pp_body
         end
     end
-
-
-and pp_cast
-    (statement_to_be_cast : Ast.Statement.t)
-    (_target_type         : Ast.Type.t     ) : PP.t GC.t
-  =
-  let* () = GC.log [%here] Logging.warning @@ lazy (PP.string "Ignored cast")
-  in
-  GC.pp_annotate [%here] @@ pp_statement statement_to_be_cast
 
 
 and pp_fail
@@ -721,11 +570,11 @@ and pp_unconstrained (typ : Ast.Type.t) : PP.t GC.t =
    of the function (the type-level identifiers in scope) are decided. The body is already substituted.
 *)
 and pp_specialize
-    ~(equalities  : (Ast.Identifier.t * Z.t) list   )
-    ~(facts       : Ast.Numeric.Constraint.t list   )
+    ~(equalities  : (Ast.Identifier.t * Z.t) list       )
+    ~(facts       : Ast.Numeric.Constraint.t list       )
     ~(rebinds     : (Ast.Identifier.t * Ast.Type.t) list)
-    ~(result_type : Ast.Type.t                      )
-    ~(body        : Ast.Statement.t                 ) : PP.t GC.t
+    ~(result_type : Ast.Type.t                          )
+    ~(body        : Stm.t                               ) : PP.t GC.t
   =
   let* bound = GC.get_bound_type_level_identifiers
   in
@@ -767,7 +616,7 @@ and pp_specialize
     in
     GC.return @@ MuSail.Statement.pp_let ~bound_identifier:binder ~bound_value_type:pp_typ ~bound_value ~body
   in
-  let* pp_body = pp_statement body
+  let* pp_body = pp_stm body
   in
   (* the value of the body, cast back to the result type *)
   let* pp_body =
@@ -827,52 +676,39 @@ and pp_specialize
   end
 
 
-and pp_statement (statement : Ast.Statement.t) : PP.t GC.t =
+(* Prints a statement of the muSail IR *)
+and pp_stm (statement : Stm.t) : PP.t GC.t =
   GC.pp_annotate [%here] begin
     match statement with
-    | Expression expression                     -> pp_expression expression
-    | Match match_pattern                       -> pp_match match_pattern
-    | Call (function_identifier, arguments)     -> pp_call ~function_identifier ~arguments
-    | Let
-        { binder;
-          binding_statement_type;
-          binding_statement;
-          body_statement }                      -> pp_let
-                                                     ~binder
-                                                     ~binding_statement_type
-                                                     ~binding_statement
-                                                     ~body_statement
-    | Seq (s1, s2)                              -> pp_sequence s1 s2
-    | ReadRegister register_identifier          -> pp_read_register register_identifier
-    | WriteRegister { register_identifier;
-                      written_value }           -> pp_write_register_statement
-                                                     ~register_identifier
-                                                     ~written_value
-    | AssignVariable { variable_identifier;
-                       assigned_value }         -> pp_assign_variable
-                                                     ~variable_identifier
-                                                     ~assigned_value
-    | DestructureRecord
-        { record_type_identifier;
-          field_identifiers;
-          binders;
-          destructured_record;
-          body }                                -> pp_destructure_record
-                                                     ~record_type_identifier
-                                                     ~field_identifiers
-                                                     ~binders
-                                                     ~destructured_record
-                                                     ~body
-    | Cast (statement_to_be_cast, target_type)  -> pp_cast statement_to_be_cast target_type
-    | Fail (typ, message)                       -> pp_fail typ message
-    | Unconstrained typ                         -> pp_unconstrained typ
-    | Specialize { equalities;
-                   facts;
-                   rebinds;
-                   result_type;
-                   body }                       -> pp_specialize ~equalities ~facts ~rebinds ~result_type ~body
-    | Located (location, inner_statement)       -> GC.with_sail_location location @@ pp_statement inner_statement
-    (* SailToNanosail.Exceptions replaces them by the time the program is printed *)
-    | Throw _                                   -> GC.fail [%here] "throw left in a translated function"
-    | Try _                                     -> GC.fail [%here] "try left in a translated function"
+    | Expression expression -> begin
+        let* pp_expression = Expressions.pp_exp expression
+        in
+        GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_expression pp_expression
+      end
+    | Call { function_identifier; arguments; known_integers }                -> pp_call ~function_identifier ~arguments ~known_integers
+    | Let { binder; typ; bound; body }                                       -> pp_let ~binder ~typ ~bound ~body
+    | Sequence { left; right; discarded_type }                               -> pp_sequence ~left ~right ~discarded_type
+    | ReadRegister register_identifier                                       -> pp_read_register register_identifier
+    | WriteRegister { register_identifier; written_value }                   -> pp_write_register_statement ~register_identifier ~written_value
+    | Assign { variable_identifier; assigned_value }                         -> pp_assign_variable ~variable_identifier ~assigned_value
+    | MatchList { scrutinee; when_nil; head; tail; when_cons }               -> pp_match_list ~scrutinee ~when_nil ~head ~tail ~when_cons
+    | MatchProduct { scrutinee; first; second; body }                        -> pp_match_product ~scrutinee ~first ~second ~body
+    | MatchTuple { scrutinee; binders; body }                                -> pp_match_tuple ~scrutinee ~binders ~body
+    | If { condition; when_true; when_false }                                -> pp_if ~condition ~when_true ~when_false
+    | MatchEnum { scrutinee; enum_identifier; cases }                        -> pp_match_enum ~scrutinee ~enum_identifier ~cases
+    | MatchUnion { scrutinee; tag; cases }                                   -> pp_match_union ~scrutinee ~tag ~cases
+    | MatchSum { scrutinee; left_binder; when_left; right_binder; when_right } -> pp_match_sum ~scrutinee ~left_binder ~when_left ~right_binder ~when_right
+    | MatchRecord { record; tag; bindings; body }                            -> pp_match_record ~record ~tag ~bindings ~body
+    | Fail { typ; message }                                                  -> pp_fail typ message
+    | Unconstrained typ                                                      -> pp_unconstrained typ
+    | Specialize { equalities; facts; rebinds; result_type; body }           -> pp_specialize ~equalities ~facts ~rebinds ~result_type ~body
+    | Located { location; statement }                                        -> GC.with_sail_location location @@ pp_stm statement
+    | Failure message                                                        -> GC.fail [%here] message
   end
+
+
+(* A function body, translated into the muSail IR (see MuSailIR.Translation) and printed *)
+let pp_statement (statement : Ast.Statement.t) : PP.t GC.t =
+  let* context = Expressions.translation_context
+  in
+  pp_stm @@ MuSailIR.Translation.of_statement ~context ~scope:Ast.Identifier.Map.empty statement

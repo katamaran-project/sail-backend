@@ -11,8 +11,7 @@
    A decoder written as a chain of such matches, one per encoding, each nested in the previous one's
    last case, puts every earlier let in the context of every later match, and coqc slows down a lot.
 
-   This module decides; NanosailToMicrosail.Statements.pp_let prints the match with the printed S as
-   its scrutinee.
+   This module decides; MuSailIR.Translation.of_statement makes the match with S as its scrutinee.
 *)
 open ExtBase
 

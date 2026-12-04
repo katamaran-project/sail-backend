@@ -8,37 +8,6 @@ end
 
 
 (*
-   The tag of a union in Unions, as an argument of exp_union and of a union match: Ures_bool,
-   or (Ures_bits _) for a width family (see SailToNanosail.UnionInstances), whose width Rocq infers
-   from the type of the constructed or matched value.
-*)
-let pp_union_tag (type_identifier : Ast.Identifier.t) : PP.t GC.t =
-  let tag = Identifier.pp @@ Identifier.reified_variant_name type_identifier
-  in
-  let* definition =
-    GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_variant_named type_identifier)
-  in
-  match definition with
-  | None            -> GC.return tag
-  | Some definition -> GC.return @@ Types.Families.tag_argument (Types.Variants.parameter_identifiers definition) tag
-
-
-(*
-   The tag of a record in Records, as an argument of a record match: Rs, or (Rs _) for a record family
-   (see Types.Records), whose width Rocq infers from the type of the matched value.
-*)
-let pp_record_tag (type_identifier : Ast.Identifier.t) : PP.t GC.t =
-  let tag = Identifier.pp @@ Identifier.reified_record_name type_identifier
-  in
-  let* definition =
-    GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_record_named type_identifier)
-  in
-  match definition with
-  | None            -> GC.return tag
-  | Some definition -> GC.return @@ Types.Families.tag_argument (Types.Records.parameter_identifiers definition) tag
-
-
-(*
    Prints an expression of the muSail IR.
 *)
 let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
@@ -206,10 +175,18 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
 
 (* The context of the translation into the muSail IR (see MuSailIR.Translation.context) *)
 let translation_context : MuSailIR.Translation.context GC.t =
-  let* value_names = GC.get_value_names
-  and* program     = GC.get_program
+  let* value_names        = GC.get_value_names
+  and* program            = GC.get_program
+  and* signatures         = GC.get_signatures
+  and* top_level_integers = GC.get_top_level_integers
   in
-  GC.return MuSailIR.Translation.{ value_names; union_parameters = union_parameters_of_program program }
+  GC.return MuSailIR.Translation.{
+      value_names;
+      union_parameters         = union_parameters_of_program program;
+      record_parameters        = record_parameters_of_program program;
+      result_type_is_ambiguous = result_type_is_ambiguous_of_program program signatures;
+      top_level_integers;
+    }
 
 
 (* An expression, translated into the muSail IR (see MuSailIR.Translation) and printed *)

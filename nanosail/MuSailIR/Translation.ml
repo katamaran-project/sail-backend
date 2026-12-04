@@ -1,8 +1,9 @@
 (*
-   The translation of nanosail into the muSail IR. For now: expressions (see Exp).
+   The translation of nanosail into the muSail IR. For now: expressions (see Exp) and statements (see Stm).
 
-   It decides what muSail construct each expression becomes; NanosailToMicrosail.Expressions prints the
-   result. What it needs to know about the program is passed in (see context).
+   It decides what muSail construct each expression and statement becomes; NanosailToMicrosail.Expressions
+   and NanosailToMicrosail.Statements print the result. What it needs to know about the program is passed
+   in (see context).
 *)
 open ExtBase
 
@@ -18,15 +19,62 @@ type context = {
      Error if the program defines the union more than once.
   *)
   union_parameters : Identifier.t -> (Identifier.t list, string) Result.t;
+  (* the same for records *)
+  record_parameters : Identifier.t -> (Identifier.t list, string) Result.t;
+  (*
+     Whether the function's result type mentions a type variable that its parameter types do not (see
+     Ast.TypeLevelParameters.result_only_parameters). Error if the program defines the function more than once.
+  *)
+  result_type_is_ambiguous : Identifier.t -> (bool, string) Result.t;
+  (* the program's top-level integer values (see Ast.CompileTimeIntegers) *)
+  top_level_integers : Ast.CompileTimeIntegers.top_level;
 }
+
+
+(* The one definition the selector selects, None if there is none *)
+let unique_definition
+    (program  : Ast.Program.t                                                         )
+    (selector : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector) : ('a option, string) Result.t
+  =
+  match Ast.Definition.Select.select selector program.definitions with
+  | [ definition ] -> Ok (Some definition)
+  | []             -> Ok None
+  | _ :: _ :: _    -> Error "expected exactly one matching definition"
 
 
 (* The union_parameters of a program: those of its one definition of the union *)
 let union_parameters_of_program (program : Ast.Program.t) (identifier : Identifier.t) : (Identifier.t list, string) Result.t =
-  match Ast.Definition.Select.(select (without_sail_definition @@ type_definition @@ of_variant_named identifier) program.definitions) with
-  | [ definition ]   -> Ok (Ast.TypeFamily.parameters definition.type_quantifier)
-  | []               -> Ok []
-  | _ :: _ :: _      -> Error "expected exactly one matching definition"
+  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_variant_named identifier) with
+  | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters definition.type_quantifier)
+  | Ok None              -> Ok []
+  | Error message        -> Error message
+
+
+(* The record_parameters of a program: those of its one definition of the record *)
+let record_parameters_of_program (program : Ast.Program.t) (identifier : Identifier.t) : (Identifier.t list, string) Result.t =
+  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_record_named identifier) with
+  | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters definition.type_quantifier)
+  | Ok None              -> Ok []
+  | Error message        -> Error message
+
+
+(* The result_type_is_ambiguous of a program, with the signatures of its functions (see Ast.Signatures) *)
+let result_type_is_ambiguous_of_program
+    (program    : Ast.Program.t   )
+    (signatures : Ast.Signatures.t)
+    (identifier : Identifier.t    ) : (bool, string) Result.t
+  =
+  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ function_definition_named identifier) with
+  | Ok (Some definition) -> begin
+      let signature =
+        match Ast.Signatures.lookup signatures definition with
+        | Some signature -> signature
+        | None           -> Ast.TypeLevelParameters.of_function definition
+      in
+      Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
+    end
+  | Ok None              -> Ok false
+  | Error message        -> Error message
 
 
 let binary_operator (operator : Ast.BinaryOperator.t) : Exp.binary_operator =
@@ -143,4 +191,153 @@ and of_bitvector ~(context : context) (elements : Ast.Expression.t list) : Exp.t
       match List.rev chunks with
       | []            -> Failure "empty bitvector"
       | least :: more -> fst @@ List.fold more ~init:least ~f:append
+    end
+
+
+(*
+   Whether the value of the statement, which a sequence discards, has a type that nothing determines: a call
+   to a function whose result type is ambiguous (see context), possibly after lets that compute its
+   arguments, as in
+
+     internal_error(__FILE__, __LINE__, "..." ^ BitStr(s)); ...
+*)
+let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.t) : (bool, string) Result.t =
+  match statement with
+  | Located (_, inner)              -> discards_ambiguous_type ~context inner
+  | Let { body_statement; _ }       -> discards_ambiguous_type ~context body_statement
+  | Call (function_identifier, _)   -> context.result_type_is_ambiguous function_identifier
+  | Expression _ | Match _ | Seq _ | ReadRegister _ | WriteRegister _ | AssignVariable _
+  | DestructureRecord _ | Cast _ | Fail _ | Unconstrained _ | Specialize _ | Throw _ | Try _ -> Ok false
+
+
+(*
+   A statement, with the compile-time integers in scope (see Ast.CompileTimeIntegers): a function body
+   starts with none. Each call gets the scope where it is; a let binds its binder in its body (see
+   Ast.CompileTimeIntegers.of_let_binder), and pattern variables are unknown (bind_unknown). The same rules
+   as Ast.CompileTimeIntegers.calls_of_body.
+
+   It also decides:
+   - a let that only names a match's scrutinee disappears: the match is on the bound statement
+     (see Ast.InlinedScrutinee);
+   - a match on unit is its only case;
+   - a sequence whose discarded value has a type that nothing determines gives it the type unit;
+   - a cast is left out, with a warning.
+*)
+let rec of_statement
+    ~(context   : context                         )
+    ~(scope     : Ast.CompileTimeIntegers.scope   )
+    (statement  : Ast.Statement.t                 ) : Stm.t
+  =
+  let translate ?(scope : Ast.CompileTimeIntegers.scope = scope) (statement : Ast.Statement.t) : Stm.t =
+    of_statement ~context ~scope statement
+  in
+  match statement with
+  | Expression expression -> Expression (of_expression ~context expression)
+  | Call (function_identifier, arguments) -> Call { function_identifier; arguments; known_integers = scope }
+  | Let { binder; binding_statement_type; binding_statement; body_statement } -> begin
+      (* the bound statement is in the enclosing scope *)
+      let bound = translate binding_statement
+      in
+      match Ast.InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
+      | Some match_pattern -> of_match ~context ~scope ~scrutinee:(Some bound) match_pattern
+      | None -> begin
+          let value = Ast.CompileTimeIntegers.of_let_binder ~scope ~top_level:context.top_level_integers ~binder ~binding_statement ~body_statement
+          in
+          (* the body sees the binder, even when its value is unknown: it hides an outer binding of the same name *)
+          let body = translate ~scope:(Identifier.Map.set scope ~key:binder ~data:value) body_statement
+          in
+          Let { binder; typ = binding_statement_type; bound; body }
+        end
+    end
+  | Match match_pattern -> of_match ~context ~scope ~scrutinee:None match_pattern
+  | Seq (left_statement, right_statement) -> begin
+      let left  = translate left_statement
+      and right = translate right_statement
+      in
+      match discards_ambiguous_type ~context left_statement with
+      | Ok true       -> Sequence { left; right; discarded_type = Some Unit }
+      | Ok false      -> Sequence { left; right; discarded_type = None }
+      | Error message -> Failure message
+    end
+  | ReadRegister register_identifier -> ReadRegister register_identifier
+  | WriteRegister { register_identifier; written_value } -> WriteRegister { register_identifier; written_value }
+  | AssignVariable { variable_identifier; assigned_value } -> Assign { variable_identifier; assigned_value = translate assigned_value }
+  | DestructureRecord { record_type_identifier; field_identifiers; binders; destructured_record; body } -> begin
+      match context.record_parameters record_type_identifier with
+      | Error message   -> Failure message
+      | Ok parameters   -> begin
+          let record = translate destructured_record
+          and body   = translate ~scope:(Ast.CompileTimeIntegers.bind_unknown scope binders) body
+          in
+          MatchRecord { record; tag = { type_identifier = record_type_identifier; parameters }; bindings = List.zip_exn field_identifiers binders; body }
+        end
+    end
+  | Cast (inner, _target_type) -> begin
+      Logging.warning [%here] @@ lazy (PP.string "Ignored cast");
+      translate inner
+    end
+  | Fail (typ, message) -> Fail { typ; message }
+  | Unconstrained typ -> Unconstrained typ
+  | Specialize { equalities; facts; rebinds; result_type; body } -> Specialize { equalities; facts; rebinds; result_type; body = translate body }
+  | Located (location, inner) -> Located { location; statement = translate inner }
+  (* SailToNanosail.Exceptions replaces them before the translation *)
+  | Throw _ -> Failure "throw left in a translated function"
+  | Try _   -> Failure "try left in a translated function"
+
+
+(* A match, on the given scrutinee (see Ast.InlinedScrutinee), or on its matched variable if None *)
+and of_match
+    ~(context       : context                      )
+    ~(scope         : Ast.CompileTimeIntegers.scope)
+    ~(scrutinee     : Stm.t option                 )
+    (match_pattern  : Ast.Statement.match_pattern  ) : Stm.t
+  =
+  let translate ?(binders : Identifier.t list = []) (statement : Ast.Statement.t) : Stm.t =
+    of_statement ~context ~scope:(Ast.CompileTimeIntegers.bind_unknown scope binders) statement
+  in
+  let scrutinee : Stm.scrutinee =
+    match scrutinee with
+    | Some statement -> Statement statement
+    | None           -> Variable (Ast.InlinedScrutinee.matched_variable match_pattern)
+  in
+  match match_pattern with
+  | MatchList { when_nil; when_cons = (head, tail, when_cons); _ } -> begin
+      MatchList { scrutinee; when_nil = translate when_nil; head; tail; when_cons = translate ~binders:[ head; tail ] when_cons }
+    end
+  | MatchProduct { id_fst; id_snd; body; _ } -> MatchProduct { scrutinee; first = id_fst; second = id_snd; body = translate ~binders:[ id_fst; id_snd ] body }
+  | MatchTuple { binders; body; _ } -> begin
+      let binders = List.map binders ~f:fst
+      in
+      MatchTuple { scrutinee; binders; body = translate ~binders body }
+    end
+  | MatchBool { when_true; when_false; _ } -> If { condition = scrutinee; when_true = translate when_true; when_false = translate when_false }
+  | MatchEnum { matched_type; cases; _ } -> begin
+      if
+        Identifier.equal matched_type (Identifier.mk "unit")
+      then
+        (* a match on unit is its only case; Ast.InlinedScrutinee never gives it a scrutinee *)
+        match Identifier.Map.data cases with
+        | [ clause ] -> translate clause
+        | _          -> Failure "expected exactly one case for unit-typed matches"
+      else
+        MatchEnum { scrutinee; enum_identifier = matched_type; cases = List.map (Identifier.Map.to_alist cases) ~f:(fun (constructor, clause) -> (constructor, translate clause)) }
+    end
+  | MatchVariant { matched_type; cases; _ } -> begin
+      match context.union_parameters matched_type with
+      | Error message -> Failure message
+      | Ok parameters -> begin
+          let cases =
+            List.map (Identifier.Map.to_alist cases) ~f:(fun (constructor, (binders, clause)) -> (constructor, binders, translate ~binders clause))
+          in
+          MatchUnion { scrutinee; tag = { type_identifier = matched_type; parameters }; cases }
+        end
+    end
+  | MatchSum { when_left = (left_binder, when_left); when_right = (right_binder, when_right); _ } -> begin
+      MatchSum {
+        scrutinee;
+        left_binder;
+        when_left  = translate ~binders:[ left_binder ] when_left;
+        right_binder;
+        when_right = translate ~binders:[ right_binder ] when_right;
+      }
     end

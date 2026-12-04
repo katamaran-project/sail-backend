@@ -95,15 +95,16 @@ let binary_operator_to_string (operator : binary_operator) : string =
 
 
 (*
-   The tag of a union in exp_union: its parameters are those of a width family (see Ast.TypeFamily), whose
-   size Rocq infers from the type of the constructed value; [] for any other union.
+   The tag of a union or record type, as in exp_union or a match: its parameters are those of a family
+   (see Ast.TypeFamily), whose size Rocq infers from the type of the constructed or matched value; [] for
+   any other type.
 *)
-type union_tag = {
+type tag = {
   type_identifier : Identifier.t     ;
   parameters      : Identifier.t list;
 }
 
-let equal_union_tag (tag : union_tag) (tag' : union_tag) : bool =
+let equal_tag (tag : tag) (tag' : tag) : bool =
   Identifier.equal tag.type_identifier tag'.type_identifier && List.equal Identifier.equal tag.parameters tag'.parameters
 
 
@@ -126,7 +127,7 @@ type t =
   (* exp_record, with the indices of a record family (see Ast.TypeFamily) and the fields as variables *)
   | Record           of { type_identifier : Identifier.t; indices : Numeric.Expression.t list; fields : Identifier.t list }
   (* exp_union, with the constructor's fields as one value (see Ast.ConstructorFields) *)
-  | Union            of { tag : union_tag; constructor_identifier : Identifier.t; field : t }
+  | Union            of { tag : tag; constructor_identifier : Identifier.t; field : t }
   (* exp_unop uop.inl or uop.inr, with the type of the other side, which Rocq cannot always infer *)
   | Injection        of { side : SumSide.t; other_type : Ast.Type.t; value : t }
   (* a hole: what the translation cannot express yet *)
@@ -164,7 +165,7 @@ let rec equal (expression : t) (expression' : t) : bool =
       && List.equal Identifier.equal fields fields'
     end
   | Union { tag; constructor_identifier; field }, Union { tag = tag'; constructor_identifier = constructor_identifier'; field = field' } -> begin
-      equal_union_tag tag tag' && Identifier.equal constructor_identifier constructor_identifier' && equal field field'
+      equal_tag tag tag' && Identifier.equal constructor_identifier constructor_identifier' && equal field field'
     end
   | Injection { side; other_type; value }, Injection { side = side'; other_type = other_type'; value = value' } -> begin
       SumSide.equal side side' && Ast.Type.equal other_type other_type' && equal value value'
