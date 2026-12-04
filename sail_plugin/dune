@@ -16,6 +16,7 @@
         parsexp
         stdio
         monads
+        nanosail.common
         nanosail))
 
 (install

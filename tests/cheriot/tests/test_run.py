@@ -101,7 +101,7 @@ class ClassifyTranslationTests(unittest.TestCase):
 
     def test_uncaught_exception(self):
         log = ('Fatal error: exception Failure("configuration.sexp:3: unknown option foo")\n'
-               'Raised at Nanosail__ConfigurationFile.error in file "nanosail/ConfigurationFile.ml", line 46\n')
+               'Raised at Sail_katamaran_common__ConfigurationFile.error in file "common/ConfigurationFile.ml", line 46\n')
         self.assertEqual(run.classify_translation(2, log, False),
                          (False, 'uncaught exception: Failure("configuration.sexp:3: unknown option foo")'))
         with tempfile.TemporaryDirectory() as directory:

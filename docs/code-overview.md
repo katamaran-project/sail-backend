@@ -2,10 +2,11 @@
 
 ## Project Structure
 
-This repository contains three projects:
+This repository contains four projects:
 
 * `monads`: a small library providing a number of monads used by the Sail backend.
-* `nanosail`: relies on `monads` and contains all of the actual translation logic.
+* `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. `nanosail` opens it, so its modules are used by their own names.
+* `nanosail`: relies on `common` and `monads` and contains all of the actual translation logic.
 * `sail_plugin`: a very small project that imports `nanosail` and registers itself with Sail as a plugin.
 
 **Note regarding dependencies**
@@ -28,7 +29,7 @@ Where things are:
 
 * `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation, and lists the plugin's own rewrites, which run after Sail's.
 * `nanosail/SailRewrites/`: the plugin's own Sail-to-Sail rewrites: `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
-* `nanosail/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
+* `common/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
 * `nanosail/SailToNanosail/Translate/`: one translator per Sail construct. The largest is `Function.ml`, which turns Sail expressions into muSail statements and carries the expected type along.
   A loop becomes a recursive helper function (`statement_of_loop`); the `TranslationContext` collects the helpers of the function being translated, and `Translation.translate_definition_and_loop_functions` emits them before it.
   A parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on (`ParameterPatterns.ml`).
@@ -58,10 +59,10 @@ Where things are:
 * `nanosail/NanosailToMicrosail/`: prints the IR as Rocq; it decides nothing about the program. `Katamaran.ml` translates the program once (`musail`) and every template block prints from it: `Type.pp_ty`, `Expressions.pp_exp`, `Statements.pp_stm`, `ValueDefinitions`, `Registers`, `Types/`, `EqDec.ml`, `BaseModule.ml` and `ProgramModule/` (`FunDeclKit`, `FunDefKit`, `ForeignKit`). `FunctionCalls` only prints calls. `GenerationContext` (GC) only collects what printing produces: annotations, comments, the holes and their numbers, and failures with their Sail locations.
   With `preserve-file-structure`, `FileStructure.ml` decides which Sail file each function belongs to and which file in `Machine/` that becomes,
   and `ProgramModule.generate_files` splits the program into declarations, one file per Sail file, and the program module.
-* `nanosail/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).
+* `common/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).
 * `nanosail/Templates/`: replaces the `(*< ... >*)` blocks in templates; `Outputs.ml` defines what a block can generate (`base-translation`, `program-translation`, ...).
   `AdditionalFiles.ml` writes the files of `preserve-file-structure` that no template produces (`machine_decl.v`, `Machine/*.v`), once all templates are processed.
-* `nanosail/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
+* `common/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
 
 ## `Ast` Module
 

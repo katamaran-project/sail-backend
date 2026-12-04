@@ -1,0 +1,19 @@
+(include_subdirs qualified)
+
+(env
+ (dev
+  (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
+                    -warn-error -A))))    ;; Turn off fatal warnings
+
+;; What every part of the translator shares: the extensions of Base, documents and their printing, the
+;; configuration, logging, identifiers and the helpers for Sail's AST
+(library
+ (name sail_katamaran_common)
+ (public_name nanosail.common)
+ (preprocess (pps ppx_here))
+ (libraries base
+            stdio
+            libsail
+            pprint
+            parsexp
+            monads))
