@@ -1,6 +1,6 @@
 (*
 
-   This module was introduced to simplify testing and is not really important for the translation to muSail.
+   A testing aid: the tests compare ASTs after normalizing them. The translation does not use it.
 
    When comparing ASTs, it is standard to do this modulo alpha conversion, i.e.,
 
@@ -24,6 +24,7 @@
 
 *)
 
+open Nanosail
 open ExtBase
 
 
