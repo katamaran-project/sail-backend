@@ -29,12 +29,11 @@ let equal_callee (callee : callee) (callee' : callee) : bool =
   Identifier.equal callee.name callee'.name && List.equal Ast.NamedSizeArguments.equal callee.named_size_arguments callee'.named_size_arguments
 
 
-(* The value a match matches on *)
-type scrutinee =
-  | Variable  of Identifier.t   (* a variable: stm_exp (exp_var "x") *)
-  | Statement of t              (* the statement that computes it (see Ast.InlinedScrutinee) *)
-
-and t =
+(*
+   A match matches on a statement, matched: a variable, stm_exp (exp_var "x"), or the statement that computes
+   the matched value (see Ast.InlinedScrutinee).
+*)
+type t =
   | Expression    of Exp.t                                                                 (* stm_exp e *)
   | Call          of { callee : callee; arguments : Exp.t list }                           (* stm_call *)
   (* stm_foreign, of an extern that becomes a foreign function (see Ast.Extern) *)
@@ -53,14 +52,14 @@ and t =
   | ReadRegister  of Identifier.t                                                          (* stm_read_register *)
   | WriteRegister of { register_identifier : Identifier.t; written_value : Identifier.t }  (* stm_write_register *)
   | Assign        of { variable_identifier : Identifier.t; assigned_value : t }            (* stm_assign *)
-  | MatchList     of { scrutinee : scrutinee; when_nil : t; head : Identifier.t; tail : Identifier.t; when_cons : t }
-  | MatchProduct  of { scrutinee : scrutinee; first : Identifier.t; second : Identifier.t; body : t }
-  | MatchTuple    of { scrutinee : scrutinee; binders : Identifier.t list; body : t }
-  | If            of { condition : scrutinee; when_true : t; when_false : t }
-  | MatchEnum     of { scrutinee : scrutinee; enum_identifier : Identifier.t; cases : (Identifier.t * t) list }
+  | MatchList     of { matched : t; when_nil : t; head : Identifier.t; tail : Identifier.t; when_cons : t }
+  | MatchProduct  of { matched : t; first : Identifier.t; second : Identifier.t; body : t }
+  | MatchTuple    of { matched : t; binders : Identifier.t list; body : t }
+  | If            of { condition : t; when_true : t; when_false : t }
+  | MatchEnum     of { matched : t; enum_identifier : Identifier.t; cases : (Identifier.t * t) list }
   (* stm_match_union_alt_list, with each constructor's binders *)
-  | MatchUnion    of { scrutinee : scrutinee; tag : Exp.tag; cases : (Identifier.t * Identifier.t list * t) list }
-  | MatchSum      of { scrutinee : scrutinee; left_binder : Identifier.t; when_left : t; right_binder : Identifier.t; when_right : t }
+  | MatchUnion    of { matched : t; tag : Exp.tag; cases : (Identifier.t * Identifier.t list * t) list }
+  | MatchSum      of { matched : t; left_binder : Identifier.t; when_left : t; right_binder : Identifier.t; when_right : t }
   (* stm_match_record, with the (field, binder) pairs *)
   | MatchRecord   of { record : t; tag : Exp.tag; bindings : (Identifier.t * Identifier.t) list; body : t }
   | Fail          of { typ : Ast.Type.t; message : string }                               (* stm_fail *)
@@ -72,15 +71,8 @@ and t =
   | Failure       of string
 
 
-let rec equal_scrutinee (scrutinee : scrutinee) (scrutinee' : scrutinee) : bool =
-  match scrutinee, scrutinee' with
-  | Variable identifier, Variable identifier' -> Identifier.equal identifier identifier'
-  | Statement statement, Statement statement' -> equal statement statement'
-  | Variable _, _                             -> false
-  | Statement _, _                            -> false
-
 (* Locations are ignored: Located compares as the statement it wraps *)
-and equal (statement : t) (statement' : t) : bool =
+let rec equal (statement : t) (statement' : t) : bool =
   let identifiers = List.equal Identifier.equal
   in
   match statement, statement' with
@@ -109,32 +101,32 @@ and equal (statement : t) (statement' : t) : bool =
   | Assign { variable_identifier; assigned_value }, Assign { variable_identifier = variable_identifier'; assigned_value = assigned_value' } -> begin
       Identifier.equal variable_identifier variable_identifier' && equal assigned_value assigned_value'
     end
-  | MatchList { scrutinee; when_nil; head; tail; when_cons }, MatchList { scrutinee = scrutinee'; when_nil = when_nil'; head = head'; tail = tail'; when_cons = when_cons' } -> begin
-      equal_scrutinee scrutinee scrutinee' && equal when_nil when_nil' && Identifier.equal head head' && Identifier.equal tail tail' && equal when_cons when_cons'
+  | MatchList { matched; when_nil; head; tail; when_cons }, MatchList { matched = matched'; when_nil = when_nil'; head = head'; tail = tail'; when_cons = when_cons' } -> begin
+      equal matched matched' && equal when_nil when_nil' && Identifier.equal head head' && Identifier.equal tail tail' && equal when_cons when_cons'
     end
-  | MatchProduct { scrutinee; first; second; body }, MatchProduct { scrutinee = scrutinee'; first = first'; second = second'; body = body' } -> begin
-      equal_scrutinee scrutinee scrutinee' && Identifier.equal first first' && Identifier.equal second second' && equal body body'
+  | MatchProduct { matched; first; second; body }, MatchProduct { matched = matched'; first = first'; second = second'; body = body' } -> begin
+      equal matched matched' && Identifier.equal first first' && Identifier.equal second second' && equal body body'
     end
-  | MatchTuple { scrutinee; binders; body }, MatchTuple { scrutinee = scrutinee'; binders = binders'; body = body' } -> begin
-      equal_scrutinee scrutinee scrutinee' && identifiers binders binders' && equal body body'
+  | MatchTuple { matched; binders; body }, MatchTuple { matched = matched'; binders = binders'; body = body' } -> begin
+      equal matched matched' && identifiers binders binders' && equal body body'
     end
   | If { condition; when_true; when_false }, If { condition = condition'; when_true = when_true'; when_false = when_false' } -> begin
-      equal_scrutinee condition condition' && equal when_true when_true' && equal when_false when_false'
+      equal condition condition' && equal when_true when_true' && equal when_false when_false'
     end
-  | MatchEnum { scrutinee; enum_identifier; cases }, MatchEnum { scrutinee = scrutinee'; enum_identifier = enum_identifier'; cases = cases' } -> begin
-      equal_scrutinee scrutinee scrutinee'
+  | MatchEnum { matched; enum_identifier; cases }, MatchEnum { matched = matched'; enum_identifier = enum_identifier'; cases = cases' } -> begin
+      equal matched matched'
       && Identifier.equal enum_identifier enum_identifier'
       && List.equal (fun (constructor, clause) (constructor', clause') -> Identifier.equal constructor constructor' && equal clause clause') cases cases'
     end
-  | MatchUnion { scrutinee; tag; cases }, MatchUnion { scrutinee = scrutinee'; tag = tag'; cases = cases' } -> begin
+  | MatchUnion { matched; tag; cases }, MatchUnion { matched = matched'; tag = tag'; cases = cases' } -> begin
       let equal_case (constructor, binders, clause) (constructor', binders', clause') =
         Identifier.equal constructor constructor' && identifiers binders binders' && equal clause clause'
       in
-      equal_scrutinee scrutinee scrutinee' && Exp.equal_tag tag tag' && List.equal equal_case cases cases'
+      equal matched matched' && Exp.equal_tag tag tag' && List.equal equal_case cases cases'
     end
-  | MatchSum { scrutinee; left_binder; when_left; right_binder; when_right },
-    MatchSum { scrutinee = scrutinee'; left_binder = left_binder'; when_left = when_left'; right_binder = right_binder'; when_right = when_right' } -> begin
-      equal_scrutinee scrutinee scrutinee'
+  | MatchSum { matched; left_binder; when_left; right_binder; when_right },
+    MatchSum { matched = matched'; left_binder = left_binder'; when_left = when_left'; right_binder = right_binder'; when_right = when_right' } -> begin
+      equal matched matched'
       && Identifier.equal left_binder left_binder' && equal when_left when_left'
       && Identifier.equal right_binder right_binder' && equal when_right when_right'
     end
@@ -188,10 +180,8 @@ let rec to_string (statement : t) : string =
   let arguments_to_string (arguments : Exp.t list) : string =
     String.concat ~sep:", " @@ List.map arguments ~f:Exp.to_string
   in
-  let scrutinee_to_string (scrutinee : scrutinee) : string =
-    match scrutinee with
-    | Variable variable   -> identifier variable
-    | Statement statement -> Printf.sprintf "(%s)" (to_string statement)
+  let matched_to_string (matched : t) : string =
+    Printf.sprintf "(%s)" (to_string matched)
   in
   match statement with
   | Expression expression -> Exp.to_string expression
@@ -213,28 +203,28 @@ let rec to_string (statement : t) : string =
   | ReadRegister register -> Printf.sprintf "read %s" (identifier register)
   | WriteRegister { register_identifier; written_value } -> Printf.sprintf "write %s := %s" (identifier register_identifier) (identifier written_value)
   | Assign { variable_identifier; assigned_value } -> Printf.sprintf "%s := %s" (identifier variable_identifier) (to_string assigned_value)
-  | MatchList { scrutinee; when_nil; head; tail; when_cons } -> begin
-      Printf.sprintf "match %s { [] => %s, %s :: %s => %s }" (scrutinee_to_string scrutinee) (to_string when_nil) (identifier head) (identifier tail) (to_string when_cons)
+  | MatchList { matched; when_nil; head; tail; when_cons } -> begin
+      Printf.sprintf "match %s { [] => %s, %s :: %s => %s }" (matched_to_string matched) (to_string when_nil) (identifier head) (identifier tail) (to_string when_cons)
     end
-  | MatchProduct { scrutinee; first; second; body } -> begin
-      Printf.sprintf "match %s { (%s, %s) => %s }" (scrutinee_to_string scrutinee) (identifier first) (identifier second) (to_string body)
+  | MatchProduct { matched; first; second; body } -> begin
+      Printf.sprintf "match %s { (%s, %s) => %s }" (matched_to_string matched) (identifier first) (identifier second) (to_string body)
     end
-  | MatchTuple { scrutinee; binders; body } -> Printf.sprintf "match %s { (%s) => %s }" (scrutinee_to_string scrutinee) (identifiers binders) (to_string body)
-  | If { condition; when_true; when_false } -> Printf.sprintf "if %s then %s else %s" (scrutinee_to_string condition) (to_string when_true) (to_string when_false)
-  | MatchEnum { scrutinee; enum_identifier; cases } -> begin
+  | MatchTuple { matched; binders; body } -> Printf.sprintf "match %s { (%s) => %s }" (matched_to_string matched) (identifiers binders) (to_string body)
+  | If { condition; when_true; when_false } -> Printf.sprintf "if %s then %s else %s" (matched_to_string condition) (to_string when_true) (to_string when_false)
+  | MatchEnum { matched; enum_identifier; cases } -> begin
       let case (constructor, clause) = Printf.sprintf "%s => %s" (identifier constructor) (to_string clause)
       in
-      Printf.sprintf "match %s : %s { %s }" (scrutinee_to_string scrutinee) (identifier enum_identifier) (String.concat ~sep:", " @@ List.map cases ~f:case)
+      Printf.sprintf "match %s : %s { %s }" (matched_to_string matched) (identifier enum_identifier) (String.concat ~sep:", " @@ List.map cases ~f:case)
     end
-  | MatchUnion { scrutinee; tag; cases } -> begin
+  | MatchUnion { matched; tag; cases } -> begin
       let case (constructor, binders, clause) = Printf.sprintf "%s(%s) => %s" (identifier constructor) (identifiers binders) (to_string clause)
       in
       Printf.sprintf "match %s : %s[%s] { %s }"
-        (scrutinee_to_string scrutinee) (identifier tag.type_identifier) (identifiers tag.parameters) (String.concat ~sep:", " @@ List.map cases ~f:case)
+        (matched_to_string matched) (identifier tag.type_identifier) (identifiers tag.parameters) (String.concat ~sep:", " @@ List.map cases ~f:case)
     end
-  | MatchSum { scrutinee; left_binder; when_left; right_binder; when_right } -> begin
+  | MatchSum { matched; left_binder; when_left; right_binder; when_right } -> begin
       Printf.sprintf "match %s { inl %s => %s, inr %s => %s }"
-        (scrutinee_to_string scrutinee) (identifier left_binder) (to_string when_left) (identifier right_binder) (to_string when_right)
+        (matched_to_string matched) (identifier left_binder) (to_string when_left) (identifier right_binder) (to_string when_right)
     end
   | MatchRecord { record; tag; bindings; body } -> begin
       let binding (field, binder) = Printf.sprintf "%s = %s" (identifier field) (identifier binder)

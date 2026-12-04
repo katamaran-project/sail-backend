@@ -239,7 +239,7 @@ let test_scopes =
           binder = id "n";
           typ    = Int None;
           bound  = Expression (Int (Z.of_int 8));
-          body   = MatchProduct { scrutinee = Variable (id "p"); first = id "n"; second = id "m"; body = ones_unknown };
+          body   = MatchProduct { matched = Expression (Variable (id "p")); first = id "n"; second = id "m"; body = ones_unknown };
         });
 
     test_statement "let n = 8 in let n = sail_ones(n) in ...: the bound statement sees the outer n"
@@ -289,7 +289,7 @@ let test_statements =
   "statements" >::: [
     test_statement "let e = g() in match e { A => f(), B => h() } matches on g(): the let is left out"
       (let_in ~typ:(Enum (id "E")) "e" (call "g" []) (enum_match "e" [ ("A", call "f" []); ("B", call "h" []) ]))
-      (MatchEnum { scrutinee = Statement (stm_call "g" []); enum_identifier = id "E"; cases = [ (id "A", stm_call "f" []); (id "B", stm_call "h" []) ] });
+      (MatchEnum { matched = stm_call "g" []; enum_identifier = id "E"; cases = [ (id "A", stm_call "f" []); (id "B", stm_call "h" []) ] });
 
     test_statement "let e = g() in match e { A => e, B => h() } keeps the let: a case uses e"
       (let_in ~typ:(Enum (id "E")) "e" (call "g" []) (enum_match "e" [ ("A", Expression (Variable (id "e", Enum (id "E")))); ("B", call "h" []) ]))
@@ -297,7 +297,7 @@ let test_statements =
           binder = id "e";
           typ    = Enum (id "E");
           bound  = stm_call "g" [];
-          body   = MatchEnum { scrutinee = Variable (id "e"); enum_identifier = id "E"; cases = [ (id "A", Expression (Variable (id "e"))); (id "B", stm_call "h" []) ] };
+          body   = MatchEnum { matched = Expression (Variable (id "e")); enum_identifier = id "E"; cases = [ (id "A", Expression (Variable (id "e"))); (id "B", stm_call "h" []) ] };
         });
 
     test_statement "match u { () => f() } on unit is f()"
@@ -306,7 +306,7 @@ let test_statements =
 
     test_statement "match x { C(a) => f() } of the family U has U's parameter in its tag"
       (Match (MatchVariant { matched = id "x"; matched_type = id "U"; cases = Identifier.Map.of_alist_exn [ (id "C", ([ id "a" ], call "f" [])) ] }))
-      (MatchUnion { scrutinee = Variable (id "x"); tag = { type_identifier = id "U"; parameters = [ id "kid__n" ] }; cases = [ (id "C", [ id "a" ], stm_call "f" []) ] });
+      (MatchUnion { matched = Expression (Variable (id "x")); tag = { type_identifier = id "U"; parameters = [ id "kid__n" ] }; cases = [ (id "C", [ id "a" ], stm_call "f" []) ] });
 
     test_statement "match x { C(a) => f() } of W, defined twice: the translation fails"
       (Match (MatchVariant { matched = id "x"; matched_type = id "W"; cases = Identifier.Map.of_alist_exn [ (id "C", ([ id "a" ], call "f" [])) ] }))
@@ -338,23 +338,18 @@ let test_statements =
 *)
 let test_foreign_calls_agree =
   let rec foreign_calls (statement : Stm.t) : string list =
-    let of_scrutinee (scrutinee : Stm.scrutinee) : string list =
-      match scrutinee with
-      | Variable _          -> []
-      | Statement statement -> foreign_calls statement
-    in
     match statement with
     | ForeignCall { foreign_function; _ }                     -> [ Identifier.to_string foreign_function ]
     | Let { bound; body; _ }                                  -> foreign_calls bound @ foreign_calls body
     | Sequence { left; right; _ }                             -> foreign_calls left @ foreign_calls right
     | Assign { assigned_value; _ }                            -> foreign_calls assigned_value
-    | MatchList { scrutinee; when_nil; when_cons; _ }         -> of_scrutinee scrutinee @ foreign_calls when_nil @ foreign_calls when_cons
-    | MatchProduct { scrutinee; body; _ }                     -> of_scrutinee scrutinee @ foreign_calls body
-    | MatchTuple { scrutinee; body; _ }                       -> of_scrutinee scrutinee @ foreign_calls body
-    | If { condition; when_true; when_false }                 -> of_scrutinee condition @ foreign_calls when_true @ foreign_calls when_false
-    | MatchEnum { scrutinee; cases; _ }                       -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, clause) -> foreign_calls clause)
-    | MatchUnion { scrutinee; cases; _ }                      -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, _, clause) -> foreign_calls clause)
-    | MatchSum { scrutinee; when_left; when_right; _ }        -> of_scrutinee scrutinee @ foreign_calls when_left @ foreign_calls when_right
+    | MatchList { matched; when_nil; when_cons; _ }         -> foreign_calls matched @ foreign_calls when_nil @ foreign_calls when_cons
+    | MatchProduct { matched; body; _ }                     -> foreign_calls matched @ foreign_calls body
+    | MatchTuple { matched; body; _ }                       -> foreign_calls matched @ foreign_calls body
+    | If { condition; when_true; when_false }                 -> foreign_calls condition @ foreign_calls when_true @ foreign_calls when_false
+    | MatchEnum { matched; cases; _ }                       -> foreign_calls matched @ List.concat_map cases ~f:(fun (_, clause) -> foreign_calls clause)
+    | MatchUnion { matched; cases; _ }                      -> foreign_calls matched @ List.concat_map cases ~f:(fun (_, _, clause) -> foreign_calls clause)
+    | MatchSum { matched; when_left; when_right; _ }        -> foreign_calls matched @ foreign_calls when_left @ foreign_calls when_right
     | MatchRecord { record; body; _ }                         -> foreign_calls record @ foreign_calls body
     | Specialize { body; _ }                                  -> foreign_calls body
     | Located { statement; _ }                                -> foreign_calls statement

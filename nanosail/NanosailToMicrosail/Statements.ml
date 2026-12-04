@@ -29,13 +29,13 @@ let pp_tag (reified_name : Ast.Identifier.t -> Ast.Identifier.t) (tag : MuSailIR
 
 *)
 let rec pp_match_list
-    ~(scrutinee : Stm.scrutinee)
-    ~(when_nil  : Stm.t        )
+    ~(matched   : Stm.t           )
+    ~(when_nil  : Stm.t           )
     ~(head      : Ast.Identifier.t)
     ~(tail      : Ast.Identifier.t)
-    ~(when_cons : Stm.t        ) : PP.t GC.t
+    ~(when_cons : Stm.t           ) : PP.t GC.t
   =
-  let* pp_matched   = pp_scrutinee scrutinee
+  let* pp_matched   = parenthesize @@ pp_stm matched
   and* pp_when_nil  = parenthesize @@ pp_stm when_nil
   and* pp_when_cons = parenthesize @@ pp_stm when_cons
   in
@@ -54,12 +54,12 @@ let rec pp_match_list
   end
 
 and pp_match_product
-    ~(scrutinee : Stm.scrutinee   )
-    ~(first     : Ast.Identifier.t)
-    ~(second    : Ast.Identifier.t)
-    ~(body      : Stm.t           ) : PP.t GC.t
+    ~(matched : Stm.t           )
+    ~(first   : Ast.Identifier.t)
+    ~(second  : Ast.Identifier.t)
+    ~(body    : Stm.t           ) : PP.t GC.t
   =
-  let* pp_matched = pp_scrutinee scrutinee
+  let* pp_matched = parenthesize @@ pp_stm matched
   and* pp_body    = parenthesize @@ pp_stm body
   in
   let pp_id_fst = PP.(surround dquotes) (Identifier.pp first)
@@ -76,11 +76,11 @@ and pp_match_product
     end
 
 and pp_match_tuple
-    ~(scrutinee : Stm.scrutinee        )
-    ~(binders   : Ast.Identifier.t list)
-    ~(body      : Stm.t                ) : PP.t GC.t
+    ~(matched : Stm.t                )
+    ~(binders : Ast.Identifier.t list)
+    ~(body    : Stm.t                ) : PP.t GC.t
   =
-  let* pp_matched = pp_scrutinee scrutinee
+  let* pp_matched = parenthesize @@ pp_stm matched
   and* pp_body    = parenthesize @@ pp_stm body
   in
   let pp_binders : PP.t list =
@@ -96,11 +96,11 @@ and pp_match_tuple
   end
 
 and pp_if
-    ~(condition  : Stm.scrutinee)
-    ~(when_true  : Stm.t        )
-    ~(when_false : Stm.t        ) : PP.t GC.t
+    ~(condition  : Stm.t)
+    ~(when_true  : Stm.t)
+    ~(when_false : Stm.t) : PP.t GC.t
   =
-  let* pp_condition  = pp_scrutinee condition
+  let* pp_condition  = parenthesize @@ pp_stm condition
   and* pp_when_true  = pp_stm when_true
   and* pp_when_false = pp_stm when_false
   in
@@ -122,8 +122,8 @@ and pp_if
    - ugly printed using the raw pp_match_enum
 *)
 and pp_match_enum
-    ~(scrutinee       : Stm.scrutinee                 )
-    ~(enum_identifier : Ast.Identifier.t              )
+    ~(matched         : Stm.t                          )
+    ~(enum_identifier : Ast.Identifier.t               )
     ~(cases           : (Ast.Identifier.t * Stm.t) list) : PP.t GC.t
   =
   (*
@@ -133,7 +133,7 @@ and pp_match_enum
     PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_enum_name enum_identifier
   in
   (* Statement whose value is being matched, in parentheses *)
-  let* pp_matched_statement = pp_scrutinee scrutinee
+  let* pp_matched_statement = parenthesize @@ pp_stm matched
   in
   (*
      Translates match statement using muSail's special notation.
@@ -314,11 +314,11 @@ and pp_match_enum
                             Logic.I
 *)
 and pp_match_union
-    ~(scrutinee : Stm.scrutinee                                   )
-    ~(tag       : MuSailIR.Exp.tag                                )
-    ~(cases     : (Ast.Identifier.t * Ast.Identifier.t list * Stm.t) list) : PP.t GC.t
+    ~(matched : Stm.t                                                  )
+    ~(tag     : MuSailIR.Exp.tag                                       )
+    ~(cases   : (Ast.Identifier.t * Ast.Identifier.t list * Stm.t) list) : PP.t GC.t
   =
-  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ pp_scrutinee scrutinee
+  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ parenthesize @@ pp_stm matched
   in
   (* Reified union type *)
   let pp_matched_type = PP.annotate [%here] @@ pp_tag Identifier.reified_variant_name tag
@@ -352,13 +352,13 @@ and pp_match_union
 
 
 and pp_match_sum
-    ~(scrutinee    : Stm.scrutinee   )
+    ~(matched      : Stm.t           )
     ~(left_binder  : Ast.Identifier.t)
     ~(when_left    : Stm.t           )
     ~(right_binder : Ast.Identifier.t)
     ~(when_right   : Stm.t           ) : PP.t GC.t
   =
-  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ pp_scrutinee scrutinee
+  let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ parenthesize @@ pp_stm matched
   in
   let pp_case (binder : Ast.Identifier.t) (clause : Stm.t) : (PP.t * PP.t) GC.t =
     let* pp_clause = parenthesize @@ pp_stm clause
@@ -378,16 +378,6 @@ and pp_match_sum
         ~when_right:pp_when_right
     end
   end
-
-
-(*
-   The statement a match matches on, in parentheses: the matched variable, or the statement that computes
-   it (see Ast.InlinedScrutinee).
-*)
-and pp_scrutinee (scrutinee : Stm.scrutinee) : PP.t GC.t =
-  match scrutinee with
-  | Variable matched    -> GC.return @@ PP.(surround parens) @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_variable @@ Identifier.pp matched
-  | Statement statement -> parenthesize @@ pp_stm statement
 
 
 (* A call, a foreign call or a builtin, in the context "call to <name>" for failures *)
@@ -498,10 +488,10 @@ and pp_assign_variable
 
 
 and pp_match_record
-      ~(record   : Stm.t                                       )
-      ~(tag      : MuSailIR.Exp.tag                            )
-      ~(bindings : (Ast.Identifier.t * Ast.Identifier.t) list )
-      ~(body     : Stm.t                                       ) : PP.t GC.t
+      ~(record   : Stm.t                                     )
+      ~(tag      : MuSailIR.Exp.tag                          )
+      ~(bindings : (Ast.Identifier.t * Ast.Identifier.t) list)
+      ~(body     : Stm.t                                     ) : PP.t GC.t
   =
   let pp_matched_type =
     pp_tag Identifier.reified_record_name tag
@@ -688,13 +678,13 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | ReadRegister register_identifier                                       -> pp_read_register register_identifier
     | WriteRegister { register_identifier; written_value }                   -> pp_write_register_statement ~register_identifier ~written_value
     | Assign { variable_identifier; assigned_value }                         -> pp_assign_variable ~variable_identifier ~assigned_value
-    | MatchList { scrutinee; when_nil; head; tail; when_cons }               -> pp_match_list ~scrutinee ~when_nil ~head ~tail ~when_cons
-    | MatchProduct { scrutinee; first; second; body }                        -> pp_match_product ~scrutinee ~first ~second ~body
-    | MatchTuple { scrutinee; binders; body }                                -> pp_match_tuple ~scrutinee ~binders ~body
+    | MatchList { matched; when_nil; head; tail; when_cons }                 -> pp_match_list ~matched ~when_nil ~head ~tail ~when_cons
+    | MatchProduct { matched; first; second; body }                          -> pp_match_product ~matched ~first ~second ~body
+    | MatchTuple { matched; binders; body }                                  -> pp_match_tuple ~matched ~binders ~body
     | If { condition; when_true; when_false }                                -> pp_if ~condition ~when_true ~when_false
-    | MatchEnum { scrutinee; enum_identifier; cases }                        -> pp_match_enum ~scrutinee ~enum_identifier ~cases
-    | MatchUnion { scrutinee; tag; cases }                                   -> pp_match_union ~scrutinee ~tag ~cases
-    | MatchSum { scrutinee; left_binder; when_left; right_binder; when_right } -> pp_match_sum ~scrutinee ~left_binder ~when_left ~right_binder ~when_right
+    | MatchEnum { matched; enum_identifier; cases }                          -> pp_match_enum ~matched ~enum_identifier ~cases
+    | MatchUnion { matched; tag; cases }                                     -> pp_match_union ~matched ~tag ~cases
+    | MatchSum { matched; left_binder; when_left; right_binder; when_right } -> pp_match_sum ~matched ~left_binder ~when_left ~right_binder ~when_right
     | MatchRecord { record; tag; bindings; body }                            -> pp_match_record ~record ~tag ~bindings ~body
     | Fail { typ; message }                                                  -> pp_fail typ message
     | Unconstrained typ                                                      -> pp_unconstrained typ

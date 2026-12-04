@@ -293,7 +293,7 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
    as Ast.CompileTimeIntegers.calls_of_body.
 
    It also decides:
-   - a let that only names a match's scrutinee disappears: the match is on the bound statement
+   - a let that only names the value a match matches on disappears: the match is on the bound statement
      (see Ast.InlinedScrutinee);
    - a match on unit is its only case;
    - a sequence whose discarded value has a type that nothing determines gives it the type unit;
@@ -315,7 +315,7 @@ let rec of_statement
       let bound = translate binding_statement
       in
       match Ast.InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
-      | Some match_pattern -> of_match ~context ~scope ~scrutinee:(Some bound) match_pattern
+      | Some match_pattern -> of_match ~context ~scope ~matched:(Some bound) match_pattern
       | None -> begin
           let value = Ast.CompileTimeIntegers.of_let_binder ~scope ~top_level:context.top_level_integers ~binder ~binding_statement ~body_statement
           in
@@ -325,7 +325,7 @@ let rec of_statement
           Let { binder; typ = binding_statement_type; bound; body }
         end
     end
-  | Match match_pattern -> of_match ~context ~scope ~scrutinee:None match_pattern
+  | Match match_pattern -> of_match ~context ~scope ~matched:None match_pattern
   | Seq (left_statement, right_statement) -> begin
       let left  = translate left_statement
       and right = translate right_statement
@@ -361,42 +361,42 @@ let rec of_statement
   | Try _   -> Failure "try left in a translated function"
 
 
-(* A match, on the given scrutinee (see Ast.InlinedScrutinee), or on its matched variable if None *)
+(* A match, on the given statement (see Ast.InlinedScrutinee), or on its matched variable if None *)
 and of_match
     ~(context       : context                      )
     ~(scope         : Ast.CompileTimeIntegers.scope)
-    ~(scrutinee     : Stm.t option                 )
+    ~(matched       : Stm.t option                 )
     (match_pattern  : Ast.Statement.match_pattern  ) : Stm.t
   =
   let translate ?(binders : Identifier.t list = []) (statement : Ast.Statement.t) : Stm.t =
     of_statement ~context ~scope:(Ast.CompileTimeIntegers.bind_unknown scope binders) statement
   in
-  let scrutinee : Stm.scrutinee =
-    match scrutinee with
-    | Some statement -> Statement statement
-    | None           -> Variable (Ast.InlinedScrutinee.matched_variable match_pattern)
+  let matched : Stm.t =
+    match matched with
+    | Some statement -> statement
+    | None           -> Expression (Variable (Ast.InlinedScrutinee.matched_variable match_pattern))
   in
   match match_pattern with
   | MatchList { when_nil; when_cons = (head, tail, when_cons); _ } -> begin
-      MatchList { scrutinee; when_nil = translate when_nil; head; tail; when_cons = translate ~binders:[ head; tail ] when_cons }
+      MatchList { matched; when_nil = translate when_nil; head; tail; when_cons = translate ~binders:[ head; tail ] when_cons }
     end
-  | MatchProduct { id_fst; id_snd; body; _ } -> MatchProduct { scrutinee; first = id_fst; second = id_snd; body = translate ~binders:[ id_fst; id_snd ] body }
+  | MatchProduct { id_fst; id_snd; body; _ } -> MatchProduct { matched; first = id_fst; second = id_snd; body = translate ~binders:[ id_fst; id_snd ] body }
   | MatchTuple { binders; body; _ } -> begin
       let binders = List.map binders ~f:fst
       in
-      MatchTuple { scrutinee; binders; body = translate ~binders body }
+      MatchTuple { matched; binders; body = translate ~binders body }
     end
-  | MatchBool { when_true; when_false; _ } -> If { condition = scrutinee; when_true = translate when_true; when_false = translate when_false }
+  | MatchBool { when_true; when_false; _ } -> If { condition = matched; when_true = translate when_true; when_false = translate when_false }
   | MatchEnum { matched_type; cases; _ } -> begin
       if
         Identifier.equal matched_type (Identifier.mk "unit")
       then
-        (* a match on unit is its only case; Ast.InlinedScrutinee never gives it a scrutinee *)
+        (* a match on unit is its only case; Ast.InlinedScrutinee never gives it a statement to match on *)
         match Identifier.Map.data cases with
         | [ clause ] -> translate clause
         | _          -> Failure "expected exactly one case for unit-typed matches"
       else
-        MatchEnum { scrutinee; enum_identifier = matched_type; cases = List.map (Identifier.Map.to_alist cases) ~f:(fun (constructor, clause) -> (constructor, translate clause)) }
+        MatchEnum { matched; enum_identifier = matched_type; cases = List.map (Identifier.Map.to_alist cases) ~f:(fun (constructor, clause) -> (constructor, translate clause)) }
     end
   | MatchVariant { matched_type; cases; _ } -> begin
       match context.union_parameters matched_type with
@@ -405,12 +405,12 @@ and of_match
           let cases =
             List.map (Identifier.Map.to_alist cases) ~f:(fun (constructor, (binders, clause)) -> (constructor, binders, translate ~binders clause))
           in
-          MatchUnion { scrutinee; tag = { type_identifier = matched_type; parameters }; cases }
+          MatchUnion { matched; tag = { type_identifier = matched_type; parameters }; cases }
         end
     end
   | MatchSum { when_left = (left_binder, when_left); when_right = (right_binder, when_right); _ } -> begin
       MatchSum {
-        scrutinee;
+        matched;
         left_binder;
         when_left  = translate ~binders:[ left_binder ] when_left;
         right_binder;
