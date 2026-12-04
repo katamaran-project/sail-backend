@@ -41,6 +41,7 @@ Where things are:
   `Extern.ml` decides which externs of the program can become foreign functions (a `FunX` constructor), computed once per program; which of them do depends on the calls (`NanosailToMicrosail/ForeignFunctions.ml`).
   `Sizes.ml` decides what a size (a bitvector width, a vector length, a family index, a named size argument) becomes before it is printed: numeric type abbreviations inlined (with `inline-definitions-in-notations`) and, inside a function, which sizes are holes (an unbound size variable, a division of one).
   `Bitvector.ml` decides how a bitvector expression `[b, 0b1, 0b0, c]` is built: one literal if every bit is known, otherwise runs of known bits (`0b10`) and the other elements, which `Expressions.pp_bitvector` concatenates with `bop.bvapp`.
+  `ValueNames.ml` decides the Rocq names of the top-level values (Sail lets), once per program: a value that shares its name with a type gets `_value` (`width_value` next to `type width`), because Rocq has one namespace; a name that two types have is an error.
   `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`).
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
   `EqDecPlan.ml` decides which EqDec instance each type gets (numbered, via its tag, or `Derive EqDec` with `NoConfusion`) and how the tag types are compared; `EqDec.ml` and `Katamaran.ml` print them.

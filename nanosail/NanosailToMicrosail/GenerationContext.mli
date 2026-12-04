@@ -77,5 +77,8 @@ val get_externs : Ast.Extern.table t
 (* The numeric type abbreviations of the program (see Ast.Sizes.inline), computed once *)
 val get_numeric_abbreviations : Ast.Sizes.abbreviations t
 
+(* The Rocq names of the program's top-level values that are renamed (see Ast.ValueNames), computed once *)
+val get_value_names : Ast.ValueNames.t t
+
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t

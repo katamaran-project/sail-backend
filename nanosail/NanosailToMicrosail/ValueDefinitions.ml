@@ -65,26 +65,13 @@ let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
     end
 
 
-(*
-   Name of the Rocq definition of a top-level value (a Sail let).
-
-   Sail has separate namespaces for types and values, Rocq has one.
-   CHERIoT defines constants twice, as a type and as a value of the same name:
-
-     type cap_addr_width : Int = xlen
-     let cap_addr_width = sizeof(cap_addr_width)
-
-   The type keeps its name, because types refer to it (bv (cap_addr_width + 1)),
-   and the value's definition gets the suffix _value (cap_addr_width_value).
-   Values that share no name with a type keep their name.
-*)
+(* Name of the Rocq definition of a top-level value (a Sail let): width_value if a type is also named width (see Ast.ValueNames) *)
 let rocq_name_of_top_level_value (identifier : Ast.Identifier.t) : Ast.Identifier.t GC.t =
-  let* type_definition =
-    GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_anything_named identifier)
+  let* value_names = GC.get_value_names
   in
-  match type_definition with
-  | Some _ -> GC.return @@ Ast.Identifier.add_suffix "_value" identifier
-  | None   -> GC.return identifier
+  match Ast.ValueNames.rocq_name value_names identifier with
+  | Ok rocq_name                -> GC.return rocq_name
+  | Error (AmbiguousName _)     -> GC.fail [%here] "expected exactly one matching definition"
 
 
 let pp_value_definition (value_definition : Ast.Definition.Value.t) : PP.t GC.t =

@@ -37,6 +37,8 @@ type state          = {
   externs               : Ast.Extern.table Lazy.t     ;
   (* The numeric type abbreviations of the program, computed when first needed (see Ast.Sizes.inline) *)
   numeric_abbreviations : Ast.Sizes.abbreviations Lazy.t;
+  (* The Rocq names of the program's top-level values that are renamed, computed when first needed (see Ast.ValueNames) *)
+  value_names           : Ast.ValueNames.t Lazy.t     ;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -72,6 +74,8 @@ let externs : (state, Ast.Extern.table Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.externs), (fun s x -> { s with externs = x }))
 let numeric_abbreviations : (state, Ast.Sizes.abbreviations Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.numeric_abbreviations), (fun s x -> { s with numeric_abbreviations = x }))
+let value_names : (state, Ast.ValueNames.t Lazy.t) Monads.Accessors.accessor =
+  ((fun s -> s.value_names), (fun s x -> { s with value_names = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -100,6 +104,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     signatures            = Ast.Signatures.of_program program;
     externs               = lazy (Ast.Extern.table_of_program program);
     numeric_abbreviations = lazy (Ast.Sizes.abbreviations_of_program program);
+    value_names           = lazy (Ast.ValueNames.of_program program);
   }
 
 
@@ -691,6 +696,12 @@ let get_numeric_abbreviations : Ast.Sizes.abbreviations t =
   let* numeric_abbreviations = get numeric_abbreviations
   in
   return (Lazy.force numeric_abbreviations)
+
+
+let get_value_names : Ast.ValueNames.t t =
+  let* value_names = get value_names
+  in
+  return (Lazy.force value_names)
 
 
 (*
