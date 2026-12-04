@@ -5,7 +5,7 @@
 
      val emod_int = pure {ocaml: "modulus", ..., _: "emod_int"} : (int, int) -> int
 
-   A call to an extern is translated in one of two ways (see FunctionCalls.translate_extern_call):
+   A call to an extern is translated in one of two ways (see MuSailIR.Translation.of_call):
 
    * If the extern corresponds to a muSail operation (a shift, a slice, bitvector subtraction,
      equality, ...), the call becomes that operation.
@@ -58,7 +58,7 @@ let implicit_parameters (foreign_function : t) : (Ast.Identifier.t * Ast.Kind.t)
    The default semantics of the externs of Sail's library with a well-known meaning, by binding key.
    The terms refer to the arguments as arg1, arg2, ...; see Configuration's foreign-function-semantics.
    Some of these externs become muSail operations when their arguments allow it
-   (FunctionCalls.translate_extern_call); the semantics covers the other calls.
+   (MuSailIR.Translation.of_call); the semantics covers the other calls.
 *)
 let default_semantics (foreign_function : t) : Semantics.t =
   let given (term : string) : Semantics.t = Semantics.Given term

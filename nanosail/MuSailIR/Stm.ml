@@ -5,13 +5,28 @@
      let x = f(4) in x + 1     becomes   Let { binder = x; typ = int; bound = Call f(4); body = Expression (x + 1) }
                                printed   stm_let "x" ty.int (call f (exp_int 4%Z)) (stm_exp (...))
 
-   Calls and Specialize are not translated yet: a call keeps its nanosail arguments, with the compile-time
-   integers in scope where it is (see Ast.CompileTimeIntegers), and a Specialize keeps what
-   Ast.Specialization needs. Types are still nanosail's (Ast.Type.t).
+   A call is a call, a foreign call or a builtin; a builtin keeps what Ast.BuiltinCalls decided, and a
+   Specialize what Ast.Specialization needs. Types are still nanosail's (Ast.Type.t).
 *)
 open ExtBase
 
 module Identifier = Ast.Identifier
+
+
+(*
+   The callee of a call to a function of the program: its name and the size variables that the call passes
+   by name (see Ast.NamedSizeArguments):
+
+     read                                  no named size arguments
+     (read (kid__p := 16) (kid__n := 2))   two named size arguments
+*)
+type callee = {
+  name                 : Identifier.t;
+  named_size_arguments : Ast.NamedSizeArguments.t list;
+}
+
+let equal_callee (callee : callee) (callee' : callee) : bool =
+  Identifier.equal callee.name callee'.name && List.equal Ast.NamedSizeArguments.equal callee.named_size_arguments callee'.named_size_arguments
 
 
 (* The value a match matches on *)
@@ -21,8 +36,14 @@ type scrutinee =
 
 and t =
   | Expression    of Exp.t                                                                 (* stm_exp e *)
-  (* a call, still in nanosail, with the compile-time integers known where it is *)
-  | Call          of { function_identifier : Identifier.t; arguments : Ast.Expression.t list; known_integers : Ast.CompileTimeIntegers.scope }
+  | Call          of { callee : callee; arguments : Exp.t list }                           (* stm_call *)
+  (* stm_foreign, of an extern that becomes a foreign function (see Ast.Extern) *)
+  | ForeignCall   of { foreign_function : Identifier.t; arguments : Exp.t list }
+  (*
+     A call to a builtin, as Ast.BuiltinCalls decides it (never a ForeignCall or a Call: those are the nodes
+     above), with the call's arguments
+  *)
+  | Builtin       of { function_identifier : Identifier.t; arguments : Exp.t list; call : Ast.BuiltinCalls.t }
   | Let           of { binder : Identifier.t; typ : Ast.Type.t; bound : t; body : t }      (* stm_let *)
   (*
      stm_seq; with discarded_type when nothing determines the type of the left statement's value, which is
@@ -66,10 +87,14 @@ and equal (statement : t) (statement' : t) : bool =
   | Located { statement; _ }, _ -> equal statement statement'
   | _, Located { statement = statement'; _ } -> equal statement statement'
   | Expression expression, Expression expression' -> Exp.equal expression expression'
-  | Call { function_identifier; arguments; known_integers }, Call { function_identifier = function_identifier'; arguments = arguments'; known_integers = known_integers' } -> begin
-      Identifier.equal function_identifier function_identifier'
-      && List.equal Ast.Expression.equal arguments arguments'
-      && Identifier.Map.equal (Option.equal Z.equal) known_integers known_integers'
+  | Call { callee; arguments }, Call { callee = callee'; arguments = arguments' } -> begin
+      equal_callee callee callee' && List.equal Exp.equal arguments arguments'
+    end
+  | ForeignCall { foreign_function; arguments }, ForeignCall { foreign_function = foreign_function'; arguments = arguments' } -> begin
+      Identifier.equal foreign_function foreign_function' && List.equal Exp.equal arguments arguments'
+    end
+  | Builtin { function_identifier; arguments; call }, Builtin { function_identifier = function_identifier'; arguments = arguments'; call = call' } -> begin
+      Identifier.equal function_identifier function_identifier' && List.equal Exp.equal arguments arguments' && Ast.BuiltinCalls.equal call call'
     end
   | Let { binder; typ; bound; body }, Let { binder = binder'; typ = typ'; bound = bound'; body = body' } -> begin
       Identifier.equal binder binder' && Ast.Type.equal typ typ' && equal bound bound' && equal body body'
@@ -132,6 +157,8 @@ and equal (statement : t) (statement' : t) : bool =
   | Failure message, Failure message' -> String.equal message message'
   | Expression _, _    -> false
   | Call _, _          -> false
+  | ForeignCall _, _   -> false
+  | Builtin _, _       -> false
   | Let _, _           -> false
   | Sequence _, _      -> false
   | ReadRegister _, _  -> false
@@ -151,12 +178,15 @@ and equal (statement : t) (statement' : t) : bool =
   | Failure _, _       -> false
 
 
-(* A readable form, for tests: let x = f(4) [n = 8] in (x + 1) *)
+(* A readable form, for tests: let x = f(4) in (x + 1) *)
 let rec to_string (statement : t) : string =
   let identifier = Identifier.to_string
   in
   let identifiers (identifiers : Identifier.t list) : string =
     String.concat ~sep:", " @@ List.map identifiers ~f:identifier
+  in
+  let arguments_to_string (arguments : Exp.t list) : string =
+    String.concat ~sep:", " @@ List.map arguments ~f:Exp.to_string
   in
   let scrutinee_to_string (scrutinee : scrutinee) : string =
     match scrutinee with
@@ -165,14 +195,17 @@ let rec to_string (statement : t) : string =
   in
   match statement with
   | Expression expression -> Exp.to_string expression
-  | Call { function_identifier; arguments; known_integers } -> begin
-      let known (variable, value) =
-        Printf.sprintf "%s = %s" (identifier variable) (Option.value_map value ~default:"?" ~f:Z.to_string)
+  | Call { callee; arguments } -> begin
+      let callee =
+        match callee.named_size_arguments with
+        | []     -> identifier callee.name
+        | _ :: _ -> Printf.sprintf "%s {%s}" (identifier callee.name) (String.concat ~sep:", " @@ List.map callee.named_size_arguments ~f:Ast.NamedSizeArguments.to_string)
       in
-      Printf.sprintf "%s(%s) [%s]"
-        (identifier function_identifier)
-        (String.concat ~sep:", " @@ List.map arguments ~f:(fun argument -> FExpr.to_string @@ Ast.Expression.to_fexpr argument))
-        (String.concat ~sep:", " @@ List.map (Identifier.Map.to_alist known_integers) ~f:known)
+      Printf.sprintf "%s(%s)" callee (arguments_to_string arguments)
+    end
+  | ForeignCall { foreign_function; arguments } -> Printf.sprintf "foreign %s(%s)" (identifier foreign_function) (arguments_to_string arguments)
+  | Builtin { function_identifier; arguments; call } -> begin
+      Printf.sprintf "builtin %s(%s) = %s" (identifier function_identifier) (arguments_to_string arguments) (Ast.BuiltinCalls.to_string call)
     end
   | Let { binder; typ; bound; body } -> Printf.sprintf "let %s : %s = %s in %s" (identifier binder) (Ast.Type.to_string typ) (to_string bound) (to_string body)
   | Sequence { left; right; discarded_type = None } -> Printf.sprintf "%s; %s" (to_string left) (to_string right)

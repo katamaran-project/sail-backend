@@ -9,7 +9,6 @@ module Expression  = Nanosail.Ast.Expression
 module Identifier  = Nanosail.Ast.Identifier
 module ValueNames  = Nanosail.Ast.ValueNames
 module Statement   = Nanosail.Ast.Statement
-module CompileTimeIntegers = Nanosail.Ast.CompileTimeIntegers
 
 
 (*
@@ -23,6 +22,11 @@ module CompileTimeIntegers = Nanosail.Ast.CompileTimeIntegers
      union W twice                                        a union defined twice
      struct R('n) = { ... }                               a record family, with the parameter kid__n
      val internal_error : forall 'a. string -> 'a         a result type that nothing determines
+     val read : forall 'n. int('n) -> bits(8 * 'n)        a call passes 'n by name: read (kid__n := 4)
+     val gcd_int = pure {_: "gcd_int"} : (int, int) -> int
+                                                          an extern: a foreign function
+     val access  = pure {_: "vector_access"} : (bitvector(4), int) -> bitvector(1)
+                                                          an extern: a slice if the index is known
      let limit = 16                                       a top-level integer
 *)
 
@@ -52,6 +56,25 @@ let context : Translation.context = {
     );
   result_type_is_ambiguous = (fun identifier -> Ok (String.equal (Identifier.to_string identifier) "internal_error"));
   top_level_integers = Identifier.Map.of_alist_exn [ (id "limit", Z.of_int 16) ];
+  top_level_strings = Identifier.Map.empty;
+  externs = begin
+    let extern (name : string) (binding : string) (parameter_types : Ast.Type.t list) (result_type : Ast.Type.t) : Nanosail.Ast.Extern.t =
+      { identifier = id name; sail_name = name; pure = true; bindings = [ ("_", binding) ]; parameter_types; result_type }
+    in
+    let in_order = [
+      extern "gcd_int" "gcd_int" [ Int None; Int None ] (Int None);
+      extern "access" "vector_access" [ Bitvector (Constant (Z.of_int 4)); Int None ] (Bitvector (Constant Z.one));
+    ]
+    in
+    { in_order; by_name = Identifier.Map.of_alist_exn @@ List.map in_order ~f:(fun (extern : Nanosail.Ast.Extern.t) -> (extern.identifier, extern)) }
+  end;
+  named_size_arguments = (fun ~bound:_ identifier arguments ->
+      (* read(4) passes 4 *)
+      match Identifier.to_string identifier, arguments with
+      | "read", [ Value (Int size) ] -> Ok [ { parameter = id "kid__n"; size = Constant size; divided_by = None } ]
+      | _                            -> Ok []
+    );
+  bound_type_level_identifiers = None;
 }
 
 let test (description : string) (expression : Expression.t) (expected : Exp.t) =
@@ -165,58 +188,100 @@ let call (name : string) (arguments : Expression.t list) : Statement.t = Call (i
 let let_in ?(typ : Ast.Type.t = Int None) (binder : string) (binding_statement : Statement.t) (body_statement : Statement.t) : Statement.t =
   Let { binder = id binder; binding_statement_type = typ; binding_statement; body_statement }
 
-(* The scope of a call: n = 8 is (n, Some 8), an unknown n is (n, None) *)
-let known (bindings : (string * int option) list) : CompileTimeIntegers.scope =
-  Identifier.Map.of_alist_exn @@ List.map bindings ~f:(fun (name, value) -> (id name, Option.map value ~f:Z.of_int))
-
-let stm_call ?(known_integers : CompileTimeIntegers.scope = Identifier.Map.empty) (name : string) (arguments : Expression.t list) : Stm.t =
-  Call { function_identifier = id name; arguments; known_integers }
+(* A call to a function of the program, without named size arguments *)
+let stm_call (name : string) (arguments : Exp.t list) : Stm.t =
+  Call { callee = { name = id name; named_size_arguments = [] }; arguments }
 
 let enum_match (matched : string) (cases : (string * Statement.t) list) : Statement.t =
   Match (MatchEnum { matched = id matched; matched_type = id "E"; cases = Identifier.Map.of_alist_exn @@ List.map cases ~f:(fun (constructor, clause) -> (id constructor, clause)) })
 
+let n : Expression.t = Variable (id "n", Int None)
 
+(* sail_ones(n): n ones if n is known, a call to the Sail function sail_ones otherwise *)
+let ones : Statement.t = call "sail_ones" [ n ]
+let ones_known (width : int) : Stm.t = Builtin { function_identifier = id "sail_ones"; arguments = [ Variable (id "n") ]; call = Ones (Z.of_int width) }
+let ones_unknown : Stm.t = stm_call "sail_ones" [ Variable (id "n") ]
+
+
+(* Whether n is known where sail_ones(n) is: the scope at each call *)
 let test_scopes =
   "compile-time integers at calls" >::: [
-    test_statement "let n = 8 in f(n): n is 8 at the call"
-      (let_in "n" (Expression (int 8)) (call "f" [ Variable (id "n", Int None) ]))
-      (Let { binder = id "n"; typ = Int None; bound = Expression (Int (Z.of_int 8)); body = stm_call ~known_integers:(known [ ("n", Some 8) ]) "f" [ Variable (id "n", Int None) ] });
+    test_statement "let n = 8 in sail_ones(n): n is known, 8 ones"
+      (let_in "n" (Expression (int 8)) ones)
+      (Let { binder = id "n"; typ = Int None; bound = Expression (Int (Z.of_int 8)); body = ones_known 8 });
 
-    test_statement "let n = limit + 1 in f(n): n is 17, from the top-level limit"
-      (let_in "n" (Expression (BinaryOperation (Plus, TopLevelValue (id "limit", Int None), int 1))) (call "f" []))
+    test_statement "let n = limit + 1 in sail_ones(n): n is 17, from the top-level limit"
+      (let_in "n" (Expression (BinaryOperation (Plus, TopLevelValue (id "limit", Int None), int 1))) ones)
       (Let {
           binder = id "n";
           typ    = Int None;
           bound  = Expression (BinaryOperation { operator = Plus; left = TopLevelValue { typ = Int None; rocq_name = id "limit" }; right = Int Z.one });
-          body   = stm_call ~known_integers:(known [ ("n", Some 17) ]) "f" [];
+          body   = ones_known 17;
         });
 
-    test_statement "let n = 8 in { n = 9; f() }: n is unknown, since it is assigned"
-      (let_in "n" (Expression (int 8)) (Seq (AssignVariable { variable_identifier = id "n"; assigned_value = Expression (int 9) }, call "f" [])))
+    test_statement "let n = 8 in { n = 9; sail_ones(n) }: n is unknown, since it is assigned"
+      (let_in "n" (Expression (int 8)) (Seq (AssignVariable { variable_identifier = id "n"; assigned_value = Expression (int 9) }, ones)))
       (Let {
           binder = id "n";
           typ    = Int None;
           bound  = Expression (Int (Z.of_int 8));
           body   = Sequence {
               left           = Assign { variable_identifier = id "n"; assigned_value = Expression (Int (Z.of_int 9)) };
-              right          = stm_call ~known_integers:(known [ ("n", None) ]) "f" [];
+              right          = ones_unknown;
               discarded_type = None;
             };
         });
 
-    test_statement "let n = 8 in match p { (n, m) => f() }: the pattern variables n and m are unknown"
+    test_statement "let n = 8 in match p { (n, m) => sail_ones(n) }: the pattern variable n is unknown"
       (let_in "n" (Expression (int 8))
-         (Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "n"; id_snd = id "m"; body = call "f" [] })))
+         (Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "n"; id_snd = id "m"; body = ones })))
       (Let {
           binder = id "n";
           typ    = Int None;
           bound  = Expression (Int (Z.of_int 8));
-          body   = MatchProduct { scrutinee = Variable (id "p"); first = id "n"; second = id "m"; body = stm_call ~known_integers:(known [ ("n", None); ("m", None) ]) "f" [] };
+          body   = MatchProduct { scrutinee = Variable (id "p"); first = id "n"; second = id "m"; body = ones_unknown };
         });
 
-    test_statement "let n = g() in f(): the bound statement does not see n"
-      (let_in "n" (call "g" []) (call "f" []))
-      (Let { binder = id "n"; typ = Int None; bound = stm_call "g" []; body = stm_call ~known_integers:(known [ ("n", None) ]) "f" [] });
+    test_statement "let n = 8 in let n = sail_ones(n) in ...: the bound statement sees the outer n"
+      (let_in "n" (Expression (int 8)) (let_in "n" ones (Expression (int 0))))
+      (Let {
+          binder = id "n";
+          typ    = Int None;
+          bound  = Expression (Int (Z.of_int 8));
+          body   = Let { binder = id "n"; typ = Int None; bound = ones_known 8; body = Expression (Int Z.zero) };
+        });
+  ]
+
+
+let test_calls =
+  let v : Expression.t = Variable (id "v", Bitvector (Constant (Z.of_int 4)))
+  in
+  "calls" >::: [
+    test_statement "f(x) is a call" (call "f" [ x ]) (stm_call "f" [ Variable (id "x") ]);
+
+    test_statement "read(4) passes its size by name: read (kid__n := 4)"
+      (call "read" [ int 4 ])
+      (Call { callee = { name = id "read"; named_size_arguments = [ { parameter = id "kid__n"; size = Constant (Z.of_int 4); divided_by = None } ] }; arguments = [ Int (Z.of_int 4) ] });
+
+    test_statement "gcd_int(x, y) is a foreign call: an extern bound to no operation"
+      (call "gcd_int" [ x; y ])
+      (ForeignCall { foreign_function = id "gcd_int"; arguments = [ Variable (id "x"); Variable (id "y") ] });
+
+    test_statement "access(v, 2) is a slice: an extern bound to an operation, with a known index"
+      (call "access" [ v; int 2 ])
+      (Builtin {
+          function_identifier = id "access";
+          arguments           = [ Variable (id "v"); Int (Z.of_int 2) ];
+          call                = Slice { bitvector = v; low = Z.of_int 2; length = Z.one };
+        });
+
+    test_statement "access(v, n) is a foreign call: the index is not known"
+      (call "access" [ v; n ])
+      (ForeignCall { foreign_function = id "access"; arguments = [ Variable (id "v"); Variable (id "n") ] });
+
+    test_statement "sail_zeros() has the wrong number of arguments: the translation fails"
+      (call "sail_zeros" [])
+      (Failure "expected sail_zeros to receive exactly one argument; instead got 0");
   ]
 
 
@@ -232,11 +297,7 @@ let test_statements =
           binder = id "e";
           typ    = Enum (id "E");
           bound  = stm_call "g" [];
-          body   = MatchEnum {
-              scrutinee       = Variable (id "e");
-              enum_identifier = id "E";
-              cases           = [ (id "A", Expression (Variable (id "e"))); (id "B", stm_call ~known_integers:(known [ ("e", None) ]) "h" []) ];
-            };
+          body   = MatchEnum { scrutinee = Variable (id "e"); enum_identifier = id "E"; cases = [ (id "A", Expression (Variable (id "e"))); (id "B", stm_call "h" []) ] };
         });
 
     test_statement "match u { () => f() } on unit is f()"
@@ -245,28 +306,19 @@ let test_statements =
 
     test_statement "match x { C(a) => f() } of the family U has U's parameter in its tag"
       (Match (MatchVariant { matched = id "x"; matched_type = id "U"; cases = Identifier.Map.of_alist_exn [ (id "C", ([ id "a" ], call "f" [])) ] }))
-      (MatchUnion {
-          scrutinee = Variable (id "x");
-          tag       = { type_identifier = id "U"; parameters = [ id "kid__n" ] };
-          cases     = [ (id "C", [ id "a" ], stm_call ~known_integers:(known [ ("a", None) ]) "f" []) ];
-        });
+      (MatchUnion { scrutinee = Variable (id "x"); tag = { type_identifier = id "U"; parameters = [ id "kid__n" ] }; cases = [ (id "C", [ id "a" ], stm_call "f" []) ] });
 
     test_statement "match x { C(a) => f() } of W, defined twice: the translation fails"
       (Match (MatchVariant { matched = id "x"; matched_type = id "W"; cases = Identifier.Map.of_alist_exn [ (id "C", ([ id "a" ], call "f" [])) ] }))
       (Failure "expected exactly one matching definition");
 
-    test_statement "let { a = x } = g() in f() of the family R has R's parameter in its tag, and x unknown in f()"
+    test_statement "let { a = x } = g() in f() of the family R has R's parameter in its tag"
       (DestructureRecord { record_type_identifier = id "R"; field_identifiers = [ id "a" ]; binders = [ id "x" ]; destructured_record = call "g" []; body = call "f" [] })
-      (MatchRecord {
-          record   = stm_call "g" [];
-          tag      = { type_identifier = id "R"; parameters = [ id "kid__n" ] };
-          bindings = [ (id "a", id "x") ];
-          body     = stm_call ~known_integers:(known [ ("x", None) ]) "f" [];
-        });
+      (MatchRecord { record = stm_call "g" []; tag = { type_identifier = id "R"; parameters = [ id "kid__n" ] }; bindings = [ (id "a", id "x") ]; body = stm_call "f" [] });
 
     test_statement "internal_error(\"...\"); f() gives the discarded value the type unit"
       (Seq (call "internal_error" [ Value (String "...") ], call "f" []))
-      (Sequence { left = stm_call "internal_error" [ Value (String "...") ]; right = stm_call "f" []; discarded_type = Some Unit });
+      (Sequence { left = stm_call "internal_error" [ String "..." ]; right = stm_call "f" []; discarded_type = Some Unit });
 
     test_statement "g(); f() leaves the discarded type to Rocq"
       (Seq (call "g" [], call "f" []))
@@ -281,77 +333,62 @@ let test_statements =
 
 
 (*
-   The scope each call gets is the one Ast.CompileTimeIntegers.calls_of_body gives it: Ast.ForeignCalls
-   relies on calls_of_body, the printer on the translation.
+   Ast.ForeignCalls finds the externs that get a FunX constructor with its own walk over the bodies
+   (Ast.CompileTimeIntegers.calls_of_body); they must be the ones the translation makes foreign calls of.
 *)
-let test_scopes_agree_with_calls_of_body =
-  let rec calls (statement : Stm.t) : (string * CompileTimeIntegers.scope) list =
-    let of_scrutinee (scrutinee : Stm.scrutinee) : (string * CompileTimeIntegers.scope) list =
+let test_foreign_calls_agree =
+  let rec foreign_calls (statement : Stm.t) : string list =
+    let of_scrutinee (scrutinee : Stm.scrutinee) : string list =
       match scrutinee with
       | Variable _          -> []
-      | Statement statement -> calls statement
+      | Statement statement -> foreign_calls statement
     in
     match statement with
-    | Call { function_identifier; known_integers; _ }         -> [ (Identifier.to_string function_identifier, known_integers) ]
-    | Let { bound; body; _ }                                  -> calls bound @ calls body
-    | Sequence { left; right; _ }                             -> calls left @ calls right
-    | Assign { assigned_value; _ }                            -> calls assigned_value
-    | MatchList { scrutinee; when_nil; when_cons; _ }         -> of_scrutinee scrutinee @ calls when_nil @ calls when_cons
-    | MatchProduct { scrutinee; body; _ }                     -> of_scrutinee scrutinee @ calls body
-    | MatchTuple { scrutinee; body; _ }                       -> of_scrutinee scrutinee @ calls body
-    | If { condition; when_true; when_false }                 -> of_scrutinee condition @ calls when_true @ calls when_false
-    | MatchEnum { scrutinee; cases; _ }                       -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, clause) -> calls clause)
-    | MatchUnion { scrutinee; cases; _ }                      -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, _, clause) -> calls clause)
-    | MatchSum { scrutinee; when_left; when_right; _ }        -> of_scrutinee scrutinee @ calls when_left @ calls when_right
-    | MatchRecord { record; body; _ }                         -> calls record @ calls body
-    | Specialize { body; _ }                                  -> calls body
-    | Located { statement; _ }                                -> calls statement
-    | Expression _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
+    | ForeignCall { foreign_function; _ }                     -> [ Identifier.to_string foreign_function ]
+    | Let { bound; body; _ }                                  -> foreign_calls bound @ foreign_calls body
+    | Sequence { left; right; _ }                             -> foreign_calls left @ foreign_calls right
+    | Assign { assigned_value; _ }                            -> foreign_calls assigned_value
+    | MatchList { scrutinee; when_nil; when_cons; _ }         -> of_scrutinee scrutinee @ foreign_calls when_nil @ foreign_calls when_cons
+    | MatchProduct { scrutinee; body; _ }                     -> of_scrutinee scrutinee @ foreign_calls body
+    | MatchTuple { scrutinee; body; _ }                       -> of_scrutinee scrutinee @ foreign_calls body
+    | If { condition; when_true; when_false }                 -> of_scrutinee condition @ foreign_calls when_true @ foreign_calls when_false
+    | MatchEnum { scrutinee; cases; _ }                       -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, clause) -> foreign_calls clause)
+    | MatchUnion { scrutinee; cases; _ }                      -> of_scrutinee scrutinee @ List.concat_map cases ~f:(fun (_, _, clause) -> foreign_calls clause)
+    | MatchSum { scrutinee; when_left; when_right; _ }        -> of_scrutinee scrutinee @ foreign_calls when_left @ foreign_calls when_right
+    | MatchRecord { record; body; _ }                         -> foreign_calls record @ foreign_calls body
+    | Specialize { body; _ }                                  -> foreign_calls body
+    | Located { statement; _ }                                -> foreign_calls statement
+    | Expression _ | Call _ | Builtin _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
   in
   let test (description : string) (body : Statement.t) =
     description >:: fun _ -> begin
         let expected =
-          List.map (CompileTimeIntegers.calls_of_body body ~top_level:context.top_level_integers) ~f:(fun (call : CompileTimeIntegers.call) ->
-              (Identifier.to_string call.identifier, call.scope)
-            )
+          Nanosail.Ast.ForeignCalls.of_function_definitions
+            ~externs:context.externs
+            ~top_level_integers:context.top_level_integers
+            ~top_level_strings:context.top_level_strings
+            [ ForeignCallsTests.mk_function "f" body ]
+          |> List.map ~f:(fun (extern : Nanosail.Ast.Extern.t) -> Identifier.to_string extern.identifier)
+          |> List.sort ~compare:String.compare
         and actual =
-          calls @@ Translation.of_statement ~context ~scope:Identifier.Map.empty body
+          List.dedup_and_sort ~compare:String.compare @@ foreign_calls @@ Translation.of_statement ~context ~scope:Identifier.Map.empty body
         in
-        let to_string (calls : (string * CompileTimeIntegers.scope) list) : string =
-          String.concat ~sep:"; " @@ List.map calls ~f:(fun (name, scope) ->
-              Stm.to_string (Call { function_identifier = id name; arguments = []; known_integers = scope })
-            )
-        in
-        assert_equal
-          ~printer:to_string
-          ~cmp:(List.equal (fun (name, scope) (name', scope') -> String.equal name name' && Identifier.Map.equal (Option.equal Z.equal) scope scope'))
-          expected actual
+        assert_equal ~printer:(String.concat ~sep:", ") expected actual
       end
+  and v : Expression.t = Variable (id "v", Bitvector (Constant (Z.of_int 4)))
+  and i : Expression.t = Variable (id "i", Int None)
   in
-  "scopes agree with calls_of_body" >::: [
-    test "lets, an assignment and a match"
-      (let_in "n" (Expression (int 8))
-         (let_in "m" (call "g" [])
-            (Seq (AssignVariable { variable_identifier = id "m"; assigned_value = call "h" [] },
-                  Match (MatchSum {
-                      matched    = id "s";
-                      left_type  = Int None;
-                      right_type = Int None;
-                      when_left  = (id "n", call "f" []);
-                      when_right = (id "k", call "f" []);
-                    })))));
+  "foreign calls agree with Ast.ForeignCalls" >::: [
+    test "let i = 2 in access(v, i) is a slice; access(v, i) after i = 3 is a foreign call"
+      (let_in "i" (Expression (int 2))
+         (Seq (call "access" [ v; i ],
+               Seq (AssignVariable { variable_identifier = id "i"; assigned_value = Expression (int 3) }, call "access" [ v; i ]))));
 
-    test "a let left out for its match, with a call in its bound statement"
-      (let_in ~typ:(Enum (id "E")) "e" (let_in "n" (Expression (int 4)) (call "g" [])) (enum_match "e" [ ("A", call "f" []); ("B", call "h" []) ]));
-
-    test "a record destructuring inside a list match"
-      (Match (MatchList {
-           matched      = id "xs";
-           element_type = Int None;
-           when_nil     = call "f" [];
-           when_cons    = (id "x", id "rest",
-                           DestructureRecord { record_type_identifier = id "R"; field_identifiers = [ id "a" ]; binders = [ id "y" ]; destructured_record = call "g" []; body = call "h" [] });
-         }));
+    test "access(v, i) with i a pattern variable, in a let left out for its match, is a foreign call"
+      (let_in "i" (Expression (int 2))
+         (let_in ~typ:(Enum (id "E")) "e" (call "gcd_int" [ n; n ])
+            (enum_match "e" [ ("A", Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "i"; id_snd = id "j"; body = call "access" [ v; i ] }));
+                              ("B", call "access" [ v; i ]) ])));
   ]
 
 
@@ -363,6 +400,7 @@ let test_suite =
     test_constructors;
     test_bitvectors;
     test_scopes;
+    test_calls;
     test_statements;
-    test_scopes_agree_with_calls_of_body;
+    test_foreign_calls_agree;
   ]

@@ -13,7 +13,7 @@
      sail_zero_extend(v, m)                    with m a parameter, a foreign call.
 
    Each call is classified with the local variables in scope where it is (see
-   CompileTimeIntegers.calls_of_body), as NanosailToMicrosail.FunctionCalls classifies it when printing.
+   CompileTimeIntegers.calls_of_body), as MuSailIR.Translation classifies it.
 *)
 open ExtBase
 
@@ -21,15 +21,15 @@ open ExtBase
 (*
    What a call is classified as, given what is known at compile time: its name decides first (a builtin
    such as sail_zeros), then whether it is an extern (an extern bound to an operation, such as shiftl).
-   None for a call to a function that is no builtin and no extern, and for a call whose classification
-   fails (the wrong number of arguments): the translation of that call fails.
+   None for a call to a function that is no builtin and no extern. Error if the call cannot be translated
+   (the wrong number of arguments, an assertion's message not known).
 *)
 let classify
     ~(externs       : Extern.table                  )
     ~(known_integer : Expression.t -> Z.t option    )
     ~(known_string  : Expression.t -> string option )
     (identifier     : Identifier.t                  )
-    (arguments      : Expression.t list             ) : BuiltinCalls.t option
+    (arguments      : Expression.t list             ) : (BuiltinCalls.t option, string) Result.t
   =
   let is_extern (identifier : Identifier.t) : bool =
     Option.is_some @@ Extern.find externs identifier
@@ -48,11 +48,11 @@ let classify
       end
   in
   match classifier with
-  | None            -> None
+  | None            -> Ok None
   | Some classifier -> begin
       match classifier ~known_integer ~known_string ~is_extern identifier arguments with
-      | Ok builtin_call -> Some builtin_call
-      | Error _         -> None
+      | Ok builtin_call -> Ok (Some builtin_call)
+      | Error message   -> Error message
     end
 
 
@@ -108,7 +108,11 @@ let of_function_definitions
     let known_integer (expression : Expression.t) : Z.t option =
       CompileTimeIntegers.of_expression ~scope:call.scope ~top_level:top_level_integers expression
     in
-    Option.bind (classify ~externs ~known_integer ~known_string call.identifier call.arguments) ~f:(foreign_function ~externs)
+    (* a call whose classification fails makes the translation fail *)
+    match classify ~externs ~known_integer ~known_string call.identifier call.arguments with
+    | Ok (Some builtin_call) -> foreign_function ~externs builtin_call
+    | Ok None                -> None
+    | Error _                -> None
   in
   let used : Identifier.Set.t =
     List.concat_map function_definitions ~f:Definition.Function.concrete_instances

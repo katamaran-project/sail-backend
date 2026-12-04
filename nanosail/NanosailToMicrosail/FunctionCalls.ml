@@ -7,39 +7,11 @@ module GC = struct
 end
 
 
-(*
-   The callee of a call to a function of the program: its name and the size variables that the call
-   passes by name (see Ast.NamedSizeArguments). Decided by callee_of_call, printed by pp_callee:
-
-     read                                  no named size arguments
-     (read (kid__p := 16) (kid__n := 2))   two named size arguments
-*)
-type callee = {
+(* The callee of a call to a function of the program, as the translation decides it (see MuSailIR.Stm.callee) *)
+type callee = MuSailIR.Stm.callee = {
   name                 : Ast.Identifier.t;
   named_size_arguments : Ast.NamedSizeArguments.t list;
 }
-
-
-(* The callee of a call to the function with the given arguments; a function without a definition passes no sizes *)
-let callee_of_call
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : callee GC.t
-  =
-  let* function_definition =
-    GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ function_definition_named function_identifier)
-  in
-  match function_definition with
-  | None                     -> GC.return { name = function_identifier; named_size_arguments = [] }
-  | Some function_definition -> begin
-      let* bound = GC.get_bound_type_level_identifiers
-      in
-      let* signature = GC.get_signature function_definition
-      in
-      GC.return {
-        name                 = function_identifier;
-        named_size_arguments = Ast.NamedSizeArguments.of_call function_definition signature arguments ~bound;
-      }
-    end
 
 
 (*
@@ -105,47 +77,6 @@ let pp_foreign_call_using_configured_syntax
     MuSail.Statement.pp_foreign_call_using_notation function_name arguments
   else
     MuSail.Statement.pp_foreign_call function_name arguments
-
-
-(*
-   If the function is an extern that can be a foreign function (see ForeignFunctions),
-   the call as a foreign call: stm_foreign f args. The extern gets a constructor of FunX
-   (Ast.ForeignCalls finds the same foreign calls before the bodies are printed).
-*)
-let try_foreign_call
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : PP.t option GC.t
-  =
-  let* foreign_function = ForeignFunctions.find function_identifier
-  in
-  match foreign_function with
-  | None                  -> GC.return None
-  | Some foreign_function -> begin
-      let* pp_arguments =
-        GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
-      in
-      GC.return @@ Some (PP.annotate [%here] @@ pp_foreign_call_using_configured_syntax (Identifier.pp foreign_function.identifier) pp_arguments)
-    end
-
-
-(*
-   A call that is translated as a call: a foreign call if the function is an extern, a stm_call otherwise.
-*)
-let translate_call
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : PP.t GC.t
-  =
-  let* foreign_call = try_foreign_call function_identifier arguments
-  in
-  match foreign_call with
-  | Some pp_foreign_call -> GC.return pp_foreign_call
-  | None                 -> begin
-      let* pp_arguments =
-        GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
-      and* callee = callee_of_call function_identifier arguments
-      in
-      pp_function_call_using_configured_syntax callee pp_arguments
-    end
 
 
 let report_incorrect_argument_count
@@ -243,33 +174,6 @@ let translate_binary_operator
   | false, Some infix_operator, None                   -> translate_binary_operator_using_infix_notation original_function_name infix_operator operands
   | _    , _                  , Some function_operator -> translate_binary_operator_using_function_notation original_function_name function_operator operands
   | _                                                  -> failwith "bug! this really shouldn't happen"
-
-
-(*
-   A builtin call as Ast.BuiltinCalls decides it, given what is known at compile time (the integers, with
-   the local variables in scope where the call is, the top-level strings) and which functions are externs.
-   Error: the call cannot be translated (the wrong number of arguments, an assertion's message not known).
-*)
-let classify_builtin_call
-    ~(known_integers     : Ast.CompileTimeIntegers.scope)
-    (classify            : Ast.BuiltinCalls.classifier  )
-    (function_identifier : Ast.Identifier.t             )
-    (arguments           : Ast.Expression.t list        ) : Ast.BuiltinCalls.t GC.t
-  =
-  let* top_level         = GC.get_top_level_integers
-  and* top_level_strings = GC.get_top_level_strings
-  and* externs           = GC.get_externs
-  in
-  let known_integer (expression : Ast.Expression.t) : Z.t option =
-    Ast.CompileTimeIntegers.of_expression ~scope:known_integers ~top_level expression
-  and known_string (expression : Ast.Expression.t) : string option =
-    Ast.CompileTimeStrings.of_expression ~top_level:top_level_strings expression
-  and is_extern (identifier : Ast.Identifier.t) : bool =
-    Option.is_some @@ Ast.Extern.find externs identifier
-  in
-  match classify ~known_integer ~known_string ~is_extern function_identifier arguments with
-  | Ok builtin_call -> GC.return builtin_call
-  | Error message   -> GC.fail [%here] message
 
 
 (* How a unary operator is printed: exp_unop uop.not e *)
@@ -388,8 +292,9 @@ let pp_builtin_call
         pp_unop (PP.string @@ Printf.sprintf "(uop.truncate %s)" (Z.to_string width)) pp_bitvector
       end
     end
-  | ForeignCall (identifier, arguments) -> translate_call identifier arguments
-  | Call (identifier, arguments)        -> translate_call identifier arguments
+  (* the translation makes these a MuSailIR.Stm.ForeignCall or Call *)
+  | ForeignCall (_, _)
+  | Call (_, _)                         -> GC.fail [%here] "a call that is no builtin is decided by the translation"
   | Unsupported { message }             -> GC.not_yet_implemented ~message [%here]
   | UnaryOperation { operator; operand = _ } -> begin
       translate_unary_operator function_identifier (pp_unary_operator operator) pp_arguments
@@ -526,75 +431,40 @@ let pp_builtin_call
     end
 
 
+(* Prints a list of arguments, each in parentheses *)
+let pp_arguments (arguments : MuSailIR.Exp.t list) : PP.t list GC.t =
+  GC.map ~f:(fun argument -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_exp argument) arguments
+
+
+(* A call: stm_call f args, or (call f args)%exp (see pp_function_call_using_configured_syntax) *)
+let pp_call
+    (callee    : callee              )
+    (arguments : MuSailIR.Exp.t list ) : PP.t GC.t
+  =
+  let* pp_arguments = pp_arguments arguments
+  in
+  GC.pp_annotate [%here] @@ pp_function_call_using_configured_syntax callee pp_arguments
+
+
+(* A foreign call: stm_foreign f args, or (foreign f args)%exp (see pp_foreign_call_using_configured_syntax) *)
+let pp_foreign_call
+    (foreign_function : Ast.Identifier.t   )
+    (arguments        : MuSailIR.Exp.t list) : PP.t GC.t
+  =
+  let* pp_arguments = pp_arguments arguments
+  in
+  GC.return @@ PP.annotate [%here] @@ pp_foreign_call_using_configured_syntax (Identifier.pp foreign_function) pp_arguments
+
+
 (*
-   Classifies and prints a builtin call (see Ast.BuiltinCalls.of_sail_name and of_extern_binding).
-   sail_zeros and sail_ones print their argument's failures in the context "argument 1".
+   A builtin call as Ast.BuiltinCalls decided it (see MuSailIR.Stm.Builtin). The arguments are printed
+   first: operators use them, the other cases print the arguments they need.
 *)
-let translate_builtin_call
-    ?(context            : string option = None        )
-    ~(known_integers     : Ast.CompileTimeIntegers.scope)
-    (classify            : Ast.BuiltinCalls.classifier )
-    (function_identifier : Ast.Identifier.t            )
-    (arguments           : Ast.Expression.t list       )
-    (pp_arguments        : PP.t list                   ) : PP.t GC.t
+let pp_builtin
+    (function_identifier : Ast.Identifier.t   )
+    (arguments           : MuSailIR.Exp.t list)
+    (builtin_call        : Ast.BuiltinCalls.t ) : PP.t GC.t
   =
-  let* builtin_call = classify_builtin_call ~known_integers classify function_identifier arguments
+  let* pp_arguments = pp_arguments arguments
   in
-  match context with
-  | Some context -> GC.with_context context @@ pp_builtin_call function_identifier pp_arguments builtin_call
-  | None         -> pp_builtin_call function_identifier pp_arguments builtin_call
-
-
-(*
-   A call to an extern (see ForeignFunctions). Externs that correspond to muSail operations, recognised by
-   their binding (see Ast.BuiltinCalls.of_extern_binding), become those operations when their arguments
-   allow it; all other calls become foreign calls (stm_foreign).
-*)
-let translate_extern_call
-    ~(known_integers  : Ast.CompileTimeIntegers.scope)
-    (foreign_function : ForeignFunctions.t   )
-    (arguments        : Ast.Expression.t list)
-    (pp_arguments     : PP.t list            ) : PP.t GC.t
-  =
-  let function_identifier = foreign_function.identifier
-  in
-  GC.pp_annotate [%here] begin
-    match Ast.BuiltinCalls.of_extern_binding (ForeignFunctions.binding_key foreign_function) with
-    | Some classify -> translate_builtin_call ~known_integers classify function_identifier arguments pp_arguments
-    | None          -> translate_call function_identifier arguments
-  end
-
-
-(* A call, with the compile-time integers known where it is (see MuSailIR.Stm.Call) *)
-let translate
-    ~(known_integers     : Ast.CompileTimeIntegers.scope)
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : PP.t GC.t
-  =
-  let* pp_arguments =
-    GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
-  in
-  GC.pp_annotate [%here] begin
-    let name = Ast.Identifier.to_string function_identifier
-    in
-    match Ast.BuiltinCalls.of_sail_name name with
-    | Some classify -> begin
-        let context =
-          match name with
-          | "sail_zeros" | "sail_ones" -> Some "argument 1"
-          | _                          -> None
-        in
-        translate_builtin_call ~context ~known_integers classify function_identifier arguments pp_arguments
-      end
-    | None -> begin
-        let* foreign_function = ForeignFunctions.find function_identifier
-        in
-        match foreign_function with
-        | Some foreign_function -> translate_extern_call ~known_integers foreign_function arguments pp_arguments
-        | None                  -> begin
-            let* callee = callee_of_call function_identifier arguments
-            in
-            pp_function_call_using_configured_syntax callee pp_arguments
-          end
-      end
-  end
+  GC.pp_annotate [%here] @@ pp_builtin_call function_identifier pp_arguments builtin_call

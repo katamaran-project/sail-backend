@@ -28,6 +28,18 @@ type context = {
   result_type_is_ambiguous : Identifier.t -> (bool, string) Result.t;
   (* the program's top-level integer values (see Ast.CompileTimeIntegers) *)
   top_level_integers : Ast.CompileTimeIntegers.top_level;
+  (* the program's top-level string values (see Ast.CompileTimeStrings) *)
+  top_level_strings : Ast.CompileTimeStrings.top_level;
+  (* the program's externs that can become foreign functions (see Ast.Extern) *)
+  externs : Ast.Extern.table;
+  (*
+     The size variables that a call to the function passes by name (see Ast.NamedSizeArguments), given the
+     type-level variables that the signature of the calling function binds; [] for a function without a
+     definition. Error if the program defines the function more than once.
+  *)
+  named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Ast.Expression.t list -> (Ast.NamedSizeArguments.t list, string) Result.t;
+  (* the type-level variables that the signature of the function being translated binds; None outside a function *)
+  bound_type_level_identifiers : Identifier.Set.t option;
 }
 
 
@@ -58,6 +70,27 @@ let record_parameters_of_program (program : Ast.Program.t) (identifier : Identif
   | Error message        -> Error message
 
 
+(* The signature of the function definition: the one in the table, or else computed afresh *)
+let signature_of_definition (signatures : Ast.Signatures.t) (definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature =
+  match Ast.Signatures.lookup signatures definition with
+  | Some signature -> signature
+  | None           -> Ast.TypeLevelParameters.of_function definition
+
+
+(* The named_size_arguments of a program, with the signatures of its functions (see Ast.Signatures) *)
+let named_size_arguments_of_program
+    (program    : Ast.Program.t        )
+    (signatures : Ast.Signatures.t     )
+    ~(bound     : Identifier.Set.t option)
+    (identifier : Identifier.t         )
+    (arguments  : Ast.Expression.t list) : (Ast.NamedSizeArguments.t list, string) Result.t
+  =
+  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ function_definition_named identifier) with
+  | Ok (Some definition) -> Ok (Ast.NamedSizeArguments.of_call definition (signature_of_definition signatures definition) arguments ~bound)
+  | Ok None              -> Ok []
+  | Error message        -> Error message
+
+
 (* The result_type_is_ambiguous of a program, with the signatures of its functions (see Ast.Signatures) *)
 let result_type_is_ambiguous_of_program
     (program    : Ast.Program.t   )
@@ -66,10 +99,7 @@ let result_type_is_ambiguous_of_program
   =
   match unique_definition program Ast.Definition.Select.(without_sail_definition @@ function_definition_named identifier) with
   | Ok (Some definition) -> begin
-      let signature =
-        match Ast.Signatures.lookup signatures definition with
-        | Some signature -> signature
-        | None           -> Ast.TypeLevelParameters.of_function definition
+      let signature = signature_of_definition signatures definition
       in
       Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
     end
@@ -195,6 +225,52 @@ and of_bitvector ~(context : context) (elements : Ast.Expression.t list) : Exp.t
 
 
 (*
+   A call that is a call, not an operation: a foreign call if the function is an extern that can be a
+   foreign function (see Ast.Extern), a stm_call with the callee's named size arguments otherwise.
+*)
+let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arguments : Ast.Expression.t list) : Stm.t =
+  let translated_arguments = List.map arguments ~f:(of_expression ~context)
+  in
+  match Ast.Extern.find context.externs function_identifier with
+  | Some extern -> ForeignCall { foreign_function = extern.identifier; arguments = translated_arguments }
+  | None        -> begin
+      match context.named_size_arguments ~bound:context.bound_type_level_identifiers function_identifier arguments with
+      | Ok named_size_arguments -> Call { callee = { name = function_identifier; named_size_arguments }; arguments = translated_arguments }
+      | Error message           -> Failure message
+    end
+
+
+(*
+   A call, with the compile-time integers in scope where it is: a builtin that Ast.BuiltinCalls classifies
+   given what is known at compile time (see Ast.ForeignCalls.classify), or a call. With
+
+     val sail_zero_extend = pure "zero_extend" : forall 'n 'm, 'm >= 'n. (bits('n), int('m)) -> bits('m)
+
+   the call in
+
+     let m = 8 in sail_zero_extend(v, m)       is a builtin, uop.zext, and in
+     sail_zero_extend(v, m)                    with m a parameter, a foreign call.
+*)
+let of_call
+    ~(context            : context                      )
+    ~(scope              : Ast.CompileTimeIntegers.scope)
+    (function_identifier : Identifier.t                 )
+    (arguments           : Ast.Expression.t list        ) : Stm.t
+  =
+  let known_integer (expression : Ast.Expression.t) : Z.t option =
+    Ast.CompileTimeIntegers.of_expression ~scope ~top_level:context.top_level_integers expression
+  and known_string (expression : Ast.Expression.t) : string option =
+    Ast.CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
+  in
+  match Ast.ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
+  | Error message                                  -> Failure message
+  | Ok None                                        -> of_plain_call ~context function_identifier arguments
+  | Ok (Some (ForeignCall (identifier, arguments)))
+  | Ok (Some (Call (identifier, arguments)))       -> of_plain_call ~context identifier arguments
+  | Ok (Some call)                                 -> Builtin { function_identifier; arguments = List.map arguments ~f:(of_expression ~context); call }
+
+
+(*
    Whether the value of the statement, which a sequence discards, has a type that nothing determines: a call
    to a function whose result type is ambiguous (see context), possibly after lets that compute its
    arguments, as in
@@ -212,7 +288,7 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
 
 (*
    A statement, with the compile-time integers in scope (see Ast.CompileTimeIntegers): a function body
-   starts with none. Each call gets the scope where it is; a let binds its binder in its body (see
+   starts with none. Each call is classified with the scope where it is (see of_call); a let binds its binder in its body (see
    Ast.CompileTimeIntegers.of_let_binder), and pattern variables are unknown (bind_unknown). The same rules
    as Ast.CompileTimeIntegers.calls_of_body.
 
@@ -233,7 +309,7 @@ let rec of_statement
   in
   match statement with
   | Expression expression -> Expression (of_expression ~context expression)
-  | Call (function_identifier, arguments) -> Call { function_identifier; arguments; known_integers = scope }
+  | Call (function_identifier, arguments) -> of_call ~context ~scope function_identifier arguments
   | Let { binder; binding_statement_type; binding_statement; body_statement } -> begin
       (* the bound statement is in the enclosing scope *)
       let bound = translate binding_statement

@@ -175,10 +175,13 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
 
 (* The context of the translation into the muSail IR (see MuSailIR.Translation.context) *)
 let translation_context : MuSailIR.Translation.context GC.t =
-  let* value_names        = GC.get_value_names
-  and* program            = GC.get_program
-  and* signatures         = GC.get_signatures
-  and* top_level_integers = GC.get_top_level_integers
+  let* value_names                  = GC.get_value_names
+  and* program                      = GC.get_program
+  and* signatures                   = GC.get_signatures
+  and* top_level_integers           = GC.get_top_level_integers
+  and* top_level_strings            = GC.get_top_level_strings
+  and* externs                      = GC.get_externs
+  and* bound_type_level_identifiers = GC.get_bound_type_level_identifiers
   in
   GC.return MuSailIR.Translation.{
       value_names;
@@ -186,6 +189,10 @@ let translation_context : MuSailIR.Translation.context GC.t =
       record_parameters        = record_parameters_of_program program;
       result_type_is_ambiguous = result_type_is_ambiguous_of_program program signatures;
       top_level_integers;
+      top_level_strings;
+      externs;
+      named_size_arguments     = named_size_arguments_of_program program signatures;
+      bound_type_level_identifiers;
     }
 
 

@@ -1,7 +1,7 @@
 (*
    The signatures (see TypeLevelParameters.of_function) of a program's functions, computed at most once each.
    Computing a signature walks the function's whole body, and the printer needs it for the function's
-   declaration and definition, and for every call to it (NanosailToMicrosail.FunctionCalls.callee_of_call).
+   declaration and definition, and for every call to it (MuSailIR.Translation.named_size_arguments_of_program).
 
    A signature is computed when it is first needed: an output that prints no functions computes none.
 *)

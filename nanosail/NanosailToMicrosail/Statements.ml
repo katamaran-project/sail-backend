@@ -390,15 +390,10 @@ and pp_scrutinee (scrutinee : Stm.scrutinee) : PP.t GC.t =
   | Statement statement -> parenthesize @@ pp_stm statement
 
 
-and pp_call
-      ~(function_identifier : Ast.Identifier.t             )
-      ~(arguments           : Ast.Expression.t list        )
-      ~(known_integers      : Ast.CompileTimeIntegers.scope) : PP.t GC.t
-  =
+(* A call, a foreign call or a builtin, in the context "call to <name>" for failures *)
+and pp_call_in_context (name : Ast.Identifier.t) (pp_call : PP.t GC.t) : PP.t GC.t =
   GC.pp_annotate [%here] begin
-      GC.with_context (Printf.sprintf "call to %s" @@ Ast.Identifier.to_string function_identifier) begin
-          FunctionCalls.translate ~known_integers function_identifier arguments
-        end
+      GC.with_context (Printf.sprintf "call to %s" @@ Ast.Identifier.to_string name) pp_call
     end
 
 
@@ -685,7 +680,9 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
         in
         GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_expression pp_expression
       end
-    | Call { function_identifier; arguments; known_integers }                -> pp_call ~function_identifier ~arguments ~known_integers
+    | Call { callee; arguments }                                             -> pp_call_in_context callee.name @@ FunctionCalls.pp_call callee arguments
+    | ForeignCall { foreign_function; arguments }                            -> pp_call_in_context foreign_function @@ FunctionCalls.pp_foreign_call foreign_function arguments
+    | Builtin { function_identifier; arguments; call }                       -> pp_call_in_context function_identifier @@ FunctionCalls.pp_builtin function_identifier arguments call
     | Let { binder; typ; bound; body }                                       -> pp_let ~binder ~typ ~bound ~body
     | Sequence { left; right; discarded_type }                               -> pp_sequence ~left ~right ~discarded_type
     | ReadRegister register_identifier                                       -> pp_read_register register_identifier
