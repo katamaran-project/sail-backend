@@ -15,6 +15,9 @@
 *)
 open ExtBase
 
+module Expression = Ast.Expression
+module Extern     = Ast.Extern
+
 
 (*
    What a call is classified as, given what is known at compile time: its name decides first (a builtin

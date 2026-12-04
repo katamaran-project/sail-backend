@@ -80,7 +80,7 @@ let rec to_string (value : t) : string =
 
 (*
    The Rocq definition of a top-level value (a Sail let), Definition width_value : Z := 8%Z.
-   identifier is its Rocq name (see Ast.ValueNames); typ is the muSail type whose values (Val typ) it has.
+   identifier is its Rocq name (see MuSailIR.Translation.ValueNames); typ is the muSail type whose values (Val typ) it has.
 *)
 type definition =
   {

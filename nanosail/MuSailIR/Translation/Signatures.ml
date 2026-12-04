@@ -7,6 +7,10 @@
 *)
 open ExtBase
 
+module Definition          = Ast.Definition
+module Program             = Ast.Program
+module TypeLevelParameters = Ast.TypeLevelParameters
+
 
 (*
    The functions of the program, and their monomorphs, by name, each with its signature.

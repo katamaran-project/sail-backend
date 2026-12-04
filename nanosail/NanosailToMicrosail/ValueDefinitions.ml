@@ -65,7 +65,7 @@ let rec pp_value (value : MuSailIR.Val.t) : PP.t GC.t =
     end
 
 
-(* Definition width_value : Z := 8%Z; the definition is an error if its Rocq name is ambiguous (see Ast.ValueNames) *)
+(* Definition width_value : Z := 8%Z; the definition is an error if its Rocq name is ambiguous (see MuSailIR.Translation.ValueNames) *)
 let pp_value_definition (value_definition : (MuSailIR.Val.definition, string) Result.t) : PP.t GC.t =
   GC.block begin
       match value_definition with

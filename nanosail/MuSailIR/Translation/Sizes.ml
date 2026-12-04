@@ -9,6 +9,12 @@
 *)
 open ExtBase
 
+module Definition          = Ast.Definition
+module Numeric             = Ast.Numeric
+module Program             = Ast.Program
+module TypeLevelParameters = Ast.TypeLevelParameters
+module TypeQuantifier      = Ast.TypeQuantifier
+
 
 (*
    The numeric type abbreviations of a program by name, such as type xlen : Int = 32, with their type

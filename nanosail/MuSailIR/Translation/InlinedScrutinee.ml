@@ -15,6 +15,9 @@
 *)
 open ExtBase
 
+module Statement = Ast.Statement
+module Type      = Ast.Type
+
 
 (* The variable a match matches on: x in match x { ... } *)
 let matched_variable (match_pattern : Statement.match_pattern) : Identifier.t =

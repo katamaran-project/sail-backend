@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module NamedSizeArguments  = Nanosail.Ast.NamedSizeArguments
+module NamedSizeArguments  = Nanosail.MuSailIR.Translation.NamedSizeArguments
 module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
 module Ast                 = Nanosail.Ast
 module Type                = Nanosail.Ast.Type
@@ -12,7 +12,7 @@ module Constraint          = Nanosail.Ast.Numeric.Constraint
 
 
 (*
-   Ast.NamedSizeArguments.of_call: which size variables a call passes by name, and at which sizes.
+   MuSailIR.Translation.NamedSizeArguments.of_call: which size variables a call passes by name, and at which sizes.
    The callees are built by hand, with size variables written kid__n as the translation names them;
    their bodies have type unit, so that only their parameter and result types and constraints matter.
 *)

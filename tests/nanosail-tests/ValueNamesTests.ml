@@ -1,13 +1,13 @@
 open Base
 open OUnit2
 
-module ValueNames = Nanosail.Ast.ValueNames
+module ValueNames = Nanosail.MuSailIR.Translation.ValueNames
 module Ast        = Nanosail.Ast
 module Identifier = Nanosail.Ast.Identifier
 
 
 (*
-   Ast.ValueNames: the Rocq names of a program's top-level values (Sail lets). A value that shares
+   MuSailIR.Translation.ValueNames: the Rocq names of a program's top-level values (Sail lets). A value that shares
    its name with a type gets the suffix _value, as in
 
      type width : Int = 32

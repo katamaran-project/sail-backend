@@ -16,6 +16,9 @@
 *)
 open ExtBase
 
+module Definition = Ast.Definition
+module Program    = Ast.Program
+
 
 (*
    What a value becomes, for each name that a type has: width to Renamed width_value.

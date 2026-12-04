@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Signatures          = Nanosail.Ast.Signatures
+module Signatures          = Nanosail.MuSailIR.Translation.Signatures
 module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
 module Ast                 = Nanosail.Ast
 module Type                = Nanosail.Ast.Type
@@ -10,7 +10,7 @@ module Kind                = Nanosail.Ast.Kind
 
 
 (*
-   Ast.Signatures: the signatures of a program's functions, computed once each.
+   MuSailIR.Translation.Signatures: the signatures of a program's functions, computed once each.
    Whatever the table holds, find must give exactly TypeLevelParameters.of_function of the definition asked for.
    The functions are built by hand; a function f_n takes bits('n), so that its signature has the parameter kid__n.
 *)

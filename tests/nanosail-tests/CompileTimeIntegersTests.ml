@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module CompileTimeIntegers = Nanosail.Ast.CompileTimeIntegers
+module CompileTimeIntegers = Nanosail.MuSailIR.Translation.CompileTimeIntegers
 module Ast                 = Nanosail.Ast
 module Expression          = Nanosail.Ast.Expression
 module Statement           = Nanosail.Ast.Statement
@@ -9,7 +9,7 @@ module Identifier          = Nanosail.Ast.Identifier
 
 
 (*
-   Ast.CompileTimeIntegers: the value of an integer expression or statement, if it is known at compile
+   MuSailIR.Translation.CompileTimeIntegers: the value of an integer expression or statement, if it is known at compile
    time. The top-level values in these tests are
 
      let width = 32

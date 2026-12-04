@@ -1,19 +1,33 @@
 (*
-   The translation of nanosail into the muSail IR. For now: expressions (see Exp) and statements (see Stm).
+   The translation of a nanosail program into the muSail IR (of_program): its types, values, registers,
+   type definitions, functions and foreign functions.
 
-   It decides what muSail construct each expression and statement becomes; NanosailToMicrosail.Expressions
-   and NanosailToMicrosail.Statements print the result. What it needs to know about the program is passed
-   in (see context).
+   It decides what muSail construct each part becomes; NanosailToMicrosail prints the result. What it needs
+   to know about the program is passed in (see context, computed once by context_of_program); the modules
+   beside this one (BuiltinCalls, Sizes, ...) decide for it, each about one kind of construct.
 *)
 open ExtBase
 
 module Identifier = Ast.Identifier
 
+(* The modules that decide for the translation, exported for the unit tests *)
+module Bitvector           = Bitvector
+module BuiltinCalls        = BuiltinCalls
+module CompileTimeIntegers = CompileTimeIntegers
+module CompileTimeStrings  = CompileTimeStrings
+module ForeignCalls        = ForeignCalls
+module InlinedScrutinee    = InlinedScrutinee
+module NamedSizeArguments  = NamedSizeArguments
+module Signatures          = Signatures
+module Sizes               = Sizes
+module Specialization      = Specialization
+module ValueNames          = ValueNames
+
 
 (* What the translation needs to know about the program *)
 type context = {
-  (* the Rocq names of the top-level values (see Ast.ValueNames) *)
-  value_names      : Ast.ValueNames.t;
+  (* the Rocq names of the top-level values (see ValueNames) *)
+  value_names      : ValueNames.t;
   (*
      The parameters of a union that is a width family (see Ast.TypeFamily), [] for any other union.
      Error if the program defines the union more than once.
@@ -26,26 +40,26 @@ type context = {
      Ast.TypeLevelParameters.result_only_parameters). Error if the program defines the function more than once.
   *)
   result_type_is_ambiguous : Identifier.t -> (bool, string) Result.t;
-  (* the program's top-level integer values (see Ast.CompileTimeIntegers) *)
-  top_level_integers : Ast.CompileTimeIntegers.top_level;
-  (* the program's top-level string values (see Ast.CompileTimeStrings) *)
-  top_level_strings : Ast.CompileTimeStrings.top_level;
+  (* the program's top-level integer values (see CompileTimeIntegers) *)
+  top_level_integers : CompileTimeIntegers.top_level;
+  (* the program's top-level string values (see CompileTimeStrings) *)
+  top_level_strings : CompileTimeStrings.top_level;
   (* the program's externs that can become foreign functions (see Ast.Extern) *)
   externs : Ast.Extern.table;
   (*
-     The size variables that a call to the function passes by name (see Ast.NamedSizeArguments), given the
+     The size variables that a call to the function passes by name (see NamedSizeArguments), given the
      type-level variables that the signature of the calling function binds; [] for a function without a
      definition. Error if the program defines the function more than once.
   *)
-  named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Ast.Expression.t list -> (Ast.NamedSizeArguments.t list, string) Result.t;
+  named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Ast.Expression.t list -> (NamedSizeArguments.t list, string) Result.t;
   (* the type-level variables that the signature of the function being translated binds; None outside a function *)
   bound_type_level_identifiers : Identifier.Set.t option;
-  (* the numeric type abbreviations to inline into sizes (see Ast.Sizes.inline); None if they are not inlined *)
-  inline_abbreviations : Ast.Sizes.abbreviations option;
-  (* the signatures of the program's functions (see Ast.Signatures) *)
-  signatures : Ast.Signatures.t;
+  (* the numeric type abbreviations to inline into sizes (see Sizes.inline); None if they are not inlined *)
+  inline_abbreviations : Sizes.abbreviations option;
+  (* the signatures of the program's functions (see Signatures) *)
+  signatures : Signatures.t;
   (* the program's numeric type abbreviations, whether or not they are inlined *)
-  numeric_abbreviations : Ast.Sizes.abbreviations;
+  numeric_abbreviations : Sizes.abbreviations;
 }
 
 
@@ -86,8 +100,8 @@ let context_of_program
     group_by_name (fun (definition : Ast.Definition.Type.Record.t) -> definition.identifier) @@ select Ast.Definition.Select.(type_definition of_record)
   and functions : Ast.Definition.Function.t list Identifier.Map.t =
     group_by_name (fun (definition : Ast.Definition.Function.t) -> definition.function_name) @@ select Ast.Definition.Select.function_definition
-  and signatures : Ast.Signatures.t =
-    Ast.Signatures.of_program program
+  and signatures : Signatures.t =
+    Signatures.of_program program
   in
   let family_parameters (type definition)
       (definitions     : definition list Identifier.Map.t)
@@ -102,33 +116,33 @@ let context_of_program
   let named_size_arguments
       ~(bound     : Identifier.Set.t option)
       (identifier : Identifier.t         )
-      (arguments  : Ast.Expression.t list) : (Ast.NamedSizeArguments.t list, string) Result.t
+      (arguments  : Ast.Expression.t list) : (NamedSizeArguments.t list, string) Result.t
     =
     match unique_definition functions identifier with
-    | Ok (Some definition) -> Ok (Ast.NamedSizeArguments.of_call definition (Ast.Signatures.find signatures definition) arguments ~bound)
+    | Ok (Some definition) -> Ok (NamedSizeArguments.of_call definition (Signatures.find signatures definition) arguments ~bound)
     | Ok None              -> Ok []
     | Error message        -> Error message
   in
   let result_type_is_ambiguous (identifier : Identifier.t) : (bool, string) Result.t =
     match unique_definition functions identifier with
     | Ok (Some definition) -> begin
-        let signature = Ast.Signatures.find signatures definition
+        let signature = Signatures.find signatures definition
         in
         Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
       end
     | Ok None              -> Ok false
     | Error message        -> Error message
   in
-  let numeric_abbreviations : Ast.Sizes.abbreviations =
-    Ast.Sizes.abbreviations_of_program program
+  let numeric_abbreviations : Sizes.abbreviations =
+    Sizes.abbreviations_of_program program
   in
   {
-    value_names                  = Ast.ValueNames.of_program program;
+    value_names                  = ValueNames.of_program program;
     union_parameters             = family_parameters variants (fun (definition : Ast.Definition.Type.Variant.t) -> definition.type_quantifier);
     record_parameters            = family_parameters records  (fun (definition : Ast.Definition.Type.Record.t ) -> definition.type_quantifier);
     result_type_is_ambiguous;
-    top_level_integers           = Ast.CompileTimeIntegers.top_level_of_program program;
-    top_level_strings            = Ast.CompileTimeStrings.top_level_of_program program;
+    top_level_integers           = CompileTimeIntegers.top_level_of_program program;
+    top_level_strings            = CompileTimeStrings.top_level_of_program program;
     externs                      = Ast.Extern.table_of_program program;
     named_size_arguments;
     bound_type_level_identifiers = None;
@@ -140,12 +154,12 @@ let context_of_program
 
 (*
    What a size becomes in Rocq (see Ty.size): with the abbreviations inlined if there are any to inline,
-   and a hole if Rocq cannot express it inside the function whose signature binds bound (see Ast.Sizes).
+   and a hole if Rocq cannot express it inside the function whose signature binds bound (see Sizes).
    With type xlen : Int = 32 inlined, xlen * 2 is the size 32 * 2; in a function that does not bind 'n,
    bits('n) has a hole for its width.
 *)
 let decide_size
-    ~(inline_abbreviations : Ast.Sizes.abbreviations option)
+    ~(inline_abbreviations : Sizes.abbreviations option)
     ~(bound                : Identifier.Set.t option        )
     (size                  : Ast.Numeric.Expression.t       ) : Ty.size
   =
@@ -153,7 +167,7 @@ let decide_size
     match inline_abbreviations with
     | None               -> Ok size
     | Some abbreviations -> begin
-        match Ast.Sizes.inline abbreviations size with
+        match Sizes.inline abbreviations size with
         | Ok size              -> Ok size
         | Error (Quantified _) -> Error "no support for type quantifiers yet"
         | Error (Ambiguous _)  -> Error "expected exactly one matching definition"
@@ -162,7 +176,7 @@ let decide_size
   match inlined with
   | Error message -> Failure message
   | Ok size       -> begin
-      match Ast.Sizes.check ~bound size with
+      match Sizes.check ~bound size with
       | Ok ()                   -> Size size
       | Error DividesVariable   -> Hole { message = "the width divides a size variable, which needs Sail's constraints" }
       | Error (Unbound unbound) -> begin
@@ -289,7 +303,7 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
   match expression with
   | Variable (identifier, _typ) -> Variable identifier
   | TopLevelValue (identifier, typ) -> begin
-      match Ast.ValueNames.rocq_name context.value_names identifier with
+      match ValueNames.rocq_name context.value_names identifier with
       | Ok rocq_name            -> TopLevelValue { typ = of_type ~context typ; rocq_name }
       | Error (AmbiguousName _) -> Failure "expected exactly one matching definition"
     end
@@ -346,12 +360,12 @@ and bitvector_literal (bits : bool list) : Exp.t =
    Exp.BitvectorAppend), so the chunks are appended from the least significant one.
 *)
 and of_bitvector ~(context : context) (elements : Ast.Expression.t list) : Exp.t =
-  match Ast.Bitvector.of_elements elements with
+  match Bitvector.of_elements elements with
   | Literal bits         -> bitvector_literal bits
   | Concatenation chunks -> begin
       (* the chunks, most significant first, with their width *)
       let chunks : (Exp.t * int) list =
-        List.map chunks ~f:(fun (chunk : Ast.Bitvector.chunk) ->
+        List.map chunks ~f:(fun (chunk : Bitvector.chunk) ->
             match chunk with
             | Known bits      -> (bitvector_literal bits, List.length bits)
             | Element element -> (of_expression ~context element, 1)
@@ -382,7 +396,7 @@ let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arg
       match context.named_size_arguments ~bound:context.bound_type_level_identifiers function_identifier arguments with
       | Ok named_size_arguments -> begin
           let named_size_arguments : Stm.named_size_argument list =
-            List.map named_size_arguments ~f:(fun ({ parameter; size; divided_by } : Ast.NamedSizeArguments.t) : Stm.named_size_argument ->
+            List.map named_size_arguments ~f:(fun ({ parameter; size; divided_by } : NamedSizeArguments.t) : Stm.named_size_argument ->
                 { parameter; size = of_size ~context ~simplify:false size; divided_by }
               )
           in
@@ -393,7 +407,7 @@ let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arg
 
 
 (* The muSail operators of the builtins' operators *)
-let unary_operator (operator : Ast.BuiltinCalls.unary_operator) : Exp.unary_operator =
+let unary_operator (operator : BuiltinCalls.unary_operator) : Exp.unary_operator =
   match operator with
   | Not          -> Not
   | BitvectorNot -> BitvectorNot
@@ -401,7 +415,7 @@ let unary_operator (operator : Ast.BuiltinCalls.unary_operator) : Exp.unary_oper
   | Unsigned     -> Unsigned
 
 
-let builtin_binary_operator (operator : Ast.BuiltinCalls.binary_operator) : Exp.binary_operator =
+let builtin_binary_operator (operator : BuiltinCalls.binary_operator) : Exp.binary_operator =
   match operator with
   | BitEquality          -> BitEquality
   | BitvectorEquality    -> BitvectorEquality
@@ -417,14 +431,14 @@ let builtin_binary_operator (operator : Ast.BuiltinCalls.binary_operator) : Exp.
 
 
 (*
-   A call to a builtin, as Ast.BuiltinCalls classified it, with the call's arguments: muSail's operators,
+   A call to a builtin, as BuiltinCalls classified it, with the call's arguments: muSail's operators,
    a literal, an assertion, a call or a hole. For example,
 
      sail_zero_extend(v, 32)       is   exp_unop (uop.zext (n := 32)) v
      sail_shiftleft(v, 3)          is   exp_binop bop.shiftl v [bv 2 3]
      bitvector_concat(x, y)        is   exp_binop (bop.bvapp _ <width of y> <width of x>) y x
 *)
-let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin : Ast.BuiltinCalls.t) : Stm.t =
+let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin : BuiltinCalls.t) : Stm.t =
   let translate (expression : Ast.Expression.t) : Exp.t =
     of_expression ~context expression
   in
@@ -452,7 +466,7 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
   | Shift { operator; bitvector; amount = Converted { amount; width }; _ } -> begin
       binary (builtin_binary_operator operator) (translate bitvector) (UnaryOperation { operator = GetSliceInt (Some (Size (of_size ~context ~simplify:false width))); operand = translate amount })
     end
-  (* the integer as a bitvector of the width of the bitvector (see Ast.BuiltinCalls.integer_operand) *)
+  (* the integer as a bitvector of the width of the bitvector (see BuiltinCalls.integer_operand) *)
   | BitsIntOperation { operator; bitvector; integer } -> begin
       let operand : Exp.t =
         match integer with
@@ -480,7 +494,7 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
   | GetSliceInt { width; integer }                -> unary (GetSliceInt (Some (Constant width))) integer
   (* bop.bvapp takes the least significant bits first: Sail's right operand *)
   | Concatenation { left; right; left_width; right_width } -> begin
-      let width (width : Ast.BuiltinCalls.operand_width) : Exp.width =
+      let width (width : BuiltinCalls.operand_width) : Exp.width =
         match width with
         | ConstantWidth width -> Constant width
         | SymbolicWidth width -> Size (of_size ~context ~simplify:false width)
@@ -491,8 +505,8 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
 
 
 (*
-   A call, with the compile-time integers in scope where it is: a builtin that Ast.BuiltinCalls classifies
-   given what is known at compile time (see Ast.ForeignCalls.classify), or a call. With
+   A call, with the compile-time integers in scope where it is: a builtin that BuiltinCalls classifies
+   given what is known at compile time (see ForeignCalls.classify), or a call. With
 
      val sail_zero_extend = pure "zero_extend" : forall 'n 'm, 'm >= 'n. (bits('n), int('m)) -> bits('m)
 
@@ -503,16 +517,16 @@ let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin
 *)
 let of_call
     ~(context            : context                      )
-    ~(scope              : Ast.CompileTimeIntegers.scope)
+    ~(scope              : CompileTimeIntegers.scope)
     (function_identifier : Identifier.t                 )
     (arguments           : Ast.Expression.t list        ) : Stm.t
   =
   let known_integer (expression : Ast.Expression.t) : Z.t option =
-    Ast.CompileTimeIntegers.of_expression ~scope ~top_level:context.top_level_integers expression
+    CompileTimeIntegers.of_expression ~scope ~top_level:context.top_level_integers expression
   and known_string (expression : Ast.Expression.t) : string option =
-    Ast.CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
+    CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
   in
-  match Ast.ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
+  match ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
   | Error message     -> Failure message
   | Ok None           -> of_plain_call ~context function_identifier arguments
   | Ok (Some builtin) -> of_builtin ~context arguments builtin
@@ -535,21 +549,21 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
 
 
 (*
-   A statement, with the compile-time integers in scope (see Ast.CompileTimeIntegers): a function body
+   A statement, with the compile-time integers in scope (see CompileTimeIntegers): a function body
    starts with none. Each call is classified with the scope where it is (see of_call): a let binds its
-   binder in its body (see Ast.CompileTimeIntegers.of_let_binder), and pattern variables and the
+   binder in its body (see CompileTimeIntegers.of_let_binder), and pattern variables and the
    variables of a record destructuring are unknown (bind_unknown).
 
    It also decides:
    - a let that only names the value a match matches on disappears: the match is on the bound statement
-     (see Ast.InlinedScrutinee);
+     (see InlinedScrutinee);
    - a match on unit is its only case;
    - a sequence whose discarded value has a type that nothing determines gives it the type unit;
    - a cast is left out, with a warning.
 *)
 (*
    A branch that Sail's flow typing specialises, with what Rocq decides and casts there (see
-   Ast.Specialization). For f(n : int('n), v : bits('n)) -> bits('n), the then-branch of if n == 8 becomes
+   Specialization). For f(n : int('n), v : bits('n)) -> bits('n), the then-branch of if n == 8 becomes
 
      match PeanoNat.Nat.eq_dec kid__n 8 with
      | left Heq_kid__n => let v : bits(8) = cast v in              the variables cast to the substituted type
@@ -563,12 +577,12 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
 let of_specialization
     ~(context        : context              )
     ~(result_type    : Ast.Type.t           )
-    (specialization  : Ast.Specialization.t )
+    (specialization  : Specialization.t )
     (body            : Stm.t                ) : Stm.t
   =
-  let cast ~(backwards : bool) (cast : Ast.Specialization.cast) (variable : Identifier.t) : Exp.t =
+  let cast ~(backwards : bool) (cast : Specialization.cast) (variable : Identifier.t) : Exp.t =
     let steps : Exp.cast_step list =
-      List.map cast.steps ~f:(fun (step : Ast.Specialization.step) : Exp.cast_step -> { variable = step.variable; family = of_type ~context step.family })
+      List.map cast.steps ~f:(fun (step : Specialization.step) : Exp.cast_step -> { variable = step.variable; family = of_type ~context step.family })
     in
     Cast { steps; backwards; operand = Variable variable }
   in
@@ -601,10 +615,10 @@ let of_specialization
 
 let rec of_statement
     ~(context   : context                         )
-    ~(scope     : Ast.CompileTimeIntegers.scope   )
+    ~(scope     : CompileTimeIntegers.scope   )
     (statement  : Ast.Statement.t                 ) : Stm.t
   =
-  let translate ?(scope : Ast.CompileTimeIntegers.scope = scope) (statement : Ast.Statement.t) : Stm.t =
+  let translate ?(scope : CompileTimeIntegers.scope = scope) (statement : Ast.Statement.t) : Stm.t =
     of_statement ~context ~scope statement
   in
   match statement with
@@ -614,10 +628,10 @@ let rec of_statement
       (* the bound statement is in the enclosing scope *)
       let bound = translate binding_statement
       in
-      match Ast.InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
+      match InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
       | Some match_pattern -> of_match ~context ~scope ~matched:(Some bound) match_pattern
       | None -> begin
-          let value = Ast.CompileTimeIntegers.of_let_binder ~scope ~top_level:context.top_level_integers ~binder ~binding_statement ~body_statement
+          let value = CompileTimeIntegers.of_let_binder ~scope ~top_level:context.top_level_integers ~binder ~binding_statement ~body_statement
           in
           (* the body sees the binder, even when its value is unknown: it hides an outer binding of the same name *)
           let body = translate ~scope:(Identifier.Map.set scope ~key:binder ~data:value) body_statement
@@ -643,7 +657,7 @@ let rec of_statement
       | Error message   -> Failure message
       | Ok parameters   -> begin
           let record = translate destructured_record
-          and body   = translate ~scope:(Ast.CompileTimeIntegers.bind_unknown scope binders) body
+          and body   = translate ~scope:(CompileTimeIntegers.bind_unknown scope binders) body
           in
           MatchRecord { record; tag = { type_identifier = record_type_identifier; parameters }; bindings = List.zip_exn field_identifiers binders; body }
         end
@@ -661,8 +675,8 @@ let rec of_statement
         | None       -> false
         | Some bound -> Identifier.Set.mem bound identifier
       in
-      let specialization : Ast.Specialization.t =
-        Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
+      let specialization : Specialization.t =
+        Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
       in
       of_specialization ~context ~result_type specialization (translate body)
     end
@@ -672,20 +686,20 @@ let rec of_statement
   | Try _   -> Failure "try left in a translated function"
 
 
-(* A match, on the given statement (see Ast.InlinedScrutinee), or on its matched variable if None *)
+(* A match, on the given statement (see InlinedScrutinee), or on its matched variable if None *)
 and of_match
     ~(context       : context                      )
-    ~(scope         : Ast.CompileTimeIntegers.scope)
+    ~(scope         : CompileTimeIntegers.scope)
     ~(matched       : Stm.t option                 )
     (match_pattern  : Ast.Statement.match_pattern  ) : Stm.t
   =
   let translate ?(binders : Identifier.t list = []) (statement : Ast.Statement.t) : Stm.t =
-    of_statement ~context ~scope:(Ast.CompileTimeIntegers.bind_unknown scope binders) statement
+    of_statement ~context ~scope:(CompileTimeIntegers.bind_unknown scope binders) statement
   in
   let matched : Stm.t =
     match matched with
     | Some statement -> statement
-    | None           -> Expression (Variable (Ast.InlinedScrutinee.matched_variable match_pattern))
+    | None           -> Expression (Variable (InlinedScrutinee.matched_variable match_pattern))
   in
   match match_pattern with
   | MatchList { when_nil; when_cons = (head, tail, when_cons); _ } -> begin
@@ -702,7 +716,7 @@ and of_match
       if
         Identifier.equal matched_type (Identifier.mk "unit")
       then
-        (* a match on unit is its only case; Ast.InlinedScrutinee never gives it a statement to match on *)
+        (* a match on unit is its only case; InlinedScrutinee never gives it a statement to match on *)
         match Identifier.Map.data cases with
         | [ clause ] -> translate clause
         | _          -> Failure "expected exactly one case for unit-typed matches"
@@ -740,7 +754,7 @@ let of_function_declaration
   =
   {
     identifier  = function_definition.function_name;
-    signature   = Ast.Signatures.find context.signatures function_definition;
+    signature   = Signatures.find context.signatures function_definition;
     parameters  = List.map function_definition.function_type.parameters ~f:(fun (identifier, typ) -> (identifier, of_type ~context typ));
     result_type = of_type ~context function_definition.function_type.return_type;
   }
@@ -751,7 +765,7 @@ let inside_function
     ~(context            : context                  )
     (function_definition : Ast.Definition.Function.t) : context
   =
-  let signature = Ast.Signatures.find context.signatures function_definition
+  let signature = Signatures.find context.signatures function_definition
   in
   { context with bound_type_level_identifiers = Some (Identifier.Set.of_list @@ List.map ~f:fst signature.parameters) }
 
@@ -815,7 +829,7 @@ let needs_hypothesis_support
     ~(context             : context                       )
     (function_definitions : Ast.Definition.Function.t list) : bool
   =
-  Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Ast.Signatures.find context.signatures) function_definitions
+  Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Signatures.find context.signatures) function_definitions
 
 
 (*
@@ -902,13 +916,13 @@ let foreign_functions
 
 (*
    The Rocq definition of a top-level value (a Sail let); Error if its Rocq name is ambiguous
-   (see Ast.ValueNames.rocq_name)
+   (see ValueNames.rocq_name)
 *)
 let of_value_definition
     ~(context         : context                )
     (value_definition : Ast.Definition.Value.t ) : (Val.definition, string) Result.t
   =
-  match Ast.ValueNames.rocq_name context.value_names value_definition.identifier with
+  match ValueNames.rocq_name context.value_names value_definition.identifier with
   | Error (AmbiguousName _) -> Error "expected exactly one matching definition"
   | Ok identifier           -> begin
       Ok {
@@ -1010,7 +1024,7 @@ let of_program
       |> foreign_functions ~context
     end;
     needs_hypothesis_support   = needs_hypothesis_support ~context nanosail_functions;
-    specialised_functions      = Ast.TypeLevelParameters.specialised_functions ~signature_of:(Ast.Signatures.find context.signatures) nanosail_functions;
+    specialised_functions      = Ast.TypeLevelParameters.specialised_functions ~signature_of:(Signatures.find context.signatures) nanosail_functions;
     polymorphic_argument_types = List.map (Identifier.Map.to_alist program.polymorphic_argtypes) ~f:(fun (identifier, argument_types_list) ->
         (identifier, List.map argument_types_list ~f:(List.map ~f:(of_type ~context))));
   }

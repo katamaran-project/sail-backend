@@ -552,7 +552,7 @@ and pp_unconstrained (typ : MuSailIR.Ty.t) : PP.t GC.t =
 
 
 (*
-   An equality that Sail's flow typing knows, decided in Rocq (see Ast.Specialization):
+   An equality that Sail's flow typing knows, decided in Rocq (see MuSailIR.Translation.Specialization):
 
      (match PeanoNat.Nat.eq_dec kid__n 8 with
       | left Heq_kid__n => <when_equal>

@@ -1,14 +1,14 @@
 open Base
 open OUnit2
 
-module Sizes      = Nanosail.Ast.Sizes
+module Sizes      = Nanosail.MuSailIR.Translation.Sizes
 module Ast        = Nanosail.Ast
 module Identifier = Nanosail.Ast.Identifier
 module Numeric    = Nanosail.Ast.Numeric
 
 
 (*
-   Ast.Sizes: what a size (a bitvector width, a vector length, ...) becomes before it is printed. inline
+   MuSailIR.Translation.Sizes: what a size (a bitvector width, a vector length, ...) becomes before it is printed. inline
    replaces numeric type abbreviations (type xlen : Int = 32) by their definitions; check decides which
    sizes Rocq cannot express inside a function definition. The pure printer NanosailToMicrosail.Numeric.Expression.to_pp prints the result.
 *)

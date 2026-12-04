@@ -21,6 +21,11 @@
 *)
 open ExtBase
 
+module Expression          = Ast.Expression
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
+
 
 (* muSail's unary operators that builtins become: exp_unop uop.not e *)
 type unary_operator =

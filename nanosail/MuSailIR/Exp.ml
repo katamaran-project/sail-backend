@@ -103,7 +103,7 @@ type binary_operator =
      y : bits(1) is BitvectorAppend { low_width = 1; high_width = 2 } applied to y and x.
   *)
   | BitvectorAppend     of { low_width : width; high_width : width }
-  (* the operators of Sail's builtins (see Ast.BuiltinCalls), which are printed in their own notations *)
+  (* the operators of Sail's builtins (see MuSailIR.Translation.BuiltinCalls), which are printed in their own notations *)
   | BitEquality                                                                      (* of two bits *)
   | BitvectorEquality                                                                (* of two bitvectors *)
   | Equality                                                                         (* bop.relop bop.eq, of any two values of the same type *)
@@ -227,7 +227,7 @@ let equal_tag (tag : tag) (tag' : tag) : bool =
 
 
 (*
-   One step of a cast along a decided equality kid__n = 8 (see Ast.Specialization): the type as a function
+   One step of a cast along a decided equality kid__n = 8 (see MuSailIR.Translation.Specialization): the type as a function
    of the variable, (fun kid__n => ty.bvec kid__n), and the proof Heq_kid__n that the branch's match on
    PeanoNat.Nat.eq_dec named after the variable.
 *)

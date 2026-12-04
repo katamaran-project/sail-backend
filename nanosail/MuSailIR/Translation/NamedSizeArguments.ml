@@ -26,6 +26,12 @@
 *)
 open ExtBase
 
+module Definition          = Ast.Definition
+module Expression          = Ast.Expression
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
+
 
 (*
    One size variable passed by name: (kid__n := 2) is { parameter = kid__n; size = 2; divided_by = None }.

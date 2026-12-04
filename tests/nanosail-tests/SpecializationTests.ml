@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Specialization = Nanosail.Ast.Specialization
+module Specialization = Nanosail.MuSailIR.Translation.Specialization
 module Type           = Nanosail.Ast.Type
 module Identifier     = Nanosail.Ast.Identifier
 module Numeric        = Nanosail.Ast.Numeric
@@ -9,7 +9,7 @@ module Constraint     = Nanosail.Ast.Numeric.Constraint
 
 
 (*
-   Ast.Specialization.of_branch: what a branch that Sail's flow typing specialises decides and casts in Rocq.
+   MuSailIR.Translation.Specialization.of_branch: what a branch that Sail's flow typing specialises decides and casts in Rocq.
    Size variables are written kid__n as the translation names them; 'n and 'm are parameters of the
    enclosing function, 'k is not.
 *)

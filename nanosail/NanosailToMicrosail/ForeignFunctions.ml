@@ -11,7 +11,7 @@
      equality, ...), the call becomes that operation.
    * Otherwise, the extern is a foreign function: a constructor of FunX with the extern's
      signature, and the call a stm_foreign. Only the externs that are called this way get a
-     constructor (see MuSailIR.Translation.foreign_functions and Ast.ForeignCalls).
+     constructor (see MuSailIR.Translation.foreign_functions and MuSailIR.Translation.ForeignCalls).
 
    Externs are recognised by their binding (see Ast.Extern.binding_key), not by their Sail name:
    models declare the same builtins under different names (a model may call Sail's sail_shiftleft

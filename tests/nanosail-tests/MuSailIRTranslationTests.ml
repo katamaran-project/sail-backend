@@ -7,7 +7,7 @@ module Translation = Nanosail.MuSailIR.Translation
 module Ast         = Nanosail.Ast
 module Expression  = Nanosail.Ast.Expression
 module Identifier  = Nanosail.Ast.Identifier
-module ValueNames  = Nanosail.Ast.ValueNames
+module ValueNames  = Nanosail.MuSailIR.Translation.ValueNames
 module Statement   = Nanosail.Ast.Statement
 
 
@@ -78,7 +78,7 @@ let context : Translation.context = {
     );
   bound_type_level_identifiers = None;
   inline_abbreviations = None;
-  signatures = Ast.Signatures.of_functions [];
+  signatures = Translation.Signatures.of_functions [];
   numeric_abbreviations = Ast.Identifier.Map.empty;
 }
 
@@ -426,7 +426,7 @@ let test_builtins =
 
 (*
    A branch that Sail's flow typing specialises on 'n == 8, with v : bits('n) rebound and a result of type
-   bits('n): the translation decides it (see Ast.Specialization) with the size variables that the function
+   bits('n): the translation decides it (see MuSailIR.Translation.Specialization) with the size variables that the function
    binds, from the context, and builds the decisions, lets and casts.
 *)
 let test_specialize =
@@ -702,13 +702,13 @@ let test_module_layer =
             type_constraints = [];
           }
         in
-        let context = { context with signatures = Ast.Signatures.of_functions [ f ] }
+        let context = { context with signatures = Translation.Signatures.of_functions [ f ] }
         in
         let declaration = Translation.of_function_declaration ~context f
         and expected : Fun.declaration =
           {
             identifier  = id "f";
-            signature   = Ast.Signatures.find context.signatures f;
+            signature   = Translation.Signatures.find context.signatures f;
             parameters  = [ (id "x", Bitvector (Size (Var kid_n))) ];
             result_type = Bool;
           }

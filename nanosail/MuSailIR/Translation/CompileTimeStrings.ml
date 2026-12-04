@@ -12,6 +12,10 @@
    a local variable of that name hides it.
 *)
 
+module Expression = Ast.Expression
+module Program    = Ast.Program
+module Value      = Ast.Value
+
 (* The program's top-level string values: let unaligned = "unaligned access" *)
 type top_level = string Identifier.Map.t
 

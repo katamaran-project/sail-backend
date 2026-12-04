@@ -12,6 +12,11 @@
 *)
 open ExtBase
 
+module Expression = Ast.Expression
+module Program    = Ast.Program
+module Statement  = Ast.Statement
+module Value      = Ast.Value
+
 
 (*
    The local variables in scope, the innermost binding of each. A variable bound to None is local but

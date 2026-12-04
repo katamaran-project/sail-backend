@@ -1,6 +1,6 @@
 (*
    muSail foreign functions (the FunX constructors), as the translation decides them from the externs that
-   the function bodies call as foreign functions (see Ast.Extern and Ast.ForeignCalls).
+   the function bodies call as foreign functions (see Ast.Extern and MuSailIR.Translation.ForeignCalls).
    NanosailToMicrosail.ForeignFunctions prints them, in FunDeclKit and ForeignKit.
 
      val gcd_int = pure {_: "gcd_int"} : (int, int) -> int

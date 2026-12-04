@@ -17,7 +17,7 @@ module Numeric    = Ast.Numeric
 (*
    A size inside a type, such as the width of a bitvector, as Rocq gets it: simplified where the type
    asks for it, with the numeric type abbreviations inlined if the configuration asks for it, or a hole
-   if Rocq cannot express it inside the function (see Ast.Sizes).
+   if Rocq cannot express it inside the function (see MuSailIR.Translation.Sizes).
 *)
 type size =
   | Size    of Numeric.Expression.t

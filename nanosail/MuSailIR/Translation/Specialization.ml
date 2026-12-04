@@ -15,6 +15,10 @@
 *)
 open ExtBase
 
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
+
 
 (*
    One step of a cast along a decided equality kid__n = 8: sail_cast (fun kid__n => family) Heq_kid__n e.
