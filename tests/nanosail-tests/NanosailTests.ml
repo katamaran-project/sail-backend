@@ -43,6 +43,7 @@ let tests =
     SizesTests.test_suite;
     BitvectorTests.test_suite;
     ValueNamesTests.test_suite;
+    InlinedScrutineeTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;

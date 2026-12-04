@@ -56,7 +56,7 @@ let rec extract_compile_time_integer_from_statement (statement : Ast.Statement.t
 
 (*
    The statement a match matches on: the matched variable, or the statement that computes it
-   when pp_let leaves out a let that only binds the scrutinee (see inlined_scrutinee_match).
+   when pp_let leaves out a let that only binds the scrutinee (see Ast.InlinedScrutinee).
 *)
 let pp_scrutinee
     (matched   : Ast.Identifier.t)
@@ -65,75 +65,6 @@ let pp_scrutinee
   match scrutinee with
   | Some scrutinee -> PP.(surround parens) scrutinee
   | None           -> PP.(surround parens) @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_variable @@ Identifier.pp matched
-
-
-(*
-   Whether the cases of a match use the variable (other than as the matched value).
-*)
-let match_cases_use (variable : Ast.Identifier.t) (match_pattern : Ast.Statement.match_pattern) : bool =
-  let uses (statement : Ast.Statement.t) (binders : Ast.Identifier.t list) : bool =
-    Ast.Identifier.Set.mem (Ast.Statement.free_variables statement) variable
-    && not (List.mem binders variable ~equal:Ast.Identifier.equal)
-  in
-  match match_pattern with
-  | MatchList { when_cons = (id_head, id_tail, when_cons); when_nil; _ } -> uses when_nil [] || uses when_cons [ id_head; id_tail ]
-  | MatchProduct { id_fst; id_snd; body; _ }                             -> uses body [ id_fst; id_snd ]
-  | MatchTuple { binders; body; _ }                                      -> uses body (List.map ~f:fst binders)
-  | MatchBool { when_true; when_false; _ }                               -> uses when_true [] || uses when_false []
-  | MatchEnum { cases; _ }                                               -> List.exists (Ast.Identifier.Map.data cases) ~f:(fun clause -> uses clause [])
-  | MatchVariant { cases; _ }                                            -> List.exists (Ast.Identifier.Map.data cases) ~f:(fun (binders, clause) -> uses clause binders)
-  | MatchSum { when_left = (id_left, when_left); when_right = (id_right, when_right); _ } -> uses when_left [ id_left ] || uses when_right [ id_right ]
-
-
-(*
-   The variable a match matches on.
-*)
-let matched_variable (match_pattern : Ast.Statement.match_pattern) : Ast.Identifier.t =
-  match match_pattern with
-  | MatchList { matched; _ }      -> matched
-  | MatchProduct { matched; _ }   -> matched
-  | MatchTuple { matched; _ }     -> matched
-  | MatchBool { condition; _ }    -> condition
-  | MatchEnum { matched; _ }      -> matched
-  | MatchVariant { matched; _ }   -> matched
-  | MatchSum { matched; _ }       -> matched
-
-
-(*
-   In
-
-     let x = S in match x { ... }        (Sail's ANF names every matched value)
-
-   the let can be left out when the cases do not use x: muSail matches on a statement, so this is
-
-     match S { ... }
-
-   which has the same meaning. It matters for Rocq: each let extends the context of everything after it,
-   and the decoder (encdec_backwards) is a chain of about 130 such matches, one per encoding, nested in each
-   other's last case; with the lets, coqc took 608 s on it.
-   A match on unit is left alone: it is printed as its only case, without the matched value.
-*)
-let rec inlined_scrutinee_match
-    (binder         : Ast.Identifier.t)
-    (body_statement : Ast.Statement.t ) : Ast.Statement.match_pattern option
-  =
-  match body_statement with
-  | Located (_, inner) -> inlined_scrutinee_match binder inner
-  | Match match_pattern -> begin
-      let is_unit_match =
-        match match_pattern with
-        | MatchEnum { matched_type; _ } -> Ast.Identifier.equal matched_type (Ast.Identifier.mk "unit")
-        | MatchList _ | MatchProduct _ | MatchTuple _ | MatchBool _ | MatchVariant _ | MatchSum _ -> false
-      in
-      if
-        Ast.Identifier.equal (matched_variable match_pattern) binder
-        && not (match_cases_use binder match_pattern)
-        && not is_unit_match
-      then Some match_pattern
-      else None
-    end
-  | Expression _ | Call (_, _) | Let _ | Seq (_, _) | ReadRegister _ | WriteRegister _ | AssignVariable _
-  | DestructureRecord _ | Cast (_, _) | Fail (_, _) | Unconstrained _ | Specialize _ | Throw _ | Try _ -> None
 
 
 (*
@@ -607,14 +538,7 @@ and pp_let
   *)
   let* pp_binding_statement      = pp_statement binding_statement
   in
-  (* a width family's match has the width as _ in its union tag: only the let's type determines it *)
-  let is_width_family =
-    match Ast.Type.strip_aliases binding_statement_type with
-    | Application (Variant _, [ NumericExpression _ ]) -> true
-    | Application (_, _) | Int _ | Bool | String | Bit | List _ | Unit | Enum _ | Bitvector _ | Tuple _ | Sum (_, _)
-    | Variant _ | Record _ | Range (_, _) | Function _ | TypeVariable _ | Nat | Vector (_, _) | Implicit _ | Alias (_, _) -> false
-  in
-  match if is_width_family then None else inlined_scrutinee_match binder body_statement with
+  match Ast.InlinedScrutinee.of_let ~binder ~binding_statement_type ~body_statement with
   | Some match_pattern -> pp_match ~scrutinee:(Some pp_binding_statement) match_pattern
   | None ->
   let* pp_binding_statement_type = Type.pp_type binding_statement_type
