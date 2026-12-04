@@ -47,8 +47,8 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
     GC.lift ~f:PP.(surround parens) @@ pp_exp expression
   in
   (* exp_val <type> <value> *)
-  let pp_with_type (typ : Ast.Type.t) (pp_value : PP.t GC.t) : PP.t GC.t =
-    let* pp_value_type = Type.pp_type typ
+  let pp_with_type (typ : MuSailIR.Ty.t) (pp_value : PP.t GC.t) : PP.t GC.t =
+    let* pp_value_type = Type.pp_ty typ
     and* pp_value      = pp_value
     in
     GC.return @@ MuSail.Expression.pp_value ~typ:pp_value_type ~value:pp_value
@@ -268,7 +268,7 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
     | Injection { side; other_type; value } -> begin
         let* pp_value      = pp_parenthesized value
         in
-        let* pp_other_type = Type.pp_type other_type
+        let* pp_other_type = Type.pp_ty other_type
         in
         let operator, other_parameter =
           match side with
@@ -299,6 +299,7 @@ let translation_context : MuSailIR.Translation.context GC.t =
   and* top_level_strings            = GC.get_top_level_strings
   and* externs                      = GC.get_externs
   and* bound_type_level_identifiers = GC.get_bound_type_level_identifiers
+  and* numeric_abbreviations        = GC.get_numeric_abbreviations
   in
   GC.return MuSailIR.Translation.{
       value_names;
@@ -310,6 +311,7 @@ let translation_context : MuSailIR.Translation.context GC.t =
       externs;
       named_size_arguments     = named_size_arguments_of_program program signatures;
       bound_type_level_identifiers;
+      inline_abbreviations     = if Configuration.(get inline_definitions_in_notations) then Some numeric_abbreviations else None;
     }
 
 

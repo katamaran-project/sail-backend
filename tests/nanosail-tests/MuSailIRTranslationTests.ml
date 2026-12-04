@@ -75,6 +75,7 @@ let context : Translation.context = {
       | _                            -> Ok []
     );
   bound_type_level_identifiers = None;
+  inline_abbreviations = None;
 }
 
 let test (description : string) (expression : Expression.t) (expected : Exp.t) =
@@ -104,10 +105,10 @@ let test_variables =
     test "a local variable" x (Variable (id "x"));
 
     test "a top-level value keeps its name if no type has it"
-      (TopLevelValue (id "limit", Int None)) (TopLevelValue { typ = Int None; rocq_name = id "limit" });
+      (TopLevelValue (id "limit", Int None)) (TopLevelValue { typ = Int; rocq_name = id "limit" });
 
     test "a top-level value named like a type is renamed: width_value"
-      (TopLevelValue (id "width", Int None)) (TopLevelValue { typ = Int None; rocq_name = id "width_value" });
+      (TopLevelValue (id "width", Int None)) (TopLevelValue { typ = Int; rocq_name = id "width_value" });
 
     test "a top-level value named like two types cannot be named: the translation fails"
       (TopLevelValue (id "size", Int None)) (Failure "expected exactly one matching definition");
@@ -176,6 +177,54 @@ let test_bitvectors =
   ]
 
 
+(* Types *)
+
+let test_types =
+  let module Ty = Nanosail.MuSailIR.Ty
+  in
+  let kid_n = id "kid__n"
+  in
+  let constant (value : int) : Ast.Numeric.Expression.t = Constant (Z.of_int value)
+  in
+  let test ?(context : Translation.context = context) (description : string) (typ : Ast.Type.t) (expected : Ty.t) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Ty.to_string ~cmp:Ty.equal expected (Translation.of_type ~context typ)
+      end
+  in
+  (* type xlen : Int = 32, inlined *)
+  let inlining : Translation.context =
+    { context with inline_abbreviations = Some (Identifier.Map.of_alist_exn [ (id "xlen", [ (Ast.TypeQuantifier.TypeQuantifier [], constant 32) ]) ]) }
+  (* inside a function that binds no size variable *)
+  and binding_nothing : Translation.context =
+    { context with bound_type_level_identifiers = Some Identifier.Set.empty }
+  in
+  "types" >::: [
+    test "range(0, 7) is ty.int" (Range (constant 0, constant 7)) Int;
+    test "nat is ty.int" Nat Int;
+    test "bit is ty.bvec 1" Bit Bit;
+
+    test "bits(8 * 'n / 8) is ty.bvec n: the width is simplified"
+      (Bitvector (BinaryOperation (Div, BinaryOperation (Mul, constant 8, Var kid_n), constant 8)))
+      (Bitvector (Size (Var kid_n)));
+
+    test "(int, bool) is a pair, ty.prod" (Tuple [ Int None; Bool ]) (Prod (Int, Bool));
+    test "(int, bool, unit) is a ty.tuple" (Tuple [ Int None; Bool; Unit ]) (Tuple [ Int; Bool; Unit ]);
+    test "a tuple of one element: the translation fails" (Tuple [ Bool ]) (Failure "should not occur");
+
+    test "U(8) of the width family U is ty.union (U 8)"
+      (Application (Variant (id "U"), [ NumericExpression (constant 8) ]))
+      (Union { identifier = id "U"; index = Some (Size (constant 8)) });
+
+    test "a vector is a hole" (Vector (Bool, constant 4)) Hole;
+
+    test ~context:inlining "bits(xlen) with xlen inlined is ty.bvec 32" (Bitvector (Id (id "xlen"))) (Bitvector (Size (constant 32)));
+
+    test ~context:binding_nothing "bits('n) where the function does not bind 'n has a hole for its width"
+      (Bitvector (Var kid_n))
+      (Bitvector (Hole { message = "the width depends on kid__n, which the function's signature does not bind (a value-dependent or existential size)" }));
+  ]
+
+
 (* Statements *)
 
 let test_statement (description : string) (statement : Statement.t) (expected : Stm.t) =
@@ -208,14 +257,14 @@ let test_scopes =
   "compile-time integers at calls" >::: [
     test_statement "let n = 8 in sail_ones(n): n is known, 8 ones"
       (let_in "n" (Expression (int 8)) ones)
-      (Let { binder = id "n"; typ = Int None; bound = Expression (Int (Z.of_int 8)); body = ones_known 8 });
+      (Let { binder = id "n"; typ = Int; bound = Expression (Int (Z.of_int 8)); body = ones_known 8 });
 
     test_statement "let n = limit + 1 in sail_ones(n): n is 17, from the top-level limit"
       (let_in "n" (Expression (BinaryOperation (Plus, TopLevelValue (id "limit", Int None), int 1))) ones)
       (Let {
           binder = id "n";
-          typ    = Int None;
-          bound  = Expression (BinaryOperation { operator = Plus; left = TopLevelValue { typ = Int None; rocq_name = id "limit" }; right = Int Z.one });
+          typ    = Int;
+          bound  = Expression (BinaryOperation { operator = Plus; left = TopLevelValue { typ = Int; rocq_name = id "limit" }; right = Int Z.one });
           body   = ones_known 17;
         });
 
@@ -223,7 +272,7 @@ let test_scopes =
       (let_in "n" (Expression (int 8)) (Seq (AssignVariable { variable_identifier = id "n"; assigned_value = Expression (int 9) }, ones)))
       (Let {
           binder = id "n";
-          typ    = Int None;
+          typ    = Int;
           bound  = Expression (Int (Z.of_int 8));
           body   = Sequence {
               left           = Assign { variable_identifier = id "n"; assigned_value = Expression (Int (Z.of_int 9)) };
@@ -237,7 +286,7 @@ let test_scopes =
          (Match (MatchProduct { matched = id "p"; type_fst = Int None; type_snd = Int None; id_fst = id "n"; id_snd = id "m"; body = ones })))
       (Let {
           binder = id "n";
-          typ    = Int None;
+          typ    = Int;
           bound  = Expression (Int (Z.of_int 8));
           body   = MatchProduct { matched = Expression (Variable (id "p")); first = id "n"; second = id "m"; body = ones_unknown };
         });
@@ -246,9 +295,9 @@ let test_scopes =
       (let_in "n" (Expression (int 8)) (let_in "n" ones (Expression (int 0))))
       (Let {
           binder = id "n";
-          typ    = Int None;
+          typ    = Int;
           bound  = Expression (Int (Z.of_int 8));
-          body   = Let { binder = id "n"; typ = Int None; bound = ones_known 8; body = Expression (Int Z.zero) };
+          body   = Let { binder = id "n"; typ = Int; bound = ones_known 8; body = Expression (Int Z.zero) };
         });
   ]
 
@@ -340,14 +389,14 @@ let test_specialize =
   let branch : Statement.t =
     Specialize { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; rebinds = [ (id "v", bits_n) ]; result_type = bits_n; body = call "f" [] }
   in
-  let test (description : string) (bound : Identifier.t list option) (expected : Ast.Specialization.t) =
+  let test (description : string) (bound : Identifier.t list option) ~(result_type : Nanosail.MuSailIR.Ty.t) (expected : Ast.Specialization.t) =
     description >:: fun _ -> begin
         let context = { context with bound_type_level_identifiers = Option.map bound ~f:Identifier.Set.of_list }
         in
         assert_equal
           ~printer:Stm.to_string
           ~cmp:Stm.equal
-          (Specialize { specialization = expected; result_type = bits_n; body = stm_call "f" [] })
+          (Specialize { specialization = expected; result_type; body = stm_call "f" [] })
           (Translation.of_statement ~context ~scope:Identifier.Map.empty branch)
       end
   in
@@ -355,15 +404,20 @@ let test_specialize =
   and undecided : Ast.Specialization.t =
     { equalities = []; facts = []; result = None; rebinds = []; failure_message = "unreachable: Sail's typing ensures this branch's constraints" }
   in
+  (* bits('n), where the function binds 'n; a hole where it does not *)
+  let bits_n_bound : Nanosail.MuSailIR.Ty.t = Bitvector (Size (Var kid_n))
+  and bits_n_unbound : Nanosail.MuSailIR.Ty.t =
+    Bitvector (Hole { message = "the width depends on kid__n, which the function's signature does not bind (a value-dependent or existential size)" })
+  in
   "specialized branches" >::: [
     test "'n is a parameter of the function: 'n == 8 is decided, v and the result are cast"
-      (Some [ kid_n ])
+      (Some [ kid_n ]) ~result_type:bits_n_bound
       { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; result = Some cast_n; rebinds = [ (id "v", cast_n) ];
         failure_message = "unreachable: Sail's typing fixes kid__n = 8 here" };
 
-    test "'n is not bound by the function: nothing is decided or cast" (Some []) undecided;
+    test "'n is not bound by the function: nothing is decided or cast, and bits('n) has a hole" (Some []) ~result_type:bits_n_unbound undecided;
 
-    test "outside a function: nothing is decided or cast" None undecided;
+    test "outside a function: nothing is decided or cast" None ~result_type:bits_n_bound undecided;
   ]
 
 
@@ -478,6 +532,7 @@ let test_suite =
     test_bitvectors;
     test_scopes;
     test_calls;
+    test_types;
     test_builtins;
     test_specialize;
     test_statements;

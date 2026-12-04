@@ -399,7 +399,7 @@ and pp_assert
 
 and pp_let
       ~(binder : Ast.Identifier.t)
-      ~(typ    : Ast.Type.t      )
+      ~(typ    : MuSailIR.Ty.t   )
       ~(bound  : Stm.t           )
       ~(body   : Stm.t           ) : PP.t GC.t
   =
@@ -407,7 +407,7 @@ and pp_let
   in
   let* pp_binding_statement      = pp_stm bound
   in
-  let* pp_binding_statement_type = Type.pp_type typ
+  let* pp_binding_statement_type = Type.pp_ty typ
   in
   let* pp_body_statement         = pp_stm body
   in
@@ -438,7 +438,7 @@ and pp_let
 and pp_sequence
       ~(left           : Stm.t            )
       ~(right          : Stm.t            )
-      ~(discarded_type : Ast.Type.t option) : PP.t GC.t
+      ~(discarded_type : MuSailIR.Ty.t option) : PP.t GC.t
   =
   let* pp_left  = parenthesize @@ pp_stm left
   and* pp_right = parenthesize @@ pp_stm right
@@ -446,7 +446,7 @@ and pp_sequence
   match discarded_type with
   | Some discarded_type -> begin
       (* the value is discarded and nothing determines its type: any type will do *)
-      let* pp_discarded_type = Type.pp_type discarded_type
+      let* pp_discarded_type = Type.pp_ty discarded_type
       in
       GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_sequence ~left_type:(Some pp_discarded_type) pp_left pp_right
     end
@@ -529,12 +529,12 @@ and pp_match_record
 
 
 and pp_fail
-    (typ     : Ast.Type.t)
+    (typ     : MuSailIR.Ty.t)
     (message : string    ) : PP.t GC.t
   =
   let pp_message = Coq.pp_string message
   in
-  let* pp_typ = Type.pp_type typ
+  let* pp_typ = Type.pp_ty typ
   in
   GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_fail pp_typ pp_message
 
@@ -545,8 +545,8 @@ and pp_fail
 
      stm_foreign (unconstrained (ty.bvec 32)) env.nil
 *)
-and pp_unconstrained (typ : Ast.Type.t) : PP.t GC.t =
-  let* pp_typ = Type.pp_type typ
+and pp_unconstrained (typ : MuSailIR.Ty.t) : PP.t GC.t =
+  let* pp_typ = Type.pp_ty typ
   in
   GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_unconstrained pp_typ
 
@@ -567,7 +567,7 @@ and pp_unconstrained (typ : Ast.Type.t) : PP.t GC.t =
 *)
 and pp_specialize
     ~(specialization : Ast.Specialization.t)
-    ~(result_type    : Ast.Type.t          )
+    ~(result_type    : MuSailIR.Ty.t       )
     ~(body           : Stm.t               ) : PP.t GC.t
   =
   let proof_name (identifier : Ast.Identifier.t) : PP.t =
@@ -625,7 +625,7 @@ and pp_specialize
       )
   in
   let* pp_fail =
-    let* pp_result_type = Type.pp_type result_type
+    let* pp_result_type = Type.pp_ty result_type
     in
     GC.return @@ MuSail.Statement.pp_fail pp_result_type (Coq.pp_string specialization.failure_message)
   in

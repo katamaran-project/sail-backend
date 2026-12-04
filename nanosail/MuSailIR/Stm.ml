@@ -6,7 +6,7 @@
                                printed   stm_let "x" ty.int (call f (exp_int 4%Z)) (stm_exp (...))
 
    A call to a builtin is an expression with muSail's operators (see Exp), or an assertion; a Specialize
-   holds what Ast.Specialization decides. Types are still nanosail's (Ast.Type.t).
+   holds what Ast.Specialization decides. Types are muSail's (see Ty).
 *)
 open ExtBase
 
@@ -44,12 +44,12 @@ type t =
   *)
   | CallWithWrongArgumentCount of { callee : callee; arguments : Exp.t list; expected : int }
   | Assert        of { condition : Exp.t; message : string }                               (* stm_assert *)
-  | Let           of { binder : Identifier.t; typ : Ast.Type.t; bound : t; body : t }      (* stm_let *)
+  | Let           of { binder : Identifier.t; typ : Ty.t; bound : t; body : t }      (* stm_let *)
   (*
      stm_seq; with discarded_type when nothing determines the type of the left statement's value, which is
      discarded (see Ast.TypeLevelParameters.result_only_parameters)
   *)
-  | Sequence      of { left : t; right : t; discarded_type : Ast.Type.t option }
+  | Sequence      of { left : t; right : t; discarded_type : Ty.t option }
   | ReadRegister  of Identifier.t                                                          (* stm_read_register *)
   | WriteRegister of { register_identifier : Identifier.t; written_value : Identifier.t }  (* stm_write_register *)
   | Assign        of { variable_identifier : Identifier.t; assigned_value : t }            (* stm_assign *)
@@ -63,13 +63,13 @@ type t =
   | MatchSum      of { matched : t; left_binder : Identifier.t; when_left : t; right_binder : Identifier.t; when_right : t }
   (* stm_match_record, with the (field, binder) pairs *)
   | MatchRecord   of { record : t; tag : Exp.tag; bindings : (Identifier.t * Identifier.t) list; body : t }
-  | Fail          of { typ : Ast.Type.t; message : string }                               (* stm_fail *)
-  | Unconstrained of Ast.Type.t                                     (* stm_foreign (unconstrained σ) env.nil *)
+  | Fail          of { typ : Ty.t; message : string }                               (* stm_fail *)
+  | Unconstrained of Ty.t                                     (* stm_foreign (unconstrained σ) env.nil *)
   (*
      a branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize), with what
      Rocq decides and casts there (see Ast.Specialization) and the result type, which stm_fail needs
   *)
-  | Specialize    of { specialization : Ast.Specialization.t; result_type : Ast.Type.t; body : t }
+  | Specialize    of { specialization : Ast.Specialization.t; result_type : Ty.t; body : t }
   | Located       of { location : Libsail.Parse_ast.l; statement : t }                   (* the Sail location of the statement *)
   (* a hole: a statement the translation cannot express, such as sail_zeros(n) with n not known *)
   | Hole          of { message : string }
@@ -97,10 +97,10 @@ let rec equal (statement : t) (statement' : t) : bool =
   | Assert { condition; message }, Assert { condition = condition'; message = message' } -> Exp.equal condition condition' && String.equal message message'
   | Hole { message }, Hole { message = message' } -> String.equal message message'
   | Let { binder; typ; bound; body }, Let { binder = binder'; typ = typ'; bound = bound'; body = body' } -> begin
-      Identifier.equal binder binder' && Ast.Type.equal typ typ' && equal bound bound' && equal body body'
+      Identifier.equal binder binder' && Ty.equal typ typ' && equal bound bound' && equal body body'
     end
   | Sequence { left; right; discarded_type }, Sequence { left = left'; right = right'; discarded_type = discarded_type' } -> begin
-      equal left left' && equal right right' && Option.equal Ast.Type.equal discarded_type discarded_type'
+      equal left left' && equal right right' && Option.equal Ty.equal discarded_type discarded_type'
     end
   | ReadRegister register, ReadRegister register' -> Identifier.equal register register'
   | WriteRegister { register_identifier; written_value }, WriteRegister { register_identifier = register_identifier'; written_value = written_value' } -> begin
@@ -144,12 +144,12 @@ let rec equal (statement : t) (statement' : t) : bool =
       && List.equal (fun (field, binder) (field', binder') -> Identifier.equal field field' && Identifier.equal binder binder') bindings bindings'
       && equal body body'
     end
-  | Fail { typ; message }, Fail { typ = typ'; message = message' } -> Ast.Type.equal typ typ' && String.equal message message'
-  | Unconstrained typ, Unconstrained typ' -> Ast.Type.equal typ typ'
+  | Fail { typ; message }, Fail { typ = typ'; message = message' } -> Ty.equal typ typ' && String.equal message message'
+  | Unconstrained typ, Unconstrained typ' -> Ty.equal typ typ'
   | Specialize { specialization; result_type; body },
     Specialize { specialization = specialization'; result_type = result_type'; body = body' } -> begin
       Ast.Specialization.equal specialization specialization'
-      && Ast.Type.equal result_type result_type'
+      && Ty.equal result_type result_type'
       && equal body body'
     end
   | Failure message, Failure message' -> String.equal message message'
@@ -207,9 +207,9 @@ let rec to_string (statement : t) : string =
     end
   | Assert { condition; message } -> Printf.sprintf "assert(%s, %S)" (Exp.to_string condition) message
   | Hole { message } -> Printf.sprintf "Hole(%s)" message
-  | Let { binder; typ; bound; body } -> Printf.sprintf "let %s : %s = %s in %s" (identifier binder) (Ast.Type.to_string typ) (to_string bound) (to_string body)
+  | Let { binder; typ; bound; body } -> Printf.sprintf "let %s : %s = %s in %s" (identifier binder) (Ty.to_string typ) (to_string bound) (to_string body)
   | Sequence { left; right; discarded_type = None } -> Printf.sprintf "%s; %s" (to_string left) (to_string right)
-  | Sequence { left; right; discarded_type = Some typ } -> Printf.sprintf "(%s : %s); %s" (to_string left) (Ast.Type.to_string typ) (to_string right)
+  | Sequence { left; right; discarded_type = Some typ } -> Printf.sprintf "(%s : %s); %s" (to_string left) (Ty.to_string typ) (to_string right)
   | ReadRegister register -> Printf.sprintf "read %s" (identifier register)
   | WriteRegister { register_identifier; written_value } -> Printf.sprintf "write %s := %s" (identifier register_identifier) (identifier written_value)
   | Assign { variable_identifier; assigned_value } -> Printf.sprintf "%s := %s" (identifier variable_identifier) (to_string assigned_value)
@@ -242,8 +242,8 @@ let rec to_string (statement : t) : string =
       Printf.sprintf "match %s : %s[%s] { {%s} => %s }"
         (to_string record) (identifier tag.type_identifier) (identifiers tag.parameters) (String.concat ~sep:", " @@ List.map bindings ~f:binding) (to_string body)
     end
-  | Fail { typ; message } -> Printf.sprintf "fail %S : %s" message (Ast.Type.to_string typ)
-  | Unconstrained typ -> Printf.sprintf "unconstrained %s" (Ast.Type.to_string typ)
-  | Specialize { body; _ } -> Printf.sprintf "specialize { %s }" (to_string body)
+  | Fail { typ; message } -> Printf.sprintf "fail %S : %s" message (Ty.to_string typ)
+  | Unconstrained typ -> Printf.sprintf "unconstrained %s" (Ty.to_string typ)
+  | Specialize { result_type; body; _ } -> Printf.sprintf "specialize : %s { %s }" (Ty.to_string result_type) (to_string body)
   | Located { statement; _ } -> to_string statement
   | Failure message -> Printf.sprintf "Failure(%s)" message

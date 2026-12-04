@@ -5,7 +5,7 @@
 
    With inline-definitions-in-notations, the numeric type abbreviations it names are replaced by their
    definitions (inline); inside a function definition, a size Rocq cannot express is a hole (check).
-   NanosailToMicrosail.Numeric.Expression.pp decides with these, and prints.
+   MuSailIR.Translation.decide_size decides with these; NanosailToMicrosail.Numeric prints the result.
 *)
 open ExtBase
 

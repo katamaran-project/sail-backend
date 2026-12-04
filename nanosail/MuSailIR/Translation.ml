@@ -40,6 +40,8 @@ type context = {
   named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Ast.Expression.t list -> (Ast.NamedSizeArguments.t list, string) Result.t;
   (* the type-level variables that the signature of the function being translated binds; None outside a function *)
   bound_type_level_identifiers : Identifier.Set.t option;
+  (* the numeric type abbreviations to inline into sizes (see Ast.Sizes.inline); None if they are not inlined *)
+  inline_abbreviations : Ast.Sizes.abbreviations option;
 }
 
 
@@ -107,6 +109,96 @@ let result_type_is_ambiguous_of_program
   | Error message        -> Error message
 
 
+(*
+   What a size becomes in Rocq (see Ty.size): with the abbreviations inlined if there are any to inline,
+   and a hole if Rocq cannot express it inside the function whose signature binds bound (see Ast.Sizes).
+   With type xlen : Int = 32 inlined, xlen * 2 is the size 32 * 2; in a function that does not bind 'n,
+   bits('n) has a hole for its width.
+*)
+let decide_size
+    ~(inline_abbreviations : Ast.Sizes.abbreviations option)
+    ~(bound                : Identifier.Set.t option        )
+    (size                  : Ast.Numeric.Expression.t       ) : Ty.size
+  =
+  let inlined : (Ast.Numeric.Expression.t, string) Result.t =
+    match inline_abbreviations with
+    | None               -> Ok size
+    | Some abbreviations -> begin
+        match Ast.Sizes.inline abbreviations size with
+        | Ok size              -> Ok size
+        | Error (Quantified _) -> Error "no support for type quantifiers yet"
+        | Error (Ambiguous _)  -> Error "expected exactly one matching definition"
+      end
+  in
+  match inlined with
+  | Error message -> Failure message
+  | Ok size       -> begin
+      match Ast.Sizes.check ~bound size with
+      | Ok ()                   -> Size size
+      | Error DividesVariable   -> Hole { message = "the width divides a size variable, which needs Sail's constraints" }
+      | Error (Unbound unbound) -> begin
+          let message =
+            Printf.sprintf "the width depends on %s, which the function's signature does not bind (a value-dependent or existential size)" (Identifier.to_string unbound)
+          in
+          Hole { message }
+        end
+    end
+
+
+(*
+   A size inside a type of the function being translated. A bitvector's width and a family's index are
+   simplified first, so that Rocq sees the width Sail means: bits(8 * 'n / 8) must be ty.bvec n, since
+   (8 * n) / 8 is not convertible to n for a variable n.
+*)
+let of_size ~(context : context) ~(simplify : bool) (size : Ast.Numeric.Expression.t) : Ty.size =
+  let size =
+    if simplify then Ast.Numeric.Expression.simplify size else size
+  in
+  decide_size ~inline_abbreviations:context.inline_abbreviations ~bound:context.bound_type_level_identifiers size
+
+
+(* A type: muSail's types are coarser than Sail's (a range is an int) and know only pairs and tuples of three or more *)
+let rec of_type ~(context : context) (typ : Ast.Type.t) : Ty.t =
+  let translate (typ : Ast.Type.t) : Ty.t =
+    of_type ~context typ
+  in
+  match typ with
+  | Unit                                                    -> Unit
+  | Bool                                                    -> Bool
+  | Int _                                                   -> Int
+  | Range (_, _)                                            -> Int
+  | Nat                                                     -> Int
+  | String                                                  -> String
+  | Bit                                                     -> Bit
+  | Bitvector width                                         -> Bitvector (of_size ~context ~simplify:true width)
+  | Enum identifier                                         -> Enum identifier
+  | Record identifier                                       -> Record { identifier; index = None }
+  | Variant identifier                                      -> Union { identifier; index = None }
+  (* a width family (see Ast.TypeFamily) *)
+  | Application (Record identifier, [ NumericExpression index ]) -> Record { identifier; index = Some (of_size ~context ~simplify:true index) }
+  | Application (Variant identifier, [ NumericExpression index ]) -> Union { identifier; index = Some (of_size ~context ~simplify:true index) }
+  | Application (constructor, arguments) -> begin
+      let of_argument (argument : Ast.TypeArgument.t) : Ty.argument =
+        match argument with
+        | Type typ                     -> Type (translate typ)
+        | NumericExpression expression -> Numeric (of_size ~context ~simplify:false expression)
+        | Bool constraint_             -> Constraint constraint_
+      in
+      Application { constructor = translate constructor; arguments = List.map arguments ~f:of_argument }
+    end
+  | List element                                            -> List (translate element)
+  | Tuple []
+  | Tuple [ _ ]                                             -> Failure "should not occur"
+  | Tuple [ first; second ]                                 -> Prod (translate first, translate second)
+  | Tuple (_ :: _ :: _ :: _ as elements)                    -> Tuple (List.map elements ~f:translate)
+  | Sum (left, right)                                       -> Sum (translate left, translate right)
+  | Alias (identifier, _)                                   -> Alias identifier
+  | TypeVariable identifier                                 -> Variable identifier
+  | Vector _
+  | Implicit _
+  | Function _                                              -> Hole
+
+
 let binary_operator (operator : Ast.BinaryOperator.t) : Exp.binary_operator =
   match operator with
   | Plus                                  -> Plus
@@ -127,9 +219,9 @@ let binary_operator (operator : Ast.BinaryOperator.t) : Exp.binary_operator =
    A value: the literals of muSail (exp_true, exp_int 4%Z, ...), or exp_val with the value's type for the
    others. A bitvector value cannot occur (a bitvector literal is an Expression.Bitvector): a hole.
 *)
-let of_value (value : Ast.Value.t) : Exp.t =
+let of_value ~(context : context) (value : Ast.Value.t) : Exp.t =
   let with_type (value : Ast.Value.t) : Exp.t =
-    Value { typ = Ast.Value.type_of_value value; value }
+    Value { typ = of_type ~context @@ Ast.Value.type_of_value value; value }
   in
   match value with
   | Bool value   -> Bool value
@@ -153,10 +245,10 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
   | Variable (identifier, _typ) -> Variable identifier
   | TopLevelValue (identifier, typ) -> begin
       match Ast.ValueNames.rocq_name context.value_names identifier with
-      | Ok rocq_name            -> TopLevelValue { typ; rocq_name }
+      | Ok rocq_name            -> TopLevelValue { typ = of_type ~context typ; rocq_name }
       | Error (AmbiguousName _) -> Failure "expected exactly one matching definition"
     end
-  | Value value                      -> of_value value
+  | Value value                      -> of_value ~context value
   | UnaryOperation (Neg, operand)    -> Negation (translate operand)
   | UnaryOperation (Not, operand)    -> Not (translate operand)
   | BinaryOperation (operator, left, right) -> BinaryOperation { operator = binary_operator operator; left = translate left; right = translate right }
@@ -186,7 +278,7 @@ let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp
         | Left  -> right_type
         | Right -> left_type
       in
-      Injection { side; other_type; value = translate value }
+      Injection { side; other_type = of_type ~context other_type; value = translate value }
     end
   | Bitvector elements -> of_bitvector ~context elements
 
@@ -426,7 +518,7 @@ let rec of_statement
           (* the body sees the binder, even when its value is unknown: it hides an outer binding of the same name *)
           let body = translate ~scope:(Identifier.Map.set scope ~key:binder ~data:value) body_statement
           in
-          Let { binder; typ = binding_statement_type; bound; body }
+          Let { binder; typ = of_type ~context binding_statement_type; bound; body }
         end
     end
   | Match match_pattern -> of_match ~context ~scope ~matched:None match_pattern
@@ -456,8 +548,8 @@ let rec of_statement
       Logging.warning [%here] @@ lazy (PP.string "Ignored cast");
       translate inner
     end
-  | Fail (typ, message) -> Fail { typ; message }
-  | Unconstrained typ -> Unconstrained typ
+  | Fail (typ, message) -> Fail { typ = of_type ~context typ; message }
+  | Unconstrained typ -> Unconstrained (of_type ~context typ)
   | Specialize { equalities; facts; rebinds; result_type; body } -> begin
       (* a size variable is decided in Rocq only if it is a parameter of the function (see Ast.TypeLevelParameters) *)
       let is_parameter (identifier : Identifier.t) : bool =
@@ -468,7 +560,7 @@ let rec of_statement
       let specialization : Ast.Specialization.t =
         Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
       in
-      Specialize { specialization; result_type; body = translate body }
+      Specialize { specialization; result_type = of_type ~context result_type; body = translate body }
     end
   | Located (location, inner) -> Located { location; statement = translate inner }
   (* SailToNanosail.Exceptions replaces them before the translation *)

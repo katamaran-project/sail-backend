@@ -7,8 +7,10 @@ module GC = GenerationContext
 
 module rec Expression : sig
   val to_pp       : level:int -> Ast.Numeric.Expression.t -> PP.t
-  val pp          : Ast.Numeric.Expression.t -> PP.t GC.t
-  val pp_argument : Ast.Numeric.Expression.t -> PP.t GC.t
+  val pp               : Ast.Numeric.Expression.t -> PP.t GC.t
+  val pp_argument      : Ast.Numeric.Expression.t -> PP.t GC.t
+  val pp_size          : MuSailIR.Ty.size -> PP.t GC.t
+  val pp_size_argument : MuSailIR.Ty.size -> PP.t GC.t
 end = struct
   (*
      Precedence levels: 0 for + and -, 1 for *, / and mod, 2 for negation, 3 for 2^.
@@ -58,38 +60,37 @@ end = struct
     in
     pp level numeric_expression
 
+  (* Prints a size as the translation decided it (see MuSailIR.Ty.size), at the given level *)
+  let pp_size_at_level
+      (initial_level : int             )
+      (size          : MuSailIR.Ty.size) : PP.t GC.t
+    =
+    match size with
+    | Size numeric_expression -> GC.return @@ PP.annotate [%here] @@ to_pp ~level:initial_level numeric_expression
+    | Hole { message }        -> GC.not_yet_implemented ~message [%here]
+    | Failure message         -> GC.fail [%here] message
+
   (*
      The abbreviations are inlined if the configuration asks for it, and a size that Rocq cannot express
-     inside the function being generated is a hole (see Ast.Sizes).
+     inside the function being generated is a hole (see MuSailIR.Translation.decide_size).
   *)
   let pp_at_level
       (initial_level      : int                      )
       (numeric_expression : Ast.Numeric.Expression.t ) : PP.t GC.t
     =
-    let* numeric_expression =
+    let* inline_abbreviations =
       if
         Configuration.(get inline_definitions_in_notations)
       then
         let* abbreviations = GC.get_numeric_abbreviations
         in
-        match Ast.Sizes.inline abbreviations numeric_expression with
-        | Ok numeric_expression       -> GC.return numeric_expression
-        | Error (Quantified _)        -> GC.fail [%here] "no support for type quantifiers yet"
-        | Error (Ambiguous _)         -> GC.fail [%here] "expected exactly one matching definition"
+        GC.return @@ Some abbreviations
       else
-        GC.return numeric_expression
+        GC.return None
     in
     let* bound = GC.get_bound_type_level_identifiers
     in
-    match Ast.Sizes.check ~bound numeric_expression with
-    | Ok ()                   -> GC.return @@ PP.annotate [%here] @@ to_pp ~level:initial_level numeric_expression
-    | Error DividesVariable   -> GC.not_yet_implemented ~message:"the width divides a size variable, which needs Sail's constraints" [%here]
-    | Error (Unbound unbound) -> begin
-        let message =
-          Printf.sprintf "the width depends on %s, which the function's signature does not bind (a value-dependent or existential size)" (Ast.Identifier.to_string unbound)
-        in
-        GC.not_yet_implemented ~message [%here]
-      end
+    pp_size_at_level initial_level @@ MuSailIR.Translation.decide_size ~inline_abbreviations ~bound numeric_expression
 
   let pp (numeric_expression : Ast.Numeric.Expression.t) : PP.t GC.t =
     pp_at_level top_level numeric_expression
@@ -100,6 +101,13 @@ end = struct
   *)
   let pp_argument (numeric_expression : Ast.Numeric.Expression.t) : PP.t GC.t =
     pp_at_level argument_level numeric_expression
+
+  let pp_size (size : MuSailIR.Ty.size) : PP.t GC.t =
+    pp_size_at_level top_level size
+
+  (* Prints the size as the argument of a Rocq application (see pp_argument) *)
+  let pp_size_argument (size : MuSailIR.Ty.size) : PP.t GC.t =
+    pp_size_at_level argument_level size
 end
 
 and Constraint : sig

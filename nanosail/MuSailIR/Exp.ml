@@ -5,8 +5,7 @@
      x + 1          becomes   BinaryOperation { operator = Plus; left = Variable x; right = Int 1 }
                     printed   ((exp_var "x")) + ((exp_int 1%Z))
 
-   Types and values inside an expression are still nanosail's (Ast.Type.t, Ast.Value.t): the IR starts at
-   expressions and grows towards statements and types.
+   Types are muSail's (see Ty); values inside an expression are still nanosail's (Ast.Value.t).
 *)
 open ExtBase
 
@@ -234,8 +233,8 @@ type t =
   | String           of string                                       (* exp_string "..." *)
   | Unit                                                             (* exp_val ty.unit tt *)
   | Bit              of bool                                         (* exp_val (ty.bvec 1) [bv 1]: a bit is a bitvector(1) *)
-  | Value            of { typ : Ast.Type.t; value : Ast.Value.t }    (* exp_val τ v: a record, enum, union, sum or pair value *)
-  | TopLevelValue    of { typ : Ast.Type.t; rocq_name : Identifier.t }  (* exp_val τ width_value: the Rocq definition of a Sail let *)
+  | Value            of { typ : Ty.t; value : Ast.Value.t }    (* exp_val τ v: a record, enum, union, sum or pair value *)
+  | TopLevelValue    of { typ : Ty.t; rocq_name : Identifier.t }  (* exp_val τ width_value: the Rocq definition of a Sail let *)
   | Enum             of { type_identifier : Identifier.t; constructor_identifier : Identifier.t }
   | BitvectorLiteral of { size : int; value : Z.t }                 (* exp_val (ty.bvec 8) [bv 5] *)
   | Zeros            of Z.t                                          (* a bitvector of that many zeros *)
@@ -252,7 +251,7 @@ type t =
   (* exp_union, with the constructor's fields as one value (see Ast.ConstructorFields) *)
   | Union            of { tag : tag; constructor_identifier : Identifier.t; field : t }
   (* exp_unop uop.inl or uop.inr, with the type of the other side, which Rocq cannot always infer *)
-  | Injection        of { side : SumSide.t; other_type : Ast.Type.t; value : t }
+  | Injection        of { side : SumSide.t; other_type : Ty.t; value : t }
   (* a hole: what the translation cannot express yet *)
   | Hole             of { message : string option }
   (* an expression the translation rejects: the translation fails with the message *)
@@ -267,9 +266,9 @@ let rec equal (expression : t) (expression' : t) : bool =
   | String value, String value'               -> String.equal value value'
   | Unit, Unit                                -> true
   | Bit value, Bit value'                     -> Bool.equal value value'
-  | Value { typ; value }, Value { typ = typ'; value = value' } -> Ast.Type.equal typ typ' && Ast.Value.equal value value'
+  | Value { typ; value }, Value { typ = typ'; value = value' } -> Ty.equal typ typ' && Ast.Value.equal value value'
   | TopLevelValue { typ; rocq_name }, TopLevelValue { typ = typ'; rocq_name = rocq_name' } -> begin
-      Ast.Type.equal typ typ' && Identifier.equal rocq_name rocq_name'
+      Ty.equal typ typ' && Identifier.equal rocq_name rocq_name'
     end
   | Enum { type_identifier; constructor_identifier }, Enum { type_identifier = type_identifier'; constructor_identifier = constructor_identifier' } -> begin
       Identifier.equal type_identifier type_identifier' && Identifier.equal constructor_identifier constructor_identifier'
@@ -296,7 +295,7 @@ let rec equal (expression : t) (expression' : t) : bool =
       equal_tag tag tag' && Identifier.equal constructor_identifier constructor_identifier' && equal field field'
     end
   | Injection { side; other_type; value }, Injection { side = side'; other_type = other_type'; value = value' } -> begin
-      SumSide.equal side side' && Ast.Type.equal other_type other_type' && equal value value'
+      SumSide.equal side side' && Ty.equal other_type other_type' && equal value value'
     end
   | Hole { message }, Hole { message = message' } -> Option.equal String.equal message message'
   | Failure message, Failure message'             -> String.equal message message'
@@ -339,8 +338,8 @@ let rec to_string (expression : t) : string =
   | String value                                    -> Printf.sprintf "%S" value
   | Unit                                            -> "tt"
   | Bit value                                       -> if value then "bit 1" else "bit 0"
-  | Value { typ; value }                            -> Printf.sprintf "Value (%s : %s)" (FExpr.to_string @@ Ast.Value.to_fexpr value) (Ast.Type.to_string typ)
-  | TopLevelValue { typ; rocq_name }                -> Printf.sprintf "TopLevelValue (%s : %s)" (identifier rocq_name) (Ast.Type.to_string typ)
+  | Value { typ; value }                            -> Printf.sprintf "Value (%s : %s)" (FExpr.to_string @@ Ast.Value.to_fexpr value) (Ty.to_string typ)
+  | TopLevelValue { typ; rocq_name }                -> Printf.sprintf "TopLevelValue (%s : %s)" (identifier rocq_name) (Ty.to_string typ)
   | Enum { type_identifier; constructor_identifier } -> Printf.sprintf "%s.%s" (identifier type_identifier) (identifier constructor_identifier)
   | BitvectorLiteral { size; value }                 -> Printf.sprintf "[bv %d %s]" size (Z.to_string value)
   | Zeros width                                     -> Printf.sprintf "zeros %s" (Z.to_string width)
@@ -367,7 +366,7 @@ let rec to_string (expression : t) : string =
   | Injection { side; other_type; value } -> begin
       let side = match side with Left -> "inl" | Right -> "inr"
       in
-      Printf.sprintf "%s(%s, other side %s)" side (to_string value) (Ast.Type.to_string other_type)
+      Printf.sprintf "%s(%s, other side %s)" side (to_string value) (Ty.to_string other_type)
     end
   | Hole { message }                                -> Printf.sprintf "Hole(%s)" (Option.value message ~default:"")
   | Failure message                                 -> Printf.sprintf "Failure(%s)" message
