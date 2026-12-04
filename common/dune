@@ -9,7 +9,7 @@
 ;; configuration, logging, identifiers and the helpers for Sail's AST
 (library
  (name sail_katamaran_common)
- (public_name nanosail.common)
+ (public_name sail_katamaran_backend.common)
  (preprocess (pps ppx_here))
  (libraries base
             stdio

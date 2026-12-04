@@ -7,11 +7,11 @@
 
 (library
  (name nanosail)
- (public_name nanosail)
+ (public_name sail_katamaran_backend.nanosail)
  (preprocess (pps ppx_here))
  (flags (:standard -open Sail_katamaran_common))
- (libraries nanosail.common
-            nanosail.sail_rewrites
+ (libraries sail_katamaran_backend.common
+            sail_katamaran_backend.sail_rewrites
             base
             stdio
             libsail

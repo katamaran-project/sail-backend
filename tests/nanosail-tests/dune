@@ -8,5 +8,10 @@
 (test
  (preprocess (pps ppx_here))
  (flags (:standard -open Sail_katamaran_common))
- (libraries base ounit2 nanosail.common nanosail nanosail.microsail nanosail.sail_rewrites)
+ (libraries base
+            ounit2
+            sail_katamaran_backend.common
+            sail_katamaran_backend.sail_rewrites
+            sail_katamaran_backend.nanosail
+            sail_katamaran_backend.microsail)
  (name NanosailTests))

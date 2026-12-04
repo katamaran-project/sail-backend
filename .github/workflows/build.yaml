@@ -48,7 +48,7 @@ jobs:
           opam update -y
           opam pin add -y sail ${SAIL_VERSION}
           opam install -y dune
-          opam exec -- dune build monads.opam nanosail.opam sail_katamaran_backend.opam
+          opam exec -- dune build monads.opam sail_katamaran_backend.opam
           opam install -y . --deps-only
           opam install -y ounit2
 

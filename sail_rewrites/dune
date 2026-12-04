@@ -6,9 +6,9 @@
 ;; The plugin's own Sail-to-Sail rewrites, which run after Sail's (see sail_plugin/Rewrites.ml)
 (library
  (name sail_katamaran_rewrites)
- (public_name nanosail.sail_rewrites)
+ (public_name sail_katamaran_backend.sail_rewrites)
  (preprocess (pps ppx_here))
  (flags (:standard -open Sail_katamaran_common))
- (libraries nanosail.common
+ (libraries sail_katamaran_backend.common
             base
             libsail))

@@ -15,20 +15,6 @@
 (maintainers "Frederic Vogels")
 
 (package
-	(name nanosail)
-	(synopsis
-		"Intermediate representation language for the Sail to µSail translation")
-	(depends ocaml
-                 dune
-                 sail
-                 ppx_here
-                 pprint
-                 base
-                 parsexp
-                 stdio)
-	(allow_empty))
-
-(package
 	(name monads)
 	(synopsis
 		"Monad Library")
@@ -39,12 +25,15 @@
 
 (package
 	(name sail_katamaran_backend)
-	(synopsis "Sail to µSail translation")
+	(synopsis "Sail to µSail translation: the Sail plugin and its libraries (common, sail_rewrites, nanosail, microsail)")
 	(depends ocaml
                  ocaml_intrinsics_kernel
                  dune
                  sail
+                 monads
+                 ppx_here
                  base
                  stdio
-                 pprint)
+                 pprint
+                 parsexp)
 	(allow_empty))

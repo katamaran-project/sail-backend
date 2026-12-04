@@ -18,7 +18,7 @@ $ opam pin add sail 0.20.3
 # Generate the .opam files from dune-project (they are not tracked in git),
 # then install the remaining dependencies from them
 $ opam install dune
-$ dune build monads.opam nanosail.opam sail_katamaran_backend.opam
+$ dune build monads.opam sail_katamaran_backend.opam
 $ opam install . --deps-only
 $ opam install ounit2
 

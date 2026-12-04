@@ -9,11 +9,11 @@
 ;; Rocq (Rocq), and the templates
 (library
  (name microsail)
- (public_name nanosail.microsail)
+ (public_name sail_katamaran_backend.microsail)
  (preprocess (pps ppx_here))
  (flags (:standard -open Sail_katamaran_common -open Nanosail))
- (libraries nanosail
-            nanosail.common
+ (libraries sail_katamaran_backend.nanosail
+            sail_katamaran_backend.common
             base
             stdio
             libsail

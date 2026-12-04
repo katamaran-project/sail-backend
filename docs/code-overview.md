@@ -11,6 +11,8 @@ This repository contains six projects:
 * `microsail`: relies on `nanosail`, `common` and `monads`; the muSail IR (`Ast`), the translation of nanosail into it (`Translation`), its printing as Rocq (`Rocq`), and the templates. It opens `Nanosail`, so `SailToNanosail` is used by its own name; nanosail's AST is `Nanosail.Ast`, since its own `Ast` is the muSail IR.
 * `sail_plugin`: a very small project that imports `nanosail`, `microsail` and `sail_rewrites` and registers itself with Sail as a plugin.
 
+They form two opam packages: `monads`, and `sail_katamaran_backend` with the plugin and the four libraries it embeds (`sail_katamaran_backend.common`, `.sail_rewrites`, `.nanosail` and `.microsail`).
+
 **Note regarding dependencies**
 When Sail loads the plugin, it does not automatically also load the dependencies needed by this plugin.
 It is therefore necessary to statically link nanosail's dependencies.
