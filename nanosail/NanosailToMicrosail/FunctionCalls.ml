@@ -332,221 +332,14 @@ let translate_make_the_value (arguments : Ast.Expression.t list) : PP.t GC.t =
     end
 
 
-let translate_unit_equality () : PP.t GC.t =
-  GC.pp_annotate [%here] begin
-    GC.return @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_true ()
-  end
-
-
-(*
-   Sail allows to add bitvectors and integers: add_bits_int(bv, n) : bits('n).
-   MuSail only adds bitvectors to bitvectors of the same width,
-   so we translate bv + n as bv + bv' where bv' represents n, wrapped around modulo 2^'n,
-   which is what Sail's add_bits_int does too.
-
-   * If n is known at compile time and the width of bv is a known constant (looking through
-     aliases such as xlenbits), bv' is a bitvector literal of that width.
-     This also covers top level Sail constants, which have no muSail counterpart to refer to.
-   * Otherwise, bv' is the run time conversion uop.get_slice_int n,
-     whose semantics is bv.of_Z, i.e., n modulo 2^'n.
-     Rocq infers its width from bv, so the width of bv need not be known here.
-     If n is known at compile time, it is passed as an integer literal, for the same reason
-     as above.
-*)
-let translate_bits_int_operation
-    ~(sail_name : string               )
-    ~(infix     : PP.t                 )
-    ~(name      : PP.t                 )
-    (arguments  : Ast.Expression.t list) : PP.t GC.t
-  =
-  let pp_bitvector_addition
-      (pp_bitvector_argument : PP.t)
-      (pp_bitvector_addend   : PP.t) : PP.t GC.t
-    =
-    GC.pp_annotate [%here] begin
-      translate_binary_operator (* todo support infix notation *)
-        (Ast.Identifier.mk sail_name)
-        ~infix:(Some infix)
-        ~name:(Some name)
-        [ PP.(surround parens) pp_bitvector_argument; PP.(surround parens) pp_bitvector_addend ]
-    end
-  in
-  let pp_run_time_conversion (pp_integer : PP.t) : PP.t =
-    PP.annotate [%here] begin
-      Coq.pp_application
-        (PP.string "exp_unop")
-        [
-          PP.string "uop.get_slice_int";
-          PP.(surround parens) pp_integer;
-        ]
-    end
-  in
-  let pp_compile_time_addition
-      (bitvector_argument : Ast.Expression.t)
-      (integer_value      : Z.t             ) : PP.t GC.t
-    =
-    let* pp_bitvector_argument = Expressions.pp_expression bitvector_argument
-    in
-    (* We need the size of the left operand to build a literal of the same size *)
-    match Ast.Type.strip_aliases @@ Ast.Expression.infer_type bitvector_argument with
-    | Bitvector (Constant bitvector_size) -> begin
-        let pp_bitvector_addend =
-          MuSail.Expression.pp_bitvector ~size:(Z.to_int bitvector_size) ~value:integer_value
-        in
-        pp_bitvector_addition pp_bitvector_argument pp_bitvector_addend
-      end
-    | _ -> begin
-        let pp_integer_literal =
-          MuSail.Expression.pp_integer @@ MuSail.Value.pp_integer integer_value
-        in
-        pp_bitvector_addition pp_bitvector_argument (pp_run_time_conversion pp_integer_literal)
-      end
-  in
-  let pp_run_time_addition
-      (bitvector_argument : Ast.Expression.t)
-      (integer_argument   : Ast.Expression.t) : PP.t GC.t
-    =
-    let* pp_bitvector_argument = Expressions.pp_expression bitvector_argument
-    and* pp_integer_argument   = Expressions.pp_expression integer_argument
-    in
-    pp_bitvector_addition pp_bitvector_argument (pp_run_time_conversion pp_integer_argument)
-  in
-  match arguments with
-  | [ bitvector_argument; integer_argument ] -> begin
-      let* integer_argument_value = extract_compile_time_integer integer_argument
-      in
-      match integer_argument_value with
-      | Some integer_value -> pp_compile_time_addition bitvector_argument integer_value
-      | None               -> pp_run_time_addition bitvector_argument integer_argument
-    end
-  | _ -> GC.fail [%here] @@ Printf.sprintf "wrong number of parameters for %s; should never occur" sail_name
-
-
-let translate_add_bits_int (arguments : Ast.Expression.t list) : PP.t GC.t =
-  translate_bits_int_operation ~sail_name:"add_bits_int" ~infix:(PP.string "+ᵇ") ~name:(PP.string "bop.bvadd") arguments
-
-
-(*
-   Sail definition:
-
-      val sail_shiftleft = pure "shiftl" : forall 'n ('ord : Order).
-        (bitvector('n, 'ord), int) -> bitvector('n, 'ord)
-
-
-   MuSail definition:
-
-       shiftl {m n} : BinOp (bvec m) (bvec n) (bvec m)
-
-
-   In other words, the parameter types differ.
-
-   If the shift amount is known at compile time, it becomes a bitvector literal.
-   Otherwise, it is converted at run time with uop.get_slice_int (bv.of_Z, i.e., modulo 2^n) into a bitvector
-   as wide as the shifted one, so that amounts below 2^width, all those that do not shift out every bit, are exact.
-   This needs the width of the shifted bitvector.
-*)
-let translate_shift
-    ~(function_identifier : Ast.Identifier.t     )
-    ~(musail_name         : PP.t                 )
-    ~(arguments           : Ast.Expression.t list) : PP.t GC.t
-  =
-  let sail_name = Ast.Identifier.to_string function_identifier
-  in
-  let pp_shift
-      (bitvector_argument : Ast.Expression.t)
-      (shift_argument     : Z.t             ) : PP.t GC.t
-    =
-    let* pp_bitvector_argument =
-      let* doc = Expressions.pp_expression bitvector_argument
-      in
-      GC.return @@ PP.(surround parens) doc
-    in
-    let pp_shift_argument =
-      let size =
-        (*
-           pick the smallest bitvector size that can hold integer_value
-           it should also be at least 1
-           (Z.log2up was one bit short for powers of two: 2 became [bv 2] of width 1)
-        *)
-        Int.max 1 (Z.numbits shift_argument)
-      in
-      PP.(surround parens) @@ MuSail.Expression.pp_bitvector ~size ~value:shift_argument
-    in
-    GC.pp_annotate [%here] begin
-      translate_binary_operator_using_function_notation
-        (Ast.Identifier.mk sail_name)
-        musail_name
-        [ pp_bitvector_argument; pp_shift_argument ]
-    end
-  in
-  match arguments with
-  | [ bitvector_argument; shift_argument ] -> begin
-      let* shift_argument_value = extract_compile_time_integer shift_argument
-      in
-      match shift_argument_value with
-      | Some bit_count -> pp_shift bitvector_argument bit_count
-      | None           -> begin
-          match Ast.Type.simplify @@ Ast.Type.strip_aliases @@ Ast.Expression.infer_type bitvector_argument with
-          | Bitvector width -> begin
-              let* pp_bitvector_argument =
-                GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression bitvector_argument
-              and* pp_width =
-                Numeric.Expression.pp_argument width
-              and* pp_shift_argument =
-                Expressions.pp_expression shift_argument
-              in
-              let pp_converted_shift_argument =
-                PP.(surround parens) begin
-                  Coq.pp_application
-                    (PP.string "exp_unop")
-                    [
-                      PP.(surround parens) @@ PP.horizontal [ PP.string "uop.get_slice_int (n := "; pp_width; PP.string ")" ];
-                      PP.(surround parens) pp_shift_argument;
-                    ]
-                end
-              in
-              GC.pp_annotate [%here] begin
-                translate_binary_operator_using_function_notation
-                  (Ast.Identifier.mk sail_name)
-                  musail_name
-                  [ pp_bitvector_argument; pp_converted_shift_argument ]
-              end
-            end
-          | _ -> translate_call_or_hole ~message:(Printf.sprintf "%s with a shift amount not known at compile time needs the width of the shifted bitvector" sail_name) function_identifier arguments
-        end
-    end
-  | _ -> GC.fail [%here] @@ Printf.sprintf "wrong number of parameters for %s; should never occur" sail_name
-
-
-let translate_shift_left
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : PP.t GC.t
-  =
-  let musail_name = PP.string "bop.shiftl"
-  in
-  GC.pp_annotate [%here] begin
-    translate_shift ~function_identifier ~musail_name ~arguments
-  end
-
-
-let translate_shift_right
-    (function_identifier : Ast.Identifier.t     )
-    (arguments           : Ast.Expression.t list) : PP.t GC.t
-  =
-  let musail_name = PP.string "bop.shiftr"
-  in
-  GC.pp_annotate [%here] begin
-    translate_shift ~function_identifier ~musail_name ~arguments
-  end
-
-
 (*
    A builtin call as Ast.BuiltinCalls decides it, given what is known at compile time and which
-   functions are externs. Error: the call has the wrong number of arguments.
+   functions are externs. Error: the call cannot be translated (the wrong number of arguments).
 *)
 let classify_builtin_call
-    (classify : known_integer:(Ast.Expression.t -> Z.t option) -> is_extern:(Ast.Identifier.t -> bool) -> Ast.Expression.t list -> (Ast.BuiltinCalls.t, string) Result.t)
-    (arguments : Ast.Expression.t list) : Ast.BuiltinCalls.t GC.t
+    (classify            : Ast.BuiltinCalls.classifier)
+    (function_identifier : Ast.Identifier.t           )
+    (arguments           : Ast.Expression.t list      ) : Ast.BuiltinCalls.t GC.t
   =
   let* scope     = GC.get_compile_time_integer_scope
   and* top_level = GC.get_top_level_integers
@@ -557,13 +350,59 @@ let classify_builtin_call
   and is_extern (identifier : Ast.Identifier.t) : bool =
     Option.is_some @@ Ast.Extern.find externs identifier
   in
-  match classify ~known_integer ~is_extern arguments with
+  match classify ~known_integer ~is_extern function_identifier arguments with
   | Ok builtin_call -> GC.return builtin_call
   | Error message   -> GC.fail [%here] message
 
 
-(* Prints a builtin call as Ast.BuiltinCalls decided it *)
-let pp_builtin_call (builtin_call : Ast.BuiltinCalls.t) : PP.t GC.t =
+(* How a unary operator is printed: exp_unop uop.not e *)
+let pp_unary_operator (operator : Ast.BuiltinCalls.unary_operator) : PP.t =
+  match operator with
+  | Not          -> PP.string "uop.not"
+  | BitvectorNot -> PP.string "uop.bvnot"
+  | Signed       -> PP.string "uop.signed"
+  | Unsigned     -> PP.string "uop.unsigned"
+
+
+(*
+   How a binary operator can be printed: infix (e1 +ᵇ e2) and/or as a function (exp_binop bop.bvadd e1 e2).
+   With both, pretty-print-binary-operators chooses (see translate_binary_operator).
+*)
+let binary_operator_notations (operator : Ast.BuiltinCalls.binary_operator) : PP.t option * PP.t option =
+  match operator with
+  | BitEquality          -> (Some MuSail.Operator.Infix.bit_equality         , None                                            )
+  | BitvectorEquality    -> (Some MuSail.Operator.Infix.Bitvector.equality   , None                                            )
+  | Equality             -> (Some MuSail.Operator.Infix.bool_equality        , Some MuSail.Operator.Name.bool_equality         )
+  (* the infix notation of neq_bool is =, not !=; kept as it was, see docs/logic-vs-printing.md *)
+  | Inequality           -> (Some MuSail.Operator.Infix.bool_equality        , Some MuSail.Operator.Name.bool_inequality       )
+  | BitvectorAddition    -> (Some MuSail.Operator.Infix.Bitvector.addition   , Some MuSail.Operator.Name.bitvector_addition    )
+  | BitvectorSubtraction -> (Some MuSail.Operator.Infix.Bitvector.subtraction, Some MuSail.Operator.Name.bitvector_subtraction )
+  | BitvectorAnd         -> (None                                            , Some MuSail.Operator.Name.bitvector_conjunction )
+  | BitvectorOr          -> (None                                            , Some MuSail.Operator.Name.bitvector_disjunction )
+  | BitvectorXor         -> (None                                            , Some MuSail.Operator.Name.bitvector_xor         )
+  | ShiftLeft            -> (None                                            , Some (PP.string "bop.shiftl")                   )
+  | ShiftRight           -> (None                                            , Some (PP.string "bop.shiftr")                   )
+
+
+let pp_binary_operation
+    (function_identifier : Ast.Identifier.t                 )
+    (operator            : Ast.BuiltinCalls.binary_operator )
+    (operands            : PP.t list                        ) : PP.t GC.t
+  =
+  let infix, name = binary_operator_notations operator
+  in
+  translate_binary_operator function_identifier ~infix ~name operands
+
+
+(*
+   Prints a builtin call as Ast.BuiltinCalls decided it. pp_arguments are the arguments as translate
+   printed them before classifying; operators use them, the other cases print the arguments they need.
+*)
+let pp_builtin_call
+    (function_identifier : Ast.Identifier.t   )
+    (pp_arguments        : PP.t list          )
+    (builtin_call        : Ast.BuiltinCalls.t ) : PP.t GC.t
+  =
   let pp_parenthesized (expression : Ast.Expression.t) : PP.t GC.t =
     GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression expression
   in
@@ -572,6 +411,17 @@ let pp_builtin_call (builtin_call : Ast.BuiltinCalls.t) : PP.t GC.t =
   in
   let extension_name (signed : bool) : string =
     if signed then "sext" else "zext"
+  in
+  (* uop.get_slice_int converts an integer to a bitvector, modulo 2^width *)
+  let pp_run_time_conversion (pp_integer : PP.t) : PP.t =
+    PP.annotate [%here] begin
+      Coq.pp_application
+        (PP.string "exp_unop")
+        [
+          PP.string "uop.get_slice_int";
+          PP.(surround parens) pp_integer;
+        ]
+    end
   in
   match builtin_call with
   | Zeros width -> begin
@@ -624,19 +474,90 @@ let pp_builtin_call (builtin_call : Ast.BuiltinCalls.t) : PP.t GC.t =
   | ForeignCall (identifier, arguments) -> translate_call identifier arguments
   | Call (identifier, arguments)        -> translate_call identifier arguments
   | Unsupported { message }             -> GC.not_yet_implemented ~message [%here]
+  | UnaryOperation { operator; operand = _ } -> begin
+      translate_unary_operator function_identifier (pp_unary_operator operator) pp_arguments
+    end
+  | BinaryOperation { operator; left = _; right = _ } -> begin
+      pp_binary_operation function_identifier operator pp_arguments
+    end
+  | WrongArgumentCount { identifier; expected } -> begin
+      report_incorrect_argument_count identifier expected pp_arguments
+    end
+  | UnitEquality -> begin
+      GC.pp_annotate [%here] begin
+        GC.return @@ MuSail.Statement.pp_expression @@ MuSail.Expression.pp_true ()
+      end
+    end
+  | Shift { operator; identifier; bitvector; amount = Known { value; width } } -> begin
+      let* pp_bitvector = pp_parenthesized bitvector
+      in
+      let pp_amount = PP.(surround parens) @@ MuSail.Expression.pp_bitvector ~size:width ~value
+      in
+      GC.pp_annotate [%here] begin
+        pp_binary_operation identifier operator [ pp_bitvector; pp_amount ]
+      end
+    end
+  | Shift { operator; identifier; bitvector; amount = Converted { amount; width } } -> begin
+      let* pp_bitvector = pp_parenthesized bitvector
+      and* pp_width     = Numeric.Expression.pp_argument width
+      and* pp_amount    = Expressions.pp_expression amount
+      in
+      let pp_converted_amount =
+        PP.(surround parens) begin
+          Coq.pp_application
+            (PP.string "exp_unop")
+            [
+              PP.(surround parens) @@ PP.horizontal [ PP.string "uop.get_slice_int (n := "; pp_width; PP.string ")" ];
+              PP.(surround parens) pp_amount;
+            ]
+        end
+      in
+      GC.pp_annotate [%here] begin
+        pp_binary_operation identifier operator [ pp_bitvector; pp_converted_amount ]
+      end
+    end
+  | BitsIntOperation { operator; bitvector; integer } -> begin
+      let pp_operation (pp_bitvector : PP.t) (pp_operand : PP.t) : PP.t GC.t =
+        GC.pp_annotate [%here] begin
+          pp_binary_operation function_identifier operator [ PP.(surround parens) pp_bitvector; PP.(surround parens) pp_operand ]
+        end
+      in
+      match integer with
+      | KnownLiteral { value; width } -> begin
+          let* pp_bitvector = Expressions.pp_expression bitvector
+          in
+          pp_operation pp_bitvector (MuSail.Expression.pp_bitvector ~size:width ~value)
+        end
+      | KnownConverted value -> begin
+          let* pp_bitvector = Expressions.pp_expression bitvector
+          in
+          pp_operation pp_bitvector (pp_run_time_conversion @@ MuSail.Expression.pp_integer @@ MuSail.Value.pp_integer value)
+        end
+      | Converted integer -> begin
+          let* pp_bitvector = Expressions.pp_expression bitvector
+          and* pp_integer   = Expressions.pp_expression integer
+          in
+          pp_operation pp_bitvector (pp_run_time_conversion pp_integer)
+        end
+    end
 
 
-(* sail_zeros and sail_ones print their argument's failures in the context "argument 1" *)
+(*
+   Classifies and prints a builtin call (see Ast.BuiltinCalls.of_sail_name and of_extern_binding).
+   sail_zeros and sail_ones print their argument's failures in the context "argument 1".
+*)
 let translate_builtin_call
-    ?(context  : string option = None)
-    (classify  : known_integer:(Ast.Expression.t -> Z.t option) -> is_extern:(Ast.Identifier.t -> bool) -> Ast.Expression.t list -> (Ast.BuiltinCalls.t, string) Result.t)
-    (arguments : Ast.Expression.t list) : PP.t GC.t
+    ?(context            : string option = None        )
+    (classify            : Ast.BuiltinCalls.classifier )
+    (function_identifier : Ast.Identifier.t            )
+    (arguments           : Ast.Expression.t list       )
+    (pp_arguments        : PP.t list                   ) : PP.t GC.t
   =
-  let* builtin_call = classify_builtin_call classify arguments
+  let* builtin_call = classify_builtin_call classify function_identifier arguments
   in
   match context with
-  | Some context -> GC.with_context context @@ pp_builtin_call builtin_call
-  | None         -> pp_builtin_call builtin_call
+  | Some context -> GC.with_context context @@ pp_builtin_call function_identifier pp_arguments builtin_call
+  | None         -> pp_builtin_call function_identifier pp_arguments builtin_call
 
 
 let translate_assertion (arguments : Ast.Expression.t list) : PP.t GC.t =
@@ -920,33 +841,13 @@ let translate_extern_call
   let pp_unop (operator : PP.t) (pp_operand : PP.t) : PP.t =
     MuSail.Statement.pp_expression @@ Coq.pp_application (PP.string "exp_unop") [ PP.(surround parens) operator; PP.(surround parens) pp_operand ]
   in
+  let binding = ForeignFunctions.binding_key foreign_function
+  in
   GC.pp_annotate [%here] begin
-    match ForeignFunctions.binding_key foreign_function with
-    | "shiftl"           -> translate_shift_left function_identifier arguments
-    | "shiftr"           -> translate_shift_right function_identifier arguments
-    | "shift_bits_left"  -> translate_binary_operator_using_function_notation function_identifier (PP.string "bop.shiftl") pp_arguments
-    | "shift_bits_right" -> translate_binary_operator_using_function_notation function_identifier (PP.string "bop.shiftr") pp_arguments
-    | "sub_vec"          -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.Bitvector.subtraction)
-          ~name:(Some MuSail.Operator.Name.bitvector_subtraction)
-          pp_arguments
-      end
-    | "sub_vec_int"      -> begin
-        translate_bits_int_operation
-          ~sail_name:(Ast.Identifier.to_string function_identifier)
-          ~infix:MuSail.Operator.Infix.Bitvector.subtraction
-          ~name:MuSail.Operator.Name.bitvector_subtraction
-          arguments
-      end
-    | "eq_anything"      -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.bool_equality)
-          ~name:(Some MuSail.Operator.Name.bool_equality)
-          pp_arguments
-      end
+    match Ast.BuiltinCalls.of_extern_binding binding with
+    | Some classify -> translate_builtin_call classify function_identifier arguments pp_arguments
+    | None          ->
+    match binding with
     | "vector_access"    -> begin
         match arguments, pp_arguments with
         | [ bitvector; index ], [ pp_bitvector; _ ] -> begin
@@ -998,80 +899,21 @@ let translate
     GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
   in
   GC.pp_annotate [%here] begin
-    match Ast.Identifier.to_string function_identifier with
-    | "eq_bit" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.bit_equality)
-          pp_arguments
+    let name = Ast.Identifier.to_string function_identifier
+    in
+    match Ast.BuiltinCalls.of_sail_name name with
+    | Some classify -> begin
+        let context =
+          match name with
+          | "sail_zeros" | "sail_ones" -> Some "argument 1"
+          | _                          -> None
+        in
+        translate_builtin_call ~context classify function_identifier arguments pp_arguments
       end
-    | "eq_bits" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.Bitvector.equality)
-          pp_arguments
-      end
-    | "add_bits" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.Bitvector.addition)
-          ~name:(Some MuSail.Operator.Name.bitvector_addition)
-          pp_arguments
-      end
-    | "sub_bits" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.Bitvector.subtraction)
-          ~name:(Some MuSail.Operator.Name.bitvector_subtraction)
-          pp_arguments
-      end
-    | "and_vec" -> begin
-        translate_binary_operator
-          function_identifier
-          ~name:(Some MuSail.Operator.Name.bitvector_conjunction)
-          pp_arguments
-      end
-    | "or_vec" -> begin
-        translate_binary_operator
-          function_identifier
-          ~name:(Some MuSail.Operator.Name.bitvector_disjunction)
-          pp_arguments
-      end
-    | "xor_vec" -> begin
-        translate_binary_operator
-          function_identifier
-          ~name:(Some MuSail.Operator.Name.bitvector_xor)
-          pp_arguments
-      end
-    | "eq_bool" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.bool_equality)
-          ~name:(Some MuSail.Operator.Name.bool_equality)
-          pp_arguments
-      end
-    | "neq_bool" -> begin
-        translate_binary_operator
-          function_identifier
-          ~infix:(Some MuSail.Operator.Infix.bool_equality)
-          ~name:(Some MuSail.Operator.Name.bool_inequality)
-          pp_arguments
-      end
-    | "not_bool"             -> translate_unary_operator function_identifier (PP.string "uop.not") pp_arguments
-    | "not_vec"              -> translate_unary_operator function_identifier (PP.string "uop.bvnot") pp_arguments
-    | "signed"               -> translate_unary_operator function_identifier (PP.string "uop.signed") pp_arguments
-    | "unsigned"             -> translate_unary_operator function_identifier (PP.string "uop.unsigned") pp_arguments
-    | "eq_unit"              -> translate_unit_equality ()
+    | None ->
+    match name with
     | "make_the_value"       -> translate_make_the_value arguments
     | "size_itself_int"      -> translate_make_the_value arguments
-    | "add_bits_int"         -> translate_add_bits_int arguments
-    | "sail_zeros"           -> translate_builtin_call ~context:(Some "argument 1") Ast.BuiltinCalls.zeros arguments
-    | "sail_ones"            -> translate_builtin_call ~context:(Some "argument 1") Ast.BuiltinCalls.ones arguments
-    | "sail_shiftleft"       -> translate_shift_left function_identifier arguments
-    | "sail_shiftright"      -> translate_shift_right function_identifier arguments
-    | "sail_zero_extend"     -> translate_builtin_call (Ast.BuiltinCalls.extend ~signed:false) arguments
-    | "truncate"             -> translate_builtin_call Ast.BuiltinCalls.truncate arguments
-    | "sail_sign_extend"     -> translate_builtin_call (Ast.BuiltinCalls.extend ~signed:true) arguments
     | "sail_assert"          -> translate_assertion arguments
     | "bitvector_concat"     -> translate_bitvector_concatenation arguments
     | "subrange_bits"        -> translate_bitvector_slicing arguments

@@ -9,7 +9,8 @@ module Type                = Nanosail.Ast.Type
 
 
 (*
-   Ast.BuiltinCalls: what sail_zeros, sail_ones, sail_zero_extend, sail_sign_extend and truncate become.
+   Ast.BuiltinCalls: what calls to Sail builtins become: sail_zeros, sail_ones, the extensions and truncate,
+   the operators (add_bits, not_bool, ...), the shifts, and add_bits_int and sub_vec_int.
    In these tests,
 
      v : bits(4)        a bitvector of constant width
@@ -148,8 +149,147 @@ let test_widths =
   ]
 
 
+(* Classifies a call to the builtin with the given Sail name (of_sail_name) or extern binding (of_extern_binding) *)
+let test_call
+    (description : string                                      )
+    ?(extern     : string list = []                            )
+    (classifier  : BuiltinCalls.classifier option               )
+    (name        : string                                      )
+    (arguments   : Expression.t list                           )
+    (expected    : (BuiltinCalls.t, string) Result.t           ) =
+  description >:: fun _ -> begin
+      match classifier with
+      | None          -> assert_failure (Printf.sprintf "%s is not classified" name)
+      | Some classify -> assert_equal ~printer:to_string ~cmp:equal expected (classify ~known_integer ~is_extern:(externs extern) (id name) arguments)
+    end
+
+(* b : bool, c : bit, x : bits(4) *)
+let b : Expression.t = Variable (id "b", Bool)
+let c : Expression.t = Variable (id "c", Bit)
+let x : Expression.t = Variable (id "x", Bitvector (Constant (Z.of_int 4)))
+
+(* xlenbits, an alias of bits(32) *)
+let xlenbits : Type.t = Alias (id "xlenbits", Bitvector (Constant (Z.of_int 32)))
+let r : Expression.t = Variable (id "r", xlenbits)
+
+
+let test_operators =
+  let sail (name : string) = BuiltinCalls.of_sail_name name
+  and binding (name : string) = BuiltinCalls.of_extern_binding name
+  in
+  let binary (operator : BuiltinCalls.binary_operator) (left : Expression.t) (right : Expression.t) : (BuiltinCalls.t, string) Result.t =
+    Ok (BinaryOperation { operator; left; right })
+  and unary (operator : BuiltinCalls.unary_operator) (operand : Expression.t) : (BuiltinCalls.t, string) Result.t =
+    Ok (UnaryOperation { operator; operand })
+  in
+  "operators" >::: [
+    test_call "eq_bit"   (sail "eq_bit")   "eq_bit"   [ c; c ] (binary BitEquality c c);
+    test_call "eq_bits"  (sail "eq_bits")  "eq_bits"  [ v; x ] (binary BitvectorEquality v x);
+    test_call "add_bits" (sail "add_bits") "add_bits" [ v; x ] (binary BitvectorAddition v x);
+    test_call "sub_bits" (sail "sub_bits") "sub_bits" [ v; x ] (binary BitvectorSubtraction v x);
+    test_call "and_vec"  (sail "and_vec")  "and_vec"  [ v; x ] (binary BitvectorAnd v x);
+    test_call "or_vec"   (sail "or_vec")   "or_vec"   [ v; x ] (binary BitvectorOr v x);
+    test_call "xor_vec"  (sail "xor_vec")  "xor_vec"  [ v; x ] (binary BitvectorXor v x);
+    test_call "eq_bool"  (sail "eq_bool")  "eq_bool"  [ b; b ] (binary Equality b b);
+    test_call "neq_bool" (sail "neq_bool") "neq_bool" [ b; b ] (binary Inequality b b);
+    test_call "not_bool" (sail "not_bool") "not_bool" [ b ]    (unary Not b);
+    test_call "not_vec"  (sail "not_vec")  "not_vec"  [ v ]    (unary BitvectorNot v);
+    test_call "signed"   (sail "signed")   "signed"   [ v ]    (unary Signed v);
+    test_call "unsigned" (sail "unsigned") "unsigned" [ v ]    (unary Unsigned v);
+    test_call "eq_unit"  (sail "eq_unit")  "eq_unit"  []       (Ok UnitEquality);
+
+    test_call "an extern bound to sub_vec, named minus in the model" (binding "sub_vec") "minus" [ v; x ] (binary BitvectorSubtraction v x);
+    test_call "an extern bound to eq_anything" (binding "eq_anything") "eq" [ b; b ] (binary Equality b b);
+    test_call "an extern bound to shift_bits_left" (binding "shift_bits_left") "shl" [ v; x ] (binary ShiftLeft v x);
+    test_call "an extern bound to shift_bits_right" (binding "shift_bits_right") "shr" [ v; x ] (binary ShiftRight v x);
+
+    test_call "add_bits(v) has the wrong number of arguments: a call with an annotation"
+      (sail "add_bits") "add_bits" [ v ] (Ok (WrongArgumentCount { identifier = id "add_bits"; expected = 2 }));
+
+    test_call "not_bool(b, b) has the wrong number of arguments"
+      (sail "not_bool") "not_bool" [ b; b ] (Ok (WrongArgumentCount { identifier = id "not_bool"; expected = 1 }));
+
+    "a name that is no builtin is not classified" >:: (fun _ ->
+        assert_bool "f classified" (Option.is_none @@ BuiltinCalls.of_sail_name "f");
+        assert_bool "binding classified" (Option.is_none @@ BuiltinCalls.of_extern_binding "vector_access"));
+  ]
+
+
+let test_shifts =
+  let shift_left (bitvector : Expression.t) (amount : BuiltinCalls.shift_amount) : (BuiltinCalls.t, string) Result.t =
+    Ok (Shift { operator = ShiftLeft; identifier = id "sail_shiftleft"; bitvector; amount })
+  in
+  let sail_shiftleft = BuiltinCalls.of_sail_name "sail_shiftleft"
+  in
+  "shifts" >::: [
+    test_call "sail_shiftleft(v, 3) shifts by [bv 3] of width 2"
+      sail_shiftleft "sail_shiftleft" [ v; int 3 ] (shift_left v (Known { value = Z.of_int 3; width = 2 }));
+
+    test_call "sail_shiftleft(v, 4) shifts by [bv 4] of width 3"
+      sail_shiftleft "sail_shiftleft" [ v; int 4 ] (shift_left v (Known { value = Z.of_int 4; width = 3 }));
+
+    test_call "sail_shiftleft(v, 0) shifts by [bv 0] of width 1, the least width"
+      sail_shiftleft "sail_shiftleft" [ v; int 0 ] (shift_left v (Known { value = Z.zero; width = 1 }));
+
+    test_call "sail_shiftleft(v, n) converts n to the width 4 of v"
+      sail_shiftleft "sail_shiftleft" [ v; n ] (shift_left v (Converted { amount = n; width = Constant (Z.of_int 4) }));
+
+    test_call "sail_shiftleft(w, n) with w : bits('n) converts n to the width 'n"
+      sail_shiftleft "sail_shiftleft" [ w; n ] (shift_left w (Converted { amount = n; width = Var (id "kid__n") }));
+
+    test_call "sail_shiftright(v, 3)"
+      (BuiltinCalls.of_sail_name "sail_shiftright") "sail_shiftright" [ v; int 3 ]
+      (Ok (Shift { operator = ShiftRight; identifier = id "sail_shiftright"; bitvector = v; amount = Known { value = Z.of_int 3; width = 2 } }));
+
+    test_call "an extern bound to shiftl, named shl in the model, keeps its name"
+      (BuiltinCalls.of_extern_binding "shiftl") "shl" [ v; int 3 ]
+      (Ok (Shift { operator = ShiftLeft; identifier = id "shl"; bitvector = v; amount = Known { value = Z.of_int 3; width = 2 } }));
+
+    test_call "shl(b, n) on a value whose type is no bitvector is a foreign call if it is an extern"
+      ~extern:[ "shl" ] (BuiltinCalls.of_extern_binding "shiftl") "shl" [ b; n ] (Ok (ForeignCall (id "shl", [ b; n ])));
+
+    test_call "sail_shiftleft(b, n) on a value whose type is no bitvector is unsupported if it is no extern"
+      sail_shiftleft "sail_shiftleft" [ b; n ]
+      (Ok (Unsupported { message = "sail_shiftleft with a shift amount not known at compile time needs the width of the shifted bitvector" }));
+
+    test_call "sail_shiftleft(v) is an error"
+      sail_shiftleft "sail_shiftleft" [ v ] (Error "wrong number of parameters for sail_shiftleft; should never occur");
+  ]
+
+
+let test_bits_int =
+  let add_bits_int = BuiltinCalls.of_sail_name "add_bits_int"
+  in
+  let addition (bitvector : Expression.t) (integer : BuiltinCalls.integer_operand) : (BuiltinCalls.t, string) Result.t =
+    Ok (BitsIntOperation { operator = BitvectorAddition; bitvector; integer })
+  in
+  "bits_int" >::: [
+    test_call "add_bits_int(v, 1) adds the literal 1 of width 4"
+      add_bits_int "add_bits_int" [ v; int 1 ] (addition v (KnownLiteral { value = Z.one; width = 4 }));
+
+    test_call "add_bits_int(r, 1) with r : xlenbits adds a literal of width 32: the alias is removed"
+      add_bits_int "add_bits_int" [ r; int 1 ] (addition r (KnownLiteral { value = Z.one; width = 32 }));
+
+    test_call "add_bits_int(w, 1) with w : bits('n) adds 1 converted at run time"
+      add_bits_int "add_bits_int" [ w; int 1 ] (addition w (KnownConverted Z.one));
+
+    test_call "add_bits_int(v, n) adds n converted at run time"
+      add_bits_int "add_bits_int" [ v; n ] (addition v (Converted n));
+
+    test_call "an extern bound to sub_vec_int subtracts"
+      (BuiltinCalls.of_extern_binding "sub_vec_int") "sub_bits_int" [ v; int 1 ]
+      (Ok (BitsIntOperation { operator = BitvectorSubtraction; bitvector = v; integer = KnownLiteral { value = Z.one; width = 4 } }));
+
+    test_call "add_bits_int(v) is an error"
+      add_bits_int "add_bits_int" [ v ] (Error "wrong number of parameters for add_bits_int; should never occur");
+  ]
+
+
 let test_suite =
   "BuiltinCalls" >::: [
+    test_operators;
+    test_shifts;
+    test_bits_int;
     test_zeros;
     test_ones;
     test_extend;
