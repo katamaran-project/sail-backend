@@ -7,34 +7,6 @@ module GC = struct
 end
 
 
-let pp_infix_binary_operation (binary_operator : Ast.BinaryOperator.t) : PP.t GC.t =
-  GC.pp_annotate [%here] begin
-    match binary_operator with
-    | Plus                                                 -> GC.return Coq.Operator.addition
-    | Minus                                                -> GC.return Coq.Operator.subtraction
-    | Times                                                -> GC.return Coq.Operator.multiplication
-    | And                                                  -> GC.return Coq.Operator.conjunction
-    | Or                                                   -> GC.return Coq.Operator.disjunction
-    | EqualTo                                              -> GC.return Coq.Operator.equality
-    | NotEqualTo                                           -> GC.return Coq.Operator.inequality
-    | StandardComparison LessThan                          -> GC.return Coq.Operator.less_than
-    | StandardComparison GreaterThan                       -> GC.return Coq.Operator.greater_than
-    | StandardComparison LessThanOrEqualTo                 -> GC.return Coq.Operator.less_than_or_equal_to
-    | StandardComparison GreaterThanOrEqualTo              -> GC.return Coq.Operator.greater_than_or_equals_to
-    | BitvectorComparison (Signed, LessThan)               -> GC.return MuSail.Operator.Infix.Bitvector.signed_less_than
-    | BitvectorComparison (Signed, LessThanOrEqualTo)      -> GC.return MuSail.Operator.Infix.Bitvector.signed_less_than_or_equal_to
-    | BitvectorComparison (Signed, GreaterThan)            -> GC.return MuSail.Operator.Infix.Bitvector.signed_greater_than
-    | BitvectorComparison (Signed, GreaterThanOrEqualTo)   -> GC.return MuSail.Operator.Infix.Bitvector.signed_greater_than_or_equal_to
-    | BitvectorComparison (Unsigned, LessThan)             -> GC.return MuSail.Operator.Infix.Bitvector.unsigned_less_than
-    | BitvectorComparison (Unsigned, LessThanOrEqualTo)    -> GC.return MuSail.Operator.Infix.Bitvector.unsigned_less_than_or_equal_to
-    | BitvectorComparison (Unsigned, GreaterThan)          -> GC.return MuSail.Operator.Infix.Bitvector.unsigned_greater_than
-    | BitvectorComparison (Unsigned, GreaterThanOrEqualTo) -> GC.return MuSail.Operator.Infix.Bitvector.unsigned_greater_than_or_equal_to
-    | Pair                                                 -> GC.not_yet_implemented [%here] (* Should not occur *) (* use fail *)
-    | Cons                                                 -> GC.not_yet_implemented [%here] (* Should not occur *)
-    | Append                                               -> GC.not_yet_implemented [%here] (* Should not occur *)
-  end
-
-
 (*
    The tag of a union in Unions, as an argument of exp_union and of a union match: Ures_bool,
    or (Ures_bits _) for a width family (see SailToNanosail.UnionInstances), whose width Rocq infers
@@ -66,388 +38,182 @@ let pp_record_tag (type_identifier : Ast.Identifier.t) : PP.t GC.t =
   | Some definition -> GC.return @@ Types.Families.tag_argument (Types.Records.parameter_identifiers definition) tag
 
 
-let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
-  let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
-    GC.pp_annotate [%here] begin
-        match value with
-        | Bool true        -> GC.return @@ MuSail.Expression.pp_true ()
-        | Bool false       -> GC.return @@ MuSail.Expression.pp_false ()
-        | Int n            -> GC.return @@ MuSail.Expression.pp_integer @@ MuSail.Value.pp_integer n
-        | String s         -> GC.return @@ MuSail.Expression.pp_string @@ Coq.pp_string s
-        | Unit             -> GC.return @@ MuSail.Expression.pp_unit ()
-        | Prod (_, _) as v -> begin
-            let* pp_tuple_type =
-              Type.pp_type (Ast.Value.type_of_value v)
-            and* pp_value' =
-              pp_value v
-            in
-            GC.return begin
-              MuSail.Expression.pp_value ~typ:pp_tuple_type ~value:pp_value'
-            end
-          end
-        | Bit b -> begin
-            (* Sail's bit is bitvector(1) *)
-            GC.return @@ MuSail.Expression.pp_value ~typ:(PP.string "ty.bvec 1") ~value:(MuSail.Value.pp_bit b)
-          end
-        | Bitvector _ -> GC.not_yet_implemented [%here]
-        | Record _
-        | Enum _
-        | Union _
-        | Sum _ as v -> begin
-            let* pp_value_type = Type.pp_type (Ast.Value.type_of_value v)
-            and* pp_value'     = ValueDefinitions.pp_value v
-            in
-            GC.return @@ MuSail.Expression.pp_value ~typ:pp_value_type ~value:pp_value'
-          end
-      end
-
-  and pp_binary_operation
-      (binary_operator : Ast.BinaryOperator.t)
-      (left_operand    : Ast.Expression.t    )
-      (right_operand   : Ast.Expression.t    ) : PP.t GC.t
-    =
-    let* pp_left_operand  =
-      GC.lift ~f:PP.(surround parens) @@ pp_expression left_operand
-    and* pp_right_operand =
-      GC.lift ~f:PP.(surround parens) @@ pp_expression right_operand
-    in
-    let pp id =
-      GC.return begin
-        Coq.pp_application (PP.string "exp_binop") [
-          PP.string id;
-          pp_left_operand;
-          pp_right_operand
-        ]
-      end
-    in
-    GC.pp_annotate [%here] begin
-        match binary_operator with
-        | Pair   -> pp "bop.pair"
-        | Cons   -> pp "bop.cons"
-        | Append -> pp "bop.append"
-        | _      -> begin
-            let* binop' =
-              pp_infix_binary_operation binary_operator
-            in
-            GC.return begin
-              PP.horizontal [
-                PP.(surround parens) pp_left_operand;
-                binop';
-                PP.(surround parens) pp_right_operand;
-              ]
-            end
-          end
-      end
-
-  and pp_variable (identifier : Ast.Identifier.t) : PP.t GC.t =
-    GC.return begin
-        PP.annotate [%here] begin
-            MuSail.Expression.pp_variable @@ Identifier.pp identifier
-          end
-      end
-
-  (*
-     exp_val <type> <identifier>, where <identifier> is the Rocq definition of the top-level value
-  *)
-  and pp_top_level_value
-      (identifier : Ast.Identifier.t)
-      (typ        : Ast.Type.t      ) : PP.t GC.t
-    =
+(*
+   Prints an expression of the muSail IR.
+*)
+let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
+  let pp_parenthesized (expression : MuSailIR.Exp.t) : PP.t GC.t =
+    GC.lift ~f:PP.(surround parens) @@ pp_exp expression
+  in
+  (* exp_val <type> <value> *)
+  let pp_with_type (typ : Ast.Type.t) (pp_value : PP.t GC.t) : PP.t GC.t =
     let* pp_value_type = Type.pp_type typ
-    and* rocq_name     = ValueDefinitions.rocq_name_of_top_level_value identifier
+    and* pp_value      = pp_value
     in
-    GC.return begin
-      PP.annotate [%here] begin
-        MuSail.Expression.pp_value ~typ:pp_value_type ~value:(Identifier.pp rocq_name)
-      end
-    end
-
-  and pp_unary_operation
-      (operator : Ast.UnaryOperator.t)
-      (operand  : Ast.Expression.t   ) : PP.t GC.t
+    GC.return @@ MuSail.Expression.pp_value ~typ:pp_value_type ~value:pp_value
+  in
+  let pp_binary_operation
+      (operator : MuSailIR.Exp.binary_operator)
+      (left     : MuSailIR.Exp.t              )
+      (right    : MuSailIR.Exp.t              ) : PP.t GC.t
     =
+    let* pp_left  = pp_parenthesized left
+    and* pp_right = pp_parenthesized right
+    in
+    (* exp_binop <operator> (<left>) (<right>) *)
+    let pp_function_notation (pp_operator : PP.t) : PP.t GC.t =
+      GC.return @@ Coq.pp_application (PP.string "exp_binop") [ pp_operator; pp_left; pp_right ]
+    (* ((<left>)) <operator> ((<right>)) *)
+    and pp_infix_notation (pp_operator : PP.t) : PP.t GC.t =
+      GC.return @@ PP.horizontal [ PP.(surround parens) pp_left; pp_operator; PP.(surround parens) pp_right ]
+    in
     GC.pp_annotate [%here] begin
       match operator with
-      | Neg -> pp_negation operand
-      | Not -> pp_logical_negation operand
-    end
-
-  and pp_negation (operand : Ast.Expression.t) : PP.t GC.t =
-    let* pp_operand =
-      GC.lift ~f:PP.(surround parens) @@ pp_expression operand
-    in
-    GC.return begin
-        PP.annotate [%here] begin
-            PP.(separate_horizontally ~separator:space [minus; pp_operand])
-          end
-      end
-
-  and pp_logical_negation (operand : Ast.Expression.t) : PP.t GC.t =
-    let* pp_operand =
-      GC.lift ~f:PP.(surround parens) @@ pp_expression operand
-    in
-    GC.return begin
-      PP.annotate [%here] begin
-        Coq.pp_application (PP.string "exp_not") [ pp_operand ]
-      end
-    end
-
-  and pp_list (elements : Ast.Expression.t list) : PP.t GC.t =
-    let* pp_elements =
-      GC.map ~f:pp_expression elements
-    in
-    let pp_list =
-      Coq.pp_list ~use_notation:Configuration.(get pretty_print_lists) pp_elements
-    in
-    GC.return begin
-      PP.annotate [%here] begin
-        Coq.pp_application (PP.string "exp_list") [ pp_list ]
-      end
-    end
-
-  and pp_record
-      (type_identifier : Ast.Identifier.t                 )
-      (indices         : Ast.Numeric.Expression.t list    )
-      (fields          : Ast.Identifier.t list            ) : PP.t GC.t
-    =
-    (* Rs, or (Rs w) for a record family at the width w, which Rocq cannot infer from 8 * w *)
-    let* pp_record_type =
-      let tag = Identifier.pp @@ Identifier.reified_record_name type_identifier
-      in
-      match indices with
-      | []     -> GC.return tag
-      | _ :: _ -> begin
-          let* pp_indices = GC.map indices ~f:(fun index -> Numeric.Expression.pp_argument @@ Ast.Numeric.Expression.simplify index)
-          in
-          GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (tag :: pp_indices)
-        end
-    in
-    let pp_record_fields =
-      Coq.pp_list_using_notation begin
-        List.map
-          fields
-          ~f:(fun id -> begin
-                PP.annotate [%here] begin
-                  MuSail.Expression.pp_variable (Identifier.pp id)
-                end
-              end)
-      end
-    in
-    GC.return begin
-      PP.annotate [%here] begin
-        Coq.pp_application (PP.string "exp_record") [
-          pp_record_type;
-          pp_record_fields;
-        ]
-      end
-    end
-
-  and pp_enum
-        (type_identifier : Ast.Identifier.t)
-        (constructor_identifier : Ast.Identifier.t) : PP.t GC.t
-    =
-    let enum_type =
-      Coq.pp_application
-        (PP.string "ty.enum")
-        [ Identifier.pp @@ Identifier.reified_enum_name type_identifier ]
-    and enum_constructor =
-      Identifier.pp constructor_identifier
-    in
-    GC.return begin
-        PP.annotate [%here] begin
-          MuSail.Expression.pp_value
-            ~typ:enum_type
-            ~value:enum_constructor
-          end
-      end
-
-  and pp_variant
-        (type_identifier        : Ast.Identifier.t     )
-        (constructor_identifier : Ast.Identifier.t     )
-        (fields                 : Ast.Expression.t list) : PP.t GC.t
-    =
-    let reified_variant_identifier =
-      Identifier.reified_variant_name type_identifier
-    and reified_constructor_identifier =
-      Identifier.reified_variant_constructor_name constructor_identifier
-    in
-    let _ = reified_variant_identifier
-    in
-    let* pp_variant_identifier = pp_union_tag type_identifier
-    in
-    let pp_constructor_identifier =
-      Identifier.pp reified_constructor_identifier
-    in
-    let* pp_fields =
-      (* the fields as one value (see Ast.ConstructorFields): tt, x, the pair of x and y, or the tuple of x, y, ... *)
-      match Ast.ConstructorFields.of_fields fields with
-      | NoField      -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Value Ast.Value.Unit
-      | OneField x   -> GC.lift ~f:PP.(surround parens) @@ pp_expression x
-      | Pair (x, y)  -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.BinaryOperation (Ast.BinaryOperator.Pair, x, y)
-      | Tuple xs     -> GC.lift ~f:PP.(surround parens) @@ pp_expression @@ Ast.Expression.Tuple xs
-    in
-    GC.return begin
-      PP.annotate [%here] begin
-        Coq.pp_application
-          (PP.string "exp_union")
-          [
-            pp_variant_identifier;
-            pp_constructor_identifier;
-            pp_fields
-          ]
-      end
-    end
-
-  (*
-     Injection into a sum:
-
-       exp_unop (uop.inl (σ2 := <right_type>)) (<value>)
-       exp_unop (uop.inr (σ1 := <left_type>)) (<value>)
-
-     This is exp_inl/exp_inr, except that we explicitly mention the type of the other side,
-     because Coq cannot always infer it from the context.
-  *)
-  and pp_injection
-      (side       : Ast.SumSide.t   )
-      (left_type  : Ast.Type.t      )
-      (right_type : Ast.Type.t      )
-      (value      : Ast.Expression.t) : PP.t GC.t
-    =
-    let* pp_value =
-      GC.lift ~f:PP.(surround parens) @@ pp_expression value
-    in
-    let* pp_operator =
-      let pp_operator
-          (operator        : string    )
-          (other_parameter : string    )
-          (other_type      : Ast.Type.t) : PP.t GC.t
-        =
-        let* pp_other_type = Type.pp_type other_type
-        in
-        GC.return begin
-          PP.(surround parens) begin
-            Coq.pp_application
-              (PP.string operator)
-              [
-                PP.(surround parens) begin
-                  PP.horizontal [ PP.string other_parameter; PP.string " := "; pp_other_type ]
-                end
-              ]
-          end
-        end
-      in
-      match side with
-      | Left  -> pp_operator "uop.inl" "σ2" right_type
-      | Right -> pp_operator "uop.inr" "σ1" left_type
-    in
-    GC.return begin
-      PP.annotate [%here] begin
-        Coq.pp_application
-          (PP.string "exp_unop")
-          [
-            pp_operator;
-            pp_value;
-          ]
-      end
-    end
-
-  and pp_tuple (elements : Ast.Expression.t list) : PP.t GC.t =
-    let* pp_elements =
-      GC.map ~f:pp_expression elements
-    in
-    GC.return @@ Coq.pp_application
-      (PP.string "exp_tuple")
-      [Coq.pp_list pp_elements]
-
-  (*
-     A bitvector built from single bits, most significant bit first (Sail's [e1, ..., en]).
-
-     If all bits are known at compile time, it becomes a bitvector literal.
-     Otherwise, each element that is not known is a bitvector of length 1 (in Sail, bit is bitvector(1)),
-     and the whole is the concatenation of the elements, where runs of known bits form one literal:
-
-       [b, 0b1, 0b0, c]   becomes   (b @ 0b10) @ c
-
-     Concatenation is bop.bvapp, whose first operand holds the least significant bits:
-     x @ y is generated as exp_binop (@bop.bvapp _ |y| |x|) y x (see Ast.BuiltinCalls.Concatenation).
-  *)
-  and pp_bitvector (elements : Ast.Expression.t list) : PP.t GC.t =
-    (* Prints a run of known bits as a literal, with its size *)
-    let pp_known_bits (bits : bool list) : PP.t * int =
-      let size = List.length bits
-      in
-      (MuSail.Expression.pp_bitvector ~size ~value:(Util.convert_bits_to_z bits), size)
-    in
-    match Ast.Bitvector.of_elements elements with
-    | Literal bits         -> GC.return @@ fst @@ pp_known_bits bits
-    | Concatenation chunks -> begin
-        (* The chunks, most significant first, with their length; printed in order *)
-        let* chunks : (PP.t * int) list =
-          GC.map chunks ~f:(fun (chunk : Ast.Bitvector.chunk) ->
-              match chunk with
-              | Known bits      -> GC.return @@ pp_known_bits bits
-              | Element element -> begin
-                  let* pp_element = pp_expression element
-                  in
-                  GC.return (pp_element, 1)
-                end
-            )
-        in
-        let concatenate
-            ((low,  low_size ) : PP.t * int)
-            ((high, high_size) : PP.t * int) : PP.t * int
-          =
-          let operator =
+      | Pair                                               -> pp_function_notation @@ PP.string "bop.pair"
+      | Cons                                               -> pp_function_notation @@ PP.string "bop.cons"
+      | Append                                             -> pp_function_notation @@ PP.string "bop.append"
+      | BitvectorAppend { low_width; high_width } -> begin
+          pp_function_notation begin
             PP.(surround parens) begin
               Coq.pp_explicit_application
                 (PP.string "bop.bvapp")
                 [
                   PP.string "_";
-                  PP.string @@ Int.to_string low_size;
-                  PP.string @@ Int.to_string high_size;
+                  PP.string @@ Int.to_string low_width;
+                  PP.string @@ Int.to_string high_width;
                 ]
             end
-          in
-          let concatenation =
-            Coq.pp_application
-              (PP.string "exp_binop")
-              [
-                operator;
-                PP.(surround parens) low;
-                PP.(surround parens) high;
-              ]
-          in
-          (concatenation, low_size + high_size)
-        in
-        (* Fold from the least significant chunk: each more significant chunk is appended on the high side *)
-        match List.rev chunks with
-        | []                   -> GC.fail [%here] "empty bitvector"
-        | least :: more        -> begin
-            let (result, _size) =
-              List.fold more ~init:least ~f:concatenate
-            in
-            GC.return @@ PP.annotate [%here] result
           end
-      end
-
+        end
+      | Plus                                               -> pp_infix_notation Coq.Operator.addition
+      | Minus                                              -> pp_infix_notation Coq.Operator.subtraction
+      | Times                                              -> pp_infix_notation Coq.Operator.multiplication
+      | And                                                -> pp_infix_notation Coq.Operator.conjunction
+      | Or                                                 -> pp_infix_notation Coq.Operator.disjunction
+      | EqualTo                                            -> pp_infix_notation Coq.Operator.equality
+      | NotEqualTo                                         -> pp_infix_notation Coq.Operator.inequality
+      | Comparison LessThan                                -> pp_infix_notation Coq.Operator.less_than
+      | Comparison GreaterThan                             -> pp_infix_notation Coq.Operator.greater_than
+      | Comparison LessThanOrEqualTo                       -> pp_infix_notation Coq.Operator.less_than_or_equal_to
+      | Comparison GreaterThanOrEqualTo                    -> pp_infix_notation Coq.Operator.greater_than_or_equals_to
+      | BitvectorComparison (Signed, LessThan)             -> pp_infix_notation MuSail.Operator.Infix.Bitvector.signed_less_than
+      | BitvectorComparison (Signed, LessThanOrEqualTo)    -> pp_infix_notation MuSail.Operator.Infix.Bitvector.signed_less_than_or_equal_to
+      | BitvectorComparison (Signed, GreaterThan)          -> pp_infix_notation MuSail.Operator.Infix.Bitvector.signed_greater_than
+      | BitvectorComparison (Signed, GreaterThanOrEqualTo) -> pp_infix_notation MuSail.Operator.Infix.Bitvector.signed_greater_than_or_equal_to
+      | BitvectorComparison (Unsigned, LessThan)           -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_less_than
+      | BitvectorComparison (Unsigned, LessThanOrEqualTo)  -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_less_than_or_equal_to
+      | BitvectorComparison (Unsigned, GreaterThan)        -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_greater_than
+      | BitvectorComparison (Unsigned, GreaterThanOrEqualTo) -> pp_infix_notation MuSail.Operator.Infix.Bitvector.unsigned_greater_than_or_equal_to
+    end
   in
   GC.pp_annotate [%here] begin
     match expression with
-    | Variable (identifier, _typ)                       -> pp_variable identifier
-    | TopLevelValue (identifier, typ)                   -> pp_top_level_value identifier typ
-    | Value value                                       -> pp_value value
-    | UnaryOperation (operator, operand)                -> pp_unary_operation operator operand
-    | BinaryOperation (op, e1, e2)                      -> pp_binary_operation op e1 e2
-    | List elements                                     -> pp_list elements
-    | Record { type_identifier; indices; fields }       -> pp_record type_identifier indices fields
-    | Enum { type_identifier; constructor_identifier }  -> pp_enum type_identifier constructor_identifier
-    | Variant { type_identifier;
-                constructor_identifier;
-                fields    }                             -> pp_variant type_identifier constructor_identifier fields
-    | Tuple elements                                    -> pp_tuple elements
-    | Bitvector elements                                -> pp_bitvector elements
-    | Injection { side;
-                  left_type;
-                  right_type;
-                  value }                               -> pp_injection side left_type right_type value
+    | Variable identifier -> GC.return @@ PP.annotate [%here] @@ MuSail.Expression.pp_variable @@ Identifier.pp identifier
+    | Bool true           -> GC.return @@ MuSail.Expression.pp_true ()
+    | Bool false          -> GC.return @@ MuSail.Expression.pp_false ()
+    | Int value           -> GC.return @@ MuSail.Expression.pp_integer @@ MuSail.Value.pp_integer value
+    | String value        -> GC.return @@ MuSail.Expression.pp_string @@ Coq.pp_string value
+    | Unit                -> GC.return @@ MuSail.Expression.pp_unit ()
+    (* Sail's bit is bitvector(1) *)
+    | Bit value           -> GC.return @@ MuSail.Expression.pp_value ~typ:(PP.string "ty.bvec 1") ~value:(MuSail.Value.pp_bit value)
+    | Value { typ; value }             -> pp_with_type typ (ValueDefinitions.pp_value value)
+    | TopLevelValue { typ; rocq_name } -> GC.lift ~f:(PP.annotate [%here]) @@ pp_with_type typ (GC.return @@ Identifier.pp rocq_name)
+    | Enum { type_identifier; constructor_identifier } -> begin
+        let enum_type = Coq.pp_application (PP.string "ty.enum") [ Identifier.pp @@ Identifier.reified_enum_name type_identifier ]
+        in
+        GC.return @@ PP.annotate [%here] @@ MuSail.Expression.pp_value ~typ:enum_type ~value:(Identifier.pp constructor_identifier)
+      end
+    | BitvectorLiteral bits -> GC.return @@ MuSail.Expression.pp_bitvector ~size:(List.length bits) ~value:(Util.convert_bits_to_z bits)
+    | Negation operand -> begin
+        let* pp_operand = pp_parenthesized operand
+        in
+        GC.return @@ PP.annotate [%here] @@ PP.(separate_horizontally ~separator:space [ minus; pp_operand ])
+      end
+    | Not operand -> begin
+        let* pp_operand = pp_parenthesized operand
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_not") [ pp_operand ]
+      end
+    | BinaryOperation { operator; left; right } -> pp_binary_operation operator left right
+    | List elements -> begin
+        let* pp_elements = GC.map ~f:pp_exp elements
+        in
+        let pp_list = Coq.pp_list ~use_notation:Configuration.(get pretty_print_lists) pp_elements
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_list") [ pp_list ]
+      end
+    | Tuple elements -> begin
+        let* pp_elements = GC.map ~f:pp_exp elements
+        in
+        GC.return @@ Coq.pp_application (PP.string "exp_tuple") [ Coq.pp_list pp_elements ]
+      end
+    | Record { type_identifier; indices; fields } -> begin
+        (* Rs, or (Rs w) for a record family at the width w, which Rocq cannot infer from 8 * w *)
+        let* pp_record_type =
+          let tag = Identifier.pp @@ Identifier.reified_record_name type_identifier
+          in
+          match indices with
+          | []     -> GC.return tag
+          | _ :: _ -> begin
+              let* pp_indices = GC.map indices ~f:Numeric.Expression.pp_argument
+              in
+              GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (tag :: pp_indices)
+            end
+        in
+        let pp_record_fields =
+          Coq.pp_list_using_notation @@ List.map fields ~f:(fun field -> PP.annotate [%here] @@ MuSail.Expression.pp_variable (Identifier.pp field))
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_record") [ pp_record_type; pp_record_fields ]
+      end
+    | Union { tag; constructor_identifier; field } -> begin
+        let pp_tag =
+          Types.Families.tag_argument tag.parameters (Identifier.pp @@ Identifier.reified_variant_name tag.type_identifier)
+        and pp_constructor =
+          Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier
+        in
+        let* pp_field = pp_parenthesized field
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_union") [ pp_tag; pp_constructor; pp_field ]
+      end
+    (*
+       exp_unop (uop.inl (σ2 := <right type>)) (<value>), or exp_unop (uop.inr (σ1 := <left type>)) (<value>):
+       exp_inl/exp_inr, with the type of the other side, which Rocq cannot always infer
+    *)
+    | Injection { side; other_type; value } -> begin
+        let* pp_value      = pp_parenthesized value
+        in
+        let* pp_other_type = Type.pp_type other_type
+        in
+        let operator, other_parameter =
+          match side with
+          | Left  -> ("uop.inl", "σ2")
+          | Right -> ("uop.inr", "σ1")
+        in
+        let pp_operator =
+          PP.(surround parens) begin
+            Coq.pp_application
+              (PP.string operator)
+              [ PP.(surround parens) @@ PP.horizontal [ PP.string other_parameter; PP.string " := "; pp_other_type ] ]
+          end
+        in
+        GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_unop") [ pp_operator; pp_value ]
+      end
+    | Hole { message = None }         -> GC.not_yet_implemented [%here]
+    | Hole { message = Some message } -> GC.not_yet_implemented ~message [%here]
+    | Failure message                 -> GC.fail [%here] message
   end
+
+
+(* The context of the translation into the muSail IR (see MuSailIR.Translation.context) *)
+let translation_context : MuSailIR.Translation.context GC.t =
+  let* value_names = GC.get_value_names
+  and* program     = GC.get_program
+  in
+  GC.return MuSailIR.Translation.{ value_names; union_parameters = union_parameters_of_program program }
+
+
+(* An expression, translated into the muSail IR (see MuSailIR.Translation) and printed *)
+let pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
+  let* context = translation_context
+  in
+  pp_exp @@ MuSailIR.Translation.of_expression ~context expression

@@ -49,6 +49,7 @@ let tests =
     LinearNormalisationTests.test_suite;
     BuiltinCallsTests.test_suite;
     ForeignCallsTests.test_suite;
+    MuSailIRTranslationTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;

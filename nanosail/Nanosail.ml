@@ -8,6 +8,7 @@ module LogLib              = LogLib
 module Logging             = Logging
 module ExtendedInteger     = ExtendedInteger
 module Ast                 = Ast
+module MuSailIR            = MuSailIR
 module SailToNanosail      = SailToNanosail
 module NanosailToMicrosail = NanosailToMicrosail
 module Templates           = Templates
