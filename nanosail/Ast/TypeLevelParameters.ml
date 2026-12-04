@@ -316,8 +316,8 @@ let decided_in_rocq
 (*
    Whether the function's body decides a branch fact or equality in Rocq: a branch that Sail's flow typing
    specialises (Statement.Specialize) on a type-level parameter, such as 'n == 8 in the then-branch of
-   if n == 8 for a function f(n : int('n)) with 'n a parameter. NanosailToMicrosail.Statements.pp_specialize
-   prints it as a match on PeanoNat.Nat.eq_dec (an equality) or sail_decide (a fact).
+   if n == 8 for a function f(n : int('n)) with 'n a parameter. MuSailIR.Translation
+   makes it a match on PeanoNat.Nat.eq_dec (an equality) or sail_decide (a fact).
 *)
 let decides_in_rocq
     ?(signature_of        : Definition.Function.t -> signature = of_function)

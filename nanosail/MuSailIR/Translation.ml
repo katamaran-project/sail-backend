@@ -502,6 +502,58 @@ let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.
    - a sequence whose discarded value has a type that nothing determines gives it the type unit;
    - a cast is left out, with a warning.
 *)
+(*
+   A branch that Sail's flow typing specialises, with what Rocq decides and casts there (see
+   Ast.Specialization). For f(n : int('n), v : bits('n)) -> bits('n), the then-branch of if n == 8 becomes
+
+     match PeanoNat.Nat.eq_dec kid__n 8 with
+     | left Heq_kid__n => let v : bits(8) = cast v in              the variables cast to the substituted type
+                          let ж_specialized : bits(8) = <body> in
+                          cast back ж_specialized                  the result cast back to the result type
+     | right _         => fail "unreachable: ..."
+     end
+
+   with the facts, if any, decided inside the equalities. The body is already translated.
+*)
+let of_specialization
+    ~(context        : context              )
+    ~(result_type    : Ast.Type.t           )
+    (specialization  : Ast.Specialization.t )
+    (body            : Stm.t                ) : Stm.t
+  =
+  let cast ~(backwards : bool) (cast : Ast.Specialization.cast) (variable : Identifier.t) : Exp.t =
+    let steps : Exp.cast_step list =
+      List.map cast.steps ~f:(fun (step : Ast.Specialization.step) : Exp.cast_step -> { variable = step.variable; family = of_type ~context step.family })
+    in
+    Cast { steps; backwards; operand = Variable variable }
+  in
+  let body : Stm.t =
+    match specialization.result with
+    | None             -> body
+    | Some result_cast -> begin
+        let binder = Identifier.mk "ж_specialized"
+        in
+        Let { binder; typ = of_type ~context result_cast.substituted; bound = body; body = Expression (cast ~backwards:true result_cast binder) }
+      end
+  in
+  let body : Stm.t =
+    List.fold_right specialization.rebinds ~init:body ~f:(fun (identifier, rebind_cast) body : Stm.t ->
+        Let { binder = identifier; typ = of_type ~context rebind_cast.substituted; bound = Expression (cast ~backwards:false rebind_cast identifier); body }
+      )
+  in
+  let otherwise : Stm.t =
+    Fail { typ = of_type ~context result_type; message = specialization.failure_message }
+  in
+  let body : Stm.t =
+    match specialization.facts with
+    | []     -> body
+    | _ :: _ -> DecideFacts { facts = specialization.facts; when_true = body; otherwise }
+  in
+  List.fold_right specialization.equalities ~init:body ~f:(fun (variable, value) when_equal : Stm.t ->
+      DecideEquality { variable; value; when_equal; otherwise }
+    )
+
+
 let rec of_statement
     ~(context   : context                         )
     ~(scope     : Ast.CompileTimeIntegers.scope   )
@@ -567,7 +619,7 @@ let rec of_statement
       let specialization : Ast.Specialization.t =
         Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
       in
-      Specialize { specialization; result_type = of_type ~context result_type; body = translate body }
+      of_specialization ~context ~result_type specialization (translate body)
     end
   | Located (location, inner) -> Located { location; statement = translate inner }
   (* SailToNanosail.Exceptions replaces them before the translation *)

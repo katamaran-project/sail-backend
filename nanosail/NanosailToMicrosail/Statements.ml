@@ -552,110 +552,57 @@ and pp_unconstrained (typ : MuSailIR.Ty.t) : PP.t GC.t =
 
 
 (*
-   A branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize):
+   An equality that Sail's flow typing knows, decided in Rocq (see Ast.Specialization):
 
-     match PeanoNat.Nat.eq_dec kid__p8_times_n 32 with
-     | left Heq_kid__p8_times_n  => stm_let "data" (ty.bvec 32)
-                                      (stm_exp (sail_cast (fun kid__p8_times_n => ty.bvec kid__p8_times_n) Heq_kid__p8_times_n (exp_var "data")))
-                                      body
-     | right _                   => stm_fail τ "unreachable: ..."
-     end
-
-   The translation decided what is decided and cast (see Ast.Specialization): only the variables that are
-   parameters of the function (the type-level identifiers in scope) are decided. The body is already
-   substituted.
+     (match PeanoNat.Nat.eq_dec kid__n 8 with
+      | left Heq_kid__n => <when_equal>
+      | right _         => <otherwise>
+      end)
 *)
-and pp_specialize
-    ~(specialization : Ast.Specialization.t)
-    ~(result_type    : MuSailIR.Ty.t       )
-    ~(body           : Stm.t               ) : PP.t GC.t
+and pp_decide_equality
+    ~(variable   : Ast.Identifier.t)
+    ~(value      : Z.t             )
+    ~(when_equal : Stm.t           )
+    ~(otherwise  : Stm.t           ) : PP.t GC.t
   =
-  let proof_name (identifier : Ast.Identifier.t) : PP.t =
-    PP.string @@ "Heq_" ^ Ast.Identifier.to_string identifier
+  let* pp_when_equal = pp_stm when_equal
   in
-  (*
-     Casts expression along the cast's steps (backwards: with eq_sym, from the substituted type back):
-
-       sail_cast (fun kid__n => <family>) Heq_kid__n expression
-  *)
-  let pp_cast ~(backwards : bool) (cast : Ast.Specialization.cast) (expression : PP.t) : PP.t GC.t =
-    GC.fold_left cast.steps ~init:expression ~f:(fun expression (step : Ast.Specialization.step) ->
-        let* pp_family = Type.pp_type step.family
-        in
-        let pp_proof =
-          if backwards
-          then PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "eq_sym"; proof_name step.variable ]
-          else proof_name step.variable
-        in
-        GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [
-          PP.string "sail_cast";
-          PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "fun"; Identifier.pp step.variable; PP.string "=>"; pp_family ];
-          pp_proof;
-          expression;
-        ]
-      )
-  in
-  let pp_let_statement ~(binder : PP.t) ~(typ : Ast.Type.t) ~(bound_value : PP.t) ~(body : PP.t) : PP.t GC.t =
-    let* pp_typ = Type.pp_type typ
-    in
-    GC.return @@ MuSail.Statement.pp_let ~bound_identifier:binder ~bound_value_type:pp_typ ~bound_value ~body
-  in
-  let* pp_body = pp_stm body
-  in
-  (* the value of the body, cast back to the result type *)
-  let* pp_body =
-    match specialization.result with
-    | Some cast -> begin
-        let binder = PP.string "ж_specialized"
-        in
-        let* pp_cast = pp_cast ~backwards:true cast (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
-        in
-        pp_let_statement ~binder ~typ:cast.substituted ~bound_value:pp_body ~body:(MuSail.Statement.pp_expression pp_cast)
-      end
-    | None -> GC.return pp_body
-  in
-  (* the variables rebound at their substituted type *)
-  let* pp_body =
-    GC.fold_left (List.rev specialization.rebinds) ~init:pp_body ~f:(fun pp_body (identifier, cast) ->
-        let binder = Identifier.pp identifier
-        in
-        let* pp_cast = pp_cast ~backwards:false cast (PP.(surround parens) @@ MuSail.Expression.pp_variable binder)
-        in
-        pp_let_statement ~binder ~typ:cast.substituted ~bound_value:(MuSail.Statement.pp_expression pp_cast) ~body:pp_body
-      )
-  in
-  let* pp_fail =
-    let* pp_result_type = Type.pp_ty result_type
-    in
-    GC.return @@ MuSail.Statement.pp_fail pp_result_type (Coq.pp_string specialization.failure_message)
-  in
-  (* the facts, decided as one conjunction *)
-  let pp_body =
-    match specialization.facts with
-    | []     -> pp_body
-    | _ :: _ -> begin
-        PP.(surround parens) begin
-          Coq.pp_match
-            (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameterPrinting.pp_conjunction specialization.facts ])
-            [
-              (PP.string "left Hfact", pp_body);
-              (PP.string "right _", pp_fail);
-            ]
-        end
-      end
+  let* pp_otherwise  = pp_stm otherwise
   in
   GC.return begin
     PP.annotate [%here] begin
-      List.fold_right specialization.equalities ~init:pp_body ~f:(fun (identifier, value) pp_inner ->
-          PP.(surround parens) begin
-            Coq.pp_match
-              (PP.separate_horizontally ~separator:PP.space [ PP.string "PeanoNat.Nat.eq_dec"; Identifier.pp identifier; PP.string (Z.to_string value) ])
-              [
-                (PP.separate_horizontally ~separator:PP.space [ PP.string "left"; proof_name identifier ], pp_inner);
-                (PP.string "right _", pp_fail);
-              ]
-          end
-        )
+      PP.(surround parens) begin
+        Coq.pp_match
+          (PP.separate_horizontally ~separator:PP.space [ PP.string "PeanoNat.Nat.eq_dec"; Identifier.pp variable; PP.string (Z.to_string value) ])
+          [
+            (PP.separate_horizontally ~separator:PP.space [ PP.string "left"; PP.string @@ "Heq_" ^ Ast.Identifier.to_string variable ], pp_when_equal);
+            (PP.string "right _", pp_otherwise);
+          ]
+      end
+    end
+  end
+
+
+(* The facts that Sail's flow typing knows, decided in Rocq as one conjunction: (match sail_decide (...)%Z with ... end) *)
+and pp_decide_facts
+    ~(facts     : Ast.Numeric.Constraint.t list)
+    ~(when_true : Stm.t                        )
+    ~(otherwise : Stm.t                        ) : PP.t GC.t
+  =
+  let* pp_when_true = pp_stm when_true
+  in
+  let* pp_otherwise = pp_stm otherwise
+  in
+  GC.return begin
+    PP.annotate [%here] begin
+      PP.(surround parens) begin
+        Coq.pp_match
+          (PP.separate_horizontally ~separator:PP.space [ PP.string "sail_decide"; TypeLevelParameterPrinting.pp_conjunction facts ])
+          [
+            (PP.string "left Hfact", pp_when_true);
+            (PP.string "right _", pp_otherwise);
+          ]
+      end
     end
   end
 
@@ -690,7 +637,8 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | MatchRecord { record; tag; bindings; body }                            -> pp_match_record ~record ~tag ~bindings ~body
     | Fail { typ; message }                                                  -> pp_fail typ message
     | Unconstrained typ                                                      -> pp_unconstrained typ
-    | Specialize { specialization; result_type; body }                       -> pp_specialize ~specialization ~result_type ~body
+    | DecideEquality { variable; value; when_equal; otherwise }              -> pp_decide_equality ~variable ~value ~when_equal ~otherwise
+    | DecideFacts { facts; when_true; otherwise }                            -> pp_decide_facts ~facts ~when_true ~otherwise
     | Located { location; statement }                                        -> GC.with_sail_location location @@ pp_stm statement
     | Hole { message }                                                       -> GC.not_yet_implemented ~message [%here]
     | Failure message                                                        -> GC.fail [%here] message

@@ -284,6 +284,28 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
         in
         GC.return @@ PP.annotate [%here] @@ Coq.pp_application (PP.string "exp_unop") [ pp_operator; pp_value ]
       end
+    (* (sail_cast (fun kid__n => <family>) Heq_kid__n (<operand>)), with (eq_sym Heq_kid__n) backwards *)
+    | Cast { steps; backwards; operand } -> begin
+        let* pp_operand = pp_parenthesized operand
+        in
+        GC.fold_left steps ~init:pp_operand ~f:(fun pp_expression (step : MuSailIR.Exp.cast_step) ->
+            let* pp_family = Type.pp_ty step.family
+            in
+            let pp_proof =
+              let proof = PP.string @@ "Heq_" ^ Ast.Identifier.to_string step.variable
+              in
+              if backwards
+              then PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "eq_sym"; proof ]
+              else proof
+            in
+            GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [
+              PP.string "sail_cast";
+              PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ PP.string "fun"; Identifier.pp step.variable; PP.string "=>"; pp_family ];
+              pp_proof;
+              pp_expression;
+            ]
+          )
+      end
     | Hole { message = None }         -> GC.not_yet_implemented [%here]
     | Hole { message = Some message } -> GC.not_yet_implemented ~message [%here]
     | Failure message                 -> GC.fail [%here] message

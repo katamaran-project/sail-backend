@@ -425,46 +425,65 @@ let test_builtins =
 (*
    A branch that Sail's flow typing specialises on 'n == 8, with v : bits('n) rebound and a result of type
    bits('n): the translation decides it (see Ast.Specialization) with the size variables that the function
-   binds, from the context.
+   binds, from the context, and builds the decisions, lets and casts.
 *)
 let test_specialize =
+  let module Ty = Nanosail.MuSailIR.Ty
+  in
   let kid_n = id "kid__n"
   in
   let bits_n : Ast.Type.t = Bitvector (Var kid_n)
-  and bits_8 : Ast.Type.t = Bitvector (Constant (Z.of_int 8))
   in
-  let branch : Statement.t =
-    Specialize { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; rebinds = [ (id "v", bits_n) ]; result_type = bits_n; body = call "f" [] }
+  let branch ?(facts : Ast.Numeric.Constraint.t list = []) ?(rebinds : (Identifier.t * Ast.Type.t) list = [ (id "v", bits_n) ]) () : Statement.t =
+    Specialize { equalities = [ (kid_n, Z.of_int 8) ]; facts; rebinds; result_type = bits_n; body = call "f" [] }
   in
-  let test (description : string) (bound : Identifier.t list option) ~(result_type : Nanosail.MuSailIR.Ty.t) (expected : Ast.Specialization.t) =
+  let test (description : string) ~(bound : Identifier.t list option) (branch : Statement.t) (expected : Stm.t) =
     description >:: fun _ -> begin
         let context = { context with bound_type_level_identifiers = Option.map bound ~f:Identifier.Set.of_list }
         in
-        assert_equal
-          ~printer:Stm.to_string
-          ~cmp:Stm.equal
-          (Specialize { specialization = expected; result_type; body = stm_call "f" [] })
-          (Translation.of_statement ~context ~scope:Identifier.Map.empty branch)
+        assert_equal ~printer:Stm.to_string ~cmp:Stm.equal expected (Translation.of_statement ~context ~scope:Identifier.Map.empty branch)
       end
   in
-  let cast_n : Ast.Specialization.cast = { substituted = bits_8; steps = [ { variable = kid_n; family = bits_n } ] }
-  and undecided : Ast.Specialization.t =
-    { equalities = []; facts = []; result = None; rebinds = []; failure_message = "unreachable: Sail's typing ensures this branch's constraints" }
+  let ty_bits_n : Ty.t = Bitvector (Size (Var kid_n))
+  and ty_bits_8 : Ty.t = Bitvector (Size (Constant (Z.of_int 8)))
   in
-  (* bits('n), where the function binds 'n; a hole where it does not *)
-  let bits_n_bound : Nanosail.MuSailIR.Ty.t = Bitvector (Size (Var kid_n))
-  and bits_n_unbound : Nanosail.MuSailIR.Ty.t =
-    Bitvector (Hole { message = "the width depends on kid__n, which the function's signature does not bind (a value-dependent or existential size)" })
+  (* sail_cast (fun kid__n => ty.bvec kid__n) Heq_kid__n (exp_var variable), or back with eq_sym *)
+  let cast ~(backwards : bool) (variable : string) : Exp.t =
+    Cast { steps = [ { variable = kid_n; family = ty_bits_n } ]; backwards; operand = Variable (id variable) }
+  in
+  let fails (message : string) : Stm.t = Fail { typ = ty_bits_n; message }
   in
   "specialized branches" >::: [
-    test "'n is a parameter of the function: 'n == 8 is decided, v and the result are cast"
-      (Some [ kid_n ]) ~result_type:bits_n_bound
-      { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; result = Some cast_n; rebinds = [ (id "v", cast_n) ];
-        failure_message = "unreachable: Sail's typing fixes kid__n = 8 here" };
+    test "'n is a parameter of the function: 'n == 8 is decided, v is cast to bits(8), the result back to bits('n)"
+      ~bound:(Some [ kid_n ]) (branch ())
+      (DecideEquality {
+          variable   = kid_n;
+          value      = Z.of_int 8;
+          when_equal = Let {
+              binder = id "v";
+              typ    = ty_bits_8;
+              bound  = Expression (cast ~backwards:false "v");
+              body   = Let { binder = id "ж_specialized"; typ = ty_bits_8; bound = stm_call "f" []; body = Expression (cast ~backwards:true "ж_specialized") };
+            };
+          otherwise  = fails "unreachable: Sail's typing fixes kid__n = 8 here";
+        });
 
-    test "'n is not bound by the function: nothing is decided or cast, and bits('n) has a hole" (Some []) ~result_type:bits_n_unbound undecided;
+    test "a fact over 'n, 'n > 4, is decided inside the equality"
+      ~bound:(Some [ kid_n ]) (branch ~facts:[ GreaterThan (Var kid_n, Constant (Z.of_int 4)) ] ~rebinds:[] ())
+      (DecideEquality {
+          variable   = kid_n;
+          value      = Z.of_int 8;
+          when_equal = DecideFacts {
+              facts     = [ GreaterThan (Var kid_n, Constant (Z.of_int 4)) ];
+              when_true = Let { binder = id "ж_specialized"; typ = ty_bits_8; bound = stm_call "f" []; body = Expression (cast ~backwards:true "ж_specialized") };
+              otherwise = fails "unreachable: Sail's typing fixes kid__n = 8 here";
+            };
+          otherwise  = fails "unreachable: Sail's typing fixes kid__n = 8 here";
+        });
 
-    test "outside a function: nothing is decided or cast" None ~result_type:bits_n_bound undecided;
+    test "'n is not bound by the function: nothing is decided or cast" ~bound:(Some []) (branch ()) (stm_call "f" []);
+
+    test "outside a function: nothing is decided or cast" ~bound:None (branch ()) (stm_call "f" []);
   ]
 
 
@@ -534,7 +553,8 @@ let test_foreign_calls_agree =
     | MatchUnion { matched; cases; _ }                      -> foreign_calls matched @ List.concat_map cases ~f:(fun (_, _, clause) -> foreign_calls clause)
     | MatchSum { matched; when_left; when_right; _ }        -> foreign_calls matched @ foreign_calls when_left @ foreign_calls when_right
     | MatchRecord { record; body; _ }                         -> foreign_calls record @ foreign_calls body
-    | Specialize { body; _ }                                  -> foreign_calls body
+    | DecideEquality { when_equal; otherwise; _ }             -> foreign_calls when_equal @ foreign_calls otherwise
+    | DecideFacts { when_true; otherwise; _ }                 -> foreign_calls when_true @ foreign_calls otherwise
     | Located { statement; _ }                                -> foreign_calls statement
     | Expression _ | Call _ | CallWithWrongArgumentCount _ | Assert _ | Hole _ | ReadRegister _ | WriteRegister _ | Fail _ | Unconstrained _ | Failure _ -> []
   in

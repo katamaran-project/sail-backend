@@ -226,6 +226,20 @@ let equal_tag (tag : tag) (tag' : tag) : bool =
   Identifier.equal tag.type_identifier tag'.type_identifier && List.equal Identifier.equal tag.parameters tag'.parameters
 
 
+(*
+   One step of a cast along a decided equality kid__n = 8 (see Ast.Specialization): the type as a function
+   of the variable, (fun kid__n => ty.bvec kid__n), and the proof Heq_kid__n that the branch's match on
+   PeanoNat.Nat.eq_dec named after the variable.
+*)
+type cast_step = {
+  variable : Identifier.t;
+  family   : Ty.t        ;
+}
+
+let equal_cast_step (step : cast_step) (step' : cast_step) : bool =
+  Identifier.equal step.variable step'.variable && Ty.equal step.family step'.family
+
+
 type t =
   | Variable         of Identifier.t                                 (* exp_var "x" *)
   | Bool             of bool                                         (* exp_true, exp_false *)
@@ -252,6 +266,11 @@ type t =
   | Union            of { tag : tag; constructor_identifier : Identifier.t; field : t }
   (* exp_unop uop.inl or uop.inr, with the type of the other side, which Rocq cannot always infer *)
   | Injection        of { side : SumSide.t; other_type : Ty.t; value : t }
+  (*
+     sail_cast (fun kid__n => <family>) Heq_kid__n e for each step, the first step innermost; backwards uses
+     (eq_sym Heq_kid__n), to cast from the substituted type back
+  *)
+  | Cast             of { steps : cast_step list; backwards : bool; operand : t }
   (* a hole: what the translation cannot express yet *)
   | Hole             of { message : string option }
   (* an expression the translation rejects: the translation fails with the message *)
@@ -297,6 +316,9 @@ let rec equal (expression : t) (expression' : t) : bool =
   | Injection { side; other_type; value }, Injection { side = side'; other_type = other_type'; value = value' } -> begin
       SumSide.equal side side' && Ty.equal other_type other_type' && equal value value'
     end
+  | Cast { steps; backwards; operand }, Cast { steps = steps'; backwards = backwards'; operand = operand' } -> begin
+      List.equal equal_cast_step steps steps' && Bool.equal backwards backwards' && equal operand operand'
+    end
   | Hole { message }, Hole { message = message' } -> Option.equal String.equal message message'
   | Failure message, Failure message'             -> String.equal message message'
   | Variable _, _         -> false
@@ -320,6 +342,7 @@ let rec equal (expression : t) (expression' : t) : bool =
   | Record _, _           -> false
   | Union _, _            -> false
   | Injection _, _        -> false
+  | Cast _, _             -> false
   | Hole _, _             -> false
   | Failure _, _          -> false
 
@@ -367,6 +390,12 @@ let rec to_string (expression : t) : string =
       let side = match side with Left -> "inl" | Right -> "inr"
       in
       Printf.sprintf "%s(%s, other side %s)" side (to_string value) (Ty.to_string other_type)
+    end
+  | Cast { steps; backwards; operand } -> begin
+      let step_to_string (step : cast_step) : string =
+        Printf.sprintf "%s => %s" (identifier step.variable) (Ty.to_string step.family)
+      in
+      Printf.sprintf "cast%s [%s] (%s)" (if backwards then " back" else "") (String.concat ~sep:"; " @@ List.map steps ~f:step_to_string) (to_string operand)
     end
   | Hole { message }                                -> Printf.sprintf "Hole(%s)" (Option.value message ~default:"")
   | Failure message                                 -> Printf.sprintf "Failure(%s)" message

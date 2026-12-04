@@ -5,8 +5,9 @@
      let x = f(4) in x + 1     becomes   Let { binder = x; typ = int; bound = Call f(4); body = Expression (x + 1) }
                                printed   stm_let "x" ty.int (call f (exp_int 4%Z)) (stm_exp (...))
 
-   A call to a builtin is an expression with muSail's operators (see Exp), or an assertion; a Specialize
-   holds what Ast.Specialization decides. Types are muSail's (see Ty).
+   A call to a builtin is an expression with muSail's operators (see Exp), or an assertion. A branch that
+   Sail's flow typing specialises is made of decisions (DecideEquality, DecideFacts), lets and casts (see
+   Exp.Cast). Types are muSail's (see Ty).
 *)
 open ExtBase
 
@@ -90,10 +91,13 @@ type t =
   | Fail          of { typ : Ty.t; message : string }                               (* stm_fail *)
   | Unconstrained of Ty.t                                     (* stm_foreign (unconstrained σ) env.nil *)
   (*
-     a branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize), with what
-     Rocq decides and casts there (see Ast.Specialization) and the result type, which stm_fail needs
+     match PeanoNat.Nat.eq_dec kid__n 8 with left Heq_kid__n => <when_equal> | right _ => <otherwise> end:
+     Rocq decides an equality that Sail's flow typing knows (see Ast.Specialization); when_equal may cast
+     with the proof Heq_kid__n (see Exp.Cast)
   *)
-  | Specialize    of { specialization : Ast.Specialization.t; result_type : Ty.t; body : t }
+  | DecideEquality of { variable : Identifier.t; value : Z.t; when_equal : t; otherwise : t }
+  (* match sail_decide (c1 && c2)%Z with left Hfact => <when_true> | right _ => <otherwise> end, for the facts *)
+  | DecideFacts    of { facts : Ast.Numeric.Constraint.t list; when_true : t; otherwise : t }
   | Located       of { location : Libsail.Parse_ast.l; statement : t }                   (* the Sail location of the statement *)
   (* a hole: a statement the translation cannot express, such as sail_zeros(n) with n not known *)
   | Hole          of { message : string }
@@ -170,11 +174,12 @@ let rec equal (statement : t) (statement' : t) : bool =
     end
   | Fail { typ; message }, Fail { typ = typ'; message = message' } -> Ty.equal typ typ' && String.equal message message'
   | Unconstrained typ, Unconstrained typ' -> Ty.equal typ typ'
-  | Specialize { specialization; result_type; body },
-    Specialize { specialization = specialization'; result_type = result_type'; body = body' } -> begin
-      Ast.Specialization.equal specialization specialization'
-      && Ty.equal result_type result_type'
-      && equal body body'
+  | DecideEquality { variable; value; when_equal; otherwise },
+    DecideEquality { variable = variable'; value = value'; when_equal = when_equal'; otherwise = otherwise' } -> begin
+      Identifier.equal variable variable' && Z.equal value value' && equal when_equal when_equal' && equal otherwise otherwise'
+    end
+  | DecideFacts { facts; when_true; otherwise }, DecideFacts { facts = facts'; when_true = when_true'; otherwise = otherwise' } -> begin
+      List.equal Ast.Numeric.Constraint.equal facts facts' && equal when_true when_true' && equal otherwise otherwise'
     end
   | Failure message, Failure message' -> String.equal message message'
   | Expression _, _    -> false
@@ -198,7 +203,8 @@ let rec equal (statement : t) (statement' : t) : bool =
   | MatchRecord _, _   -> false
   | Fail _, _          -> false
   | Unconstrained _, _ -> false
-  | Specialize _, _    -> false
+  | DecideEquality _, _ -> false
+  | DecideFacts _, _  -> false
   | Failure _, _       -> false
 
 
@@ -268,6 +274,14 @@ let rec to_string (statement : t) : string =
     end
   | Fail { typ; message } -> Printf.sprintf "fail %S : %s" message (Ty.to_string typ)
   | Unconstrained typ -> Printf.sprintf "unconstrained %s" (Ty.to_string typ)
-  | Specialize { result_type; body; _ } -> Printf.sprintf "specialize : %s { %s }" (Ty.to_string result_type) (to_string body)
+  | DecideEquality { variable; value; when_equal; otherwise } -> begin
+      Printf.sprintf "if %s == %s then %s else %s" (identifier variable) (Z.to_string value) (to_string when_equal) (to_string otherwise)
+    end
+  | DecideFacts { facts; when_true; otherwise } -> begin
+      Printf.sprintf "if %s then %s else %s"
+        (String.concat ~sep:" && " @@ List.map facts ~f:Ast.Numeric.Constraint.to_string)
+        (to_string when_true)
+        (to_string otherwise)
+    end
   | Located { statement; _ } -> to_string statement
   | Failure message -> Printf.sprintf "Failure(%s)" message
