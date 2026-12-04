@@ -6,7 +6,7 @@
                                printed   stm_let "x" ty.int (call f (exp_int 4%Z)) (stm_exp (...))
 
    A call to a builtin is an expression with muSail's operators (see Exp), or an assertion; a Specialize
-   keeps what Ast.Specialization needs. Types are still nanosail's (Ast.Type.t).
+   holds what Ast.Specialization decides. Types are still nanosail's (Ast.Type.t).
 *)
 open ExtBase
 
@@ -65,8 +65,11 @@ type t =
   | MatchRecord   of { record : t; tag : Exp.tag; bindings : (Identifier.t * Identifier.t) list; body : t }
   | Fail          of { typ : Ast.Type.t; message : string }                               (* stm_fail *)
   | Unconstrained of Ast.Type.t                                     (* stm_foreign (unconstrained σ) env.nil *)
-  (* a branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize) *)
-  | Specialize    of { equalities : (Identifier.t * Z.t) list; facts : Ast.Numeric.Constraint.t list; rebinds : (Identifier.t * Ast.Type.t) list; result_type : Ast.Type.t; body : t }
+  (*
+     a branch in which Sail's flow typing fixes size variables (see Ast.Statement.Specialize), with what
+     Rocq decides and casts there (see Ast.Specialization) and the result type, which stm_fail needs
+  *)
+  | Specialize    of { specialization : Ast.Specialization.t; result_type : Ast.Type.t; body : t }
   | Located       of { location : Libsail.Parse_ast.l; statement : t }                   (* the Sail location of the statement *)
   (* a hole: a statement the translation cannot express, such as sail_zeros(n) with n not known *)
   | Hole          of { message : string }
@@ -143,11 +146,9 @@ let rec equal (statement : t) (statement' : t) : bool =
     end
   | Fail { typ; message }, Fail { typ = typ'; message = message' } -> Ast.Type.equal typ typ' && String.equal message message'
   | Unconstrained typ, Unconstrained typ' -> Ast.Type.equal typ typ'
-  | Specialize { equalities; facts; rebinds; result_type; body },
-    Specialize { equalities = equalities'; facts = facts'; rebinds = rebinds'; result_type = result_type'; body = body' } -> begin
-      List.equal (fun (variable, value) (variable', value') -> Identifier.equal variable variable' && Z.equal value value') equalities equalities'
-      && List.equal Ast.Numeric.Constraint.equal facts facts'
-      && List.equal (fun (variable, typ) (variable', typ') -> Identifier.equal variable variable' && Ast.Type.equal typ typ') rebinds rebinds'
+  | Specialize { specialization; result_type; body },
+    Specialize { specialization = specialization'; result_type = result_type'; body = body' } -> begin
+      Ast.Specialization.equal specialization specialization'
       && Ast.Type.equal result_type result_type'
       && equal body body'
     end

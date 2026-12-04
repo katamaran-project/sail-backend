@@ -326,6 +326,47 @@ let test_builtins =
   ]
 
 
+(*
+   A branch that Sail's flow typing specialises on 'n == 8, with v : bits('n) rebound and a result of type
+   bits('n): the translation decides it (see Ast.Specialization) with the size variables that the function
+   binds, from the context.
+*)
+let test_specialize =
+  let kid_n = id "kid__n"
+  in
+  let bits_n : Ast.Type.t = Bitvector (Var kid_n)
+  and bits_8 : Ast.Type.t = Bitvector (Constant (Z.of_int 8))
+  in
+  let branch : Statement.t =
+    Specialize { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; rebinds = [ (id "v", bits_n) ]; result_type = bits_n; body = call "f" [] }
+  in
+  let test (description : string) (bound : Identifier.t list option) (expected : Ast.Specialization.t) =
+    description >:: fun _ -> begin
+        let context = { context with bound_type_level_identifiers = Option.map bound ~f:Identifier.Set.of_list }
+        in
+        assert_equal
+          ~printer:Stm.to_string
+          ~cmp:Stm.equal
+          (Specialize { specialization = expected; result_type = bits_n; body = stm_call "f" [] })
+          (Translation.of_statement ~context ~scope:Identifier.Map.empty branch)
+      end
+  in
+  let cast_n : Ast.Specialization.cast = { substituted = bits_8; steps = [ { variable = kid_n; family = bits_n } ] }
+  and undecided : Ast.Specialization.t =
+    { equalities = []; facts = []; result = None; rebinds = []; failure_message = "unreachable: Sail's typing ensures this branch's constraints" }
+  in
+  "specialized branches" >::: [
+    test "'n is a parameter of the function: 'n == 8 is decided, v and the result are cast"
+      (Some [ kid_n ])
+      { equalities = [ (kid_n, Z.of_int 8) ]; facts = []; result = Some cast_n; rebinds = [ (id "v", cast_n) ];
+        failure_message = "unreachable: Sail's typing fixes kid__n = 8 here" };
+
+    test "'n is not bound by the function: nothing is decided or cast" (Some []) undecided;
+
+    test "outside a function: nothing is decided or cast" None undecided;
+  ]
+
+
 let test_statements =
   "statements" >::: [
     test_statement "let e = g() in match e { A => f(), B => h() } matches on g(): the let is left out"
@@ -438,6 +479,7 @@ let test_suite =
     test_scopes;
     test_calls;
     test_builtins;
+    test_specialize;
     test_statements;
     test_foreign_calls_agree;
   ]

@@ -561,26 +561,15 @@ and pp_unconstrained (typ : Ast.Type.t) : PP.t GC.t =
      | right _                   => stm_fail τ "unreachable: ..."
      end
 
-   Ast.Specialization.of_branch decides what is decided and cast: only the variables that are parameters
-   of the function (the type-level identifiers in scope) are decided. The body is already substituted.
+   The translation decided what is decided and cast (see Ast.Specialization): only the variables that are
+   parameters of the function (the type-level identifiers in scope) are decided. The body is already
+   substituted.
 *)
 and pp_specialize
-    ~(equalities  : (Ast.Identifier.t * Z.t) list       )
-    ~(facts       : Ast.Numeric.Constraint.t list       )
-    ~(rebinds     : (Ast.Identifier.t * Ast.Type.t) list)
-    ~(result_type : Ast.Type.t                          )
-    ~(body        : Stm.t                               ) : PP.t GC.t
+    ~(specialization : Ast.Specialization.t)
+    ~(result_type    : Ast.Type.t          )
+    ~(body           : Stm.t               ) : PP.t GC.t
   =
-  let* bound = GC.get_bound_type_level_identifiers
-  in
-  let is_parameter (identifier : Ast.Identifier.t) : bool =
-    match bound with
-    | None       -> false
-    | Some bound -> Ast.Identifier.Set.mem bound identifier
-  in
-  let specialization : Ast.Specialization.t =
-    Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
-  in
   let proof_name (identifier : Ast.Identifier.t) : PP.t =
     PP.string @@ "Heq_" ^ Ast.Identifier.to_string identifier
   in
@@ -701,7 +690,7 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | MatchRecord { record; tag; bindings; body }                            -> pp_match_record ~record ~tag ~bindings ~body
     | Fail { typ; message }                                                  -> pp_fail typ message
     | Unconstrained typ                                                      -> pp_unconstrained typ
-    | Specialize { equalities; facts; rebinds; result_type; body }           -> pp_specialize ~equalities ~facts ~rebinds ~result_type ~body
+    | Specialize { specialization; result_type; body }                       -> pp_specialize ~specialization ~result_type ~body
     | Located { location; statement }                                        -> GC.with_sail_location location @@ pp_stm statement
     | Hole { message }                                                       -> GC.not_yet_implemented ~message [%here]
     | Failure message                                                        -> GC.fail [%here] message

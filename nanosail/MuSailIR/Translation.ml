@@ -458,7 +458,18 @@ let rec of_statement
     end
   | Fail (typ, message) -> Fail { typ; message }
   | Unconstrained typ -> Unconstrained typ
-  | Specialize { equalities; facts; rebinds; result_type; body } -> Specialize { equalities; facts; rebinds; result_type; body = translate body }
+  | Specialize { equalities; facts; rebinds; result_type; body } -> begin
+      (* a size variable is decided in Rocq only if it is a parameter of the function (see Ast.TypeLevelParameters) *)
+      let is_parameter (identifier : Identifier.t) : bool =
+        match context.bound_type_level_identifiers with
+        | None       -> false
+        | Some bound -> Identifier.Set.mem bound identifier
+      in
+      let specialization : Ast.Specialization.t =
+        Ast.Specialization.of_branch ~is_parameter ~equalities ~facts ~rebinds ~result_type
+      in
+      Specialize { specialization; result_type; body = translate body }
+    end
   | Located (location, inner) -> Located { location; statement = translate inner }
   (* SailToNanosail.Exceptions replaces them before the translation *)
   | Throw _ -> Failure "throw left in a translated function"
