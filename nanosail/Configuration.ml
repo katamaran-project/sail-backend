@@ -28,8 +28,8 @@ end
 
 type monomorphization_request =
   {
-    monomorphization_identifier : Ast.Identifier.t;
-    substitutions               : (Ast.Identifier.t * int) list;
+    monomorphization_identifier : Identifier.t;
+    substitutions               : (Identifier.t * int) list;
   }
 
 type template_translation =
@@ -44,9 +44,9 @@ type template_translation =
 *)
 type sum_union =
   {
-    union_identifier  : Ast.Identifier.t;
-    left_constructor  : Ast.Identifier.t;
-    right_constructor : Ast.Identifier.t;
+    union_identifier  : Identifier.t;
+    left_constructor  : Identifier.t;
+    right_constructor : Identifier.t;
   }
 
 
@@ -412,8 +412,8 @@ let template_translations = Setting.mk ([] : template_translation list)
 
 let sum_unions = Setting.mk ([] : sum_union list)
 
-let monomorphization_requests : monomorphization_request list Ast.Identifier.Map.t ref =
-  ref Ast.Identifier.Map.empty
+let monomorphization_requests : monomorphization_request list Identifier.Map.t ref =
+  ref Identifier.Map.empty
 
 
 let get = Setting.get
@@ -566,12 +566,12 @@ module Reader = struct
         let head, _, part_location = form part in
         if not (List.mem [ "name"; "values" ] head ~equal:String.equal)
         then error part_location @@ Printf.sprintf "unknown part (%s ...) of a monomorphization; expected name or values" head);
-    let monomorphization_identifier = Ast.Identifier.mk (name (single "name" location (part "name")))
+    let monomorphization_identifier = Identifier.mk (name (single "name" location (part "name")))
     and substitutions =
       List.map (part "values") ~f:(fun value ->
           let type_variable, n = pair value in
           match Int.of_string_opt n with
-          | Some n -> (Ast.Identifier.mk type_variable, n)
+          | Some n -> (Identifier.mk type_variable, n)
           | None   -> error (Node.location value) @@ Printf.sprintf "the value of %s must be an integer, not %s" type_variable n)
     in
     let request = { monomorphization_identifier; substitutions }
@@ -579,7 +579,7 @@ module Reader = struct
     let update (requests : monomorphization_request list option) : monomorphization_request list =
       request :: Option.value ~default:[] requests
     in
-    monomorphization_requests := Ast.Identifier.Map.update !monomorphization_requests (Ast.Identifier.mk function_name) ~f:update
+    monomorphization_requests := Identifier.Map.update !monomorphization_requests (Identifier.mk function_name) ~f:update
 
   (* Applies each part (head ...) of an option such as (ignore (functions ...) (types ...)) *)
   let parts
@@ -688,9 +688,9 @@ module Reader = struct
                 | List { elements = [ union; left; right ]; _ } -> begin
                     let sum_union =
                       {
-                        union_identifier  = Ast.Identifier.mk (name union);
-                        left_constructor  = Ast.Identifier.mk (name left);
-                        right_constructor = Ast.Identifier.mk (name right);
+                        union_identifier  = Identifier.mk (name union);
+                        left_constructor  = Identifier.mk (name left);
+                        right_constructor = Identifier.mk (name right);
                       }
                     in
                     Setting.update sum_unions ~f:(fun sum_unions -> sum_union :: sum_unions)
@@ -707,15 +707,15 @@ let load_configuration (path : string) : unit =
   List.iter (ConfigurationFile.read path) ~f:Reader.apply
 
 
-let requested_monomorphizations_for (function_identifier : Ast.Identifier.t) : monomorphization_request list option =
-  Ast.Identifier.Map.find !monomorphization_requests function_identifier
+let requested_monomorphizations_for (function_identifier : Identifier.t) : monomorphization_request list option =
+  Identifier.Map.find !monomorphization_requests function_identifier
 
 
 (*
    Returns the union-as-sum request for the union with the given name, if any.
 *)
-let sum_union_for (union_identifier : Ast.Identifier.t) : sum_union option =
-  List.find (get sum_unions) ~f:(fun (sum_union : sum_union) -> Ast.Identifier.equal sum_union.union_identifier union_identifier)
+let sum_union_for (union_identifier : Identifier.t) : sum_union option =
+  List.find (get sum_unions) ~f:(fun (sum_union : sum_union) -> Identifier.equal sum_union.union_identifier union_identifier)
 
 
 let should_ignore_pragma (identifier : string) : bool =

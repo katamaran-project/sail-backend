@@ -7,6 +7,7 @@ module NameFilter          = NameFilter
 module LogLib              = LogLib
 module Logging             = Logging
 module ExtendedInteger     = ExtendedInteger
+module Identifier          = Identifier
 module Ast                 = Ast
 module MuSailIR            = MuSailIR
 module SailToNanosail      = SailToNanosail

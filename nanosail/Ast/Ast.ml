@@ -10,7 +10,7 @@
    the translation in muSail.
 *)
 
-module Identifier           = Identifier
+module Identifier           = Identifier   (* outside the AST, since the configuration names identifiers too *)
 module Numeric              = Numeric
 module Kind                 = Kind
 module UnaryOperator        = UnaryOperator

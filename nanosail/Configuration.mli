@@ -8,17 +8,17 @@ module Setting : sig
 end
 
 type monomorphization_request = {
-  monomorphization_identifier : Ast.Identifier.t;
-  substitutions : (Ast.Identifier.t * int) list;
+  monomorphization_identifier : Identifier.t;
+  substitutions : (Identifier.t * int) list;
 }
 type template_translation = {
   template_filename : string;
   output_filename : string;
 }
 type sum_union = {
-  union_identifier : Ast.Identifier.t;
-  left_constructor : Ast.Identifier.t;
-  right_constructor : Ast.Identifier.t;
+  union_identifier : Identifier.t;
+  left_constructor : Identifier.t;
+  right_constructor : Identifier.t;
 }
 module FunctionExclusion :
   sig
@@ -70,8 +70,8 @@ val template_block_right_delimiter : string Setting.t
 val template_translations : template_translation list Setting.t
 val sum_unions : sum_union list Setting.t
 
-val requested_monomorphizations_for : Ast.Identifier.t -> monomorphization_request list option
-val sum_union_for : Ast.Identifier.t -> sum_union option
+val requested_monomorphizations_for : Identifier.t -> monomorphization_request list option
+val sum_union_for : Identifier.t -> sum_union option
 
 (* Reads the configuration file (docs/usage.md#configuration-file); raises Failure on an error, with its location *)
 val load_configuration : string -> unit
