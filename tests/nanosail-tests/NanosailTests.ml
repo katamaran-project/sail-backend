@@ -45,6 +45,7 @@ let tests =
     ValueNamesTests.test_suite;
     InlinedScrutineeTests.test_suite;
     CompileTimeIntegersTests.test_suite;
+    BuiltinCallsTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;
     TypeFamilyTests.test_suite;

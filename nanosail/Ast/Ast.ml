@@ -37,3 +37,4 @@ module Bitvector            = Bitvector
 module ValueNames           = ValueNames
 module InlinedScrutinee     = InlinedScrutinee
 module CompileTimeIntegers  = CompileTimeIntegers
+module BuiltinCalls        = BuiltinCalls

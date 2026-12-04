@@ -165,26 +165,6 @@ let translate_call_or_hole
   | None                 -> GC.not_yet_implemented ~message [%here]
 
 
-(*
-   The width of a bitvector expression, if it is known at compile time (looking through aliases).
-*)
-let constant_bitvector_width (expression : Ast.Expression.t) : Z.t option =
-  match Ast.Type.simplify @@ Ast.Type.strip_aliases @@ Ast.Expression.infer_type expression with
-  | Bitvector (Constant width) -> Some width
-  | _                          -> None
-
-
-(*
-   Whether the width of a bitvector expression mentions a size variable (kid__n), such as the width
-   parameter of a size-polymorphic function (see Ast.TypeLevelParameters). muSail operations whose
-   side conditions mention the width (IsTrue (n <=? m)) cannot be proved for it without Sail's constraints.
-*)
-let width_depends_on_size_variable (expression : Ast.Expression.t) : bool =
-  match Ast.Type.simplify @@ Ast.Type.strip_aliases @@ Ast.Expression.infer_type expression with
-  | Bitvector width -> not (List.is_empty (Ast.TypeLevelParameters.numeric_variables width))
-  | _ -> false
-
-
 let report_incorrect_argument_count
     (original_function_name : Ast.Identifier.t )
     (expected_operand_count : int              )
@@ -319,74 +299,6 @@ let extract_compile_time_string (expression : Ast.Expression.t) : string option 
   | Variable (identifier, _typ)    -> try_lookup_string_value_bound_to identifier
   | TopLevelValue (identifier, _)  -> try_lookup_string_value_bound_to identifier
   | _                              -> GC.return None
-
-
-let translate_sail_zeros (arguments : Ast.Expression.t list) : PP.t GC.t =
-  let pp_zeros (number_of_bits : int) : PP.t GC.t =
-    GC.return begin
-      if
-        Configuration.(get bitvectors_zeros_ones_as_literal)
-      then
-        MuSail.Statement.pp_expression @@ MuSail.Expression.pp_zero_bitvector_using_literal number_of_bits
-      else
-        MuSail.Statement.pp_expression @@ MuSail.Expression.pp_zero_bitvector_using_function number_of_bits
-    end
-  in
-  match arguments with
-  | [ argument ] -> GC.with_context "argument 1" begin
-      let* argument_value = extract_compile_time_integer argument
-      in
-      match argument_value with
-      | Some number_of_bits -> begin
-          GC.pp_annotate [%here] begin
-            pp_zeros (Z.to_int number_of_bits)
-          end
-        end
-      | None -> begin
-          (* The width is not known at compile time: a foreign call (sail_zeros is an extern), whose semantics is bv.zero *)
-          translate_call_or_hole ~message:"sail_zeros with a width not known at compile time" (Ast.Identifier.mk "sail_zeros") arguments
-        end
-    end
-  | _ -> begin
-      let message =
-        Printf.sprintf "expected sail_zeros to receive exactly one argument; instead got %d" (List.length arguments)
-      in
-      GC.fail [%here] message
-    end
-
-
-let translate_sail_ones (arguments : Ast.Expression.t list) : PP.t GC.t =
-  let pp_ones (number_of_bits : int) =
-      GC.return begin
-        if
-          Configuration.(get bitvectors_zeros_ones_as_literal)
-        then
-          MuSail.Statement.pp_expression @@ MuSail.Expression.pp_ones_bitvector_using_literal number_of_bits
-        else
-          MuSail.Statement.pp_expression @@ MuSail.Expression.pp_ones_bitvector_using_function number_of_bits
-      end
-  in
-  match arguments with
-  | [ argument ] -> GC.with_context "argument 1" begin
-      let* argument_value = extract_compile_time_integer argument
-      in
-      match argument_value with
-      | Some number_of_bits -> begin
-          GC.pp_annotate [%here] begin
-            pp_ones (Z.to_int number_of_bits)
-          end
-        end
-      | None -> begin
-          (* The width is not known at compile time: a call to sail_ones (a Sail function, not_vec(sail_zeros(n))) *)
-          translate_call (Ast.Identifier.mk "sail_ones") arguments
-        end
-    end
-  | _ -> begin
-      let message =
-        Printf.sprintf "expected sail_ones to receive exactly one argument; instead got %d" (List.length arguments)
-      in
-      GC.fail [%here] message
-    end
 
 
 (*
@@ -628,149 +540,103 @@ let translate_shift_right
   end
 
 
-let translate_extend
-    ~(sail_name   : string               )
-    ~(musail_name : string               )
-    ~(arguments   : Ast.Expression.t list) : PP.t GC.t
+(*
+   A builtin call as Ast.BuiltinCalls decides it, given what is known at compile time and which
+   functions are externs. Error: the call has the wrong number of arguments.
+*)
+let classify_builtin_call
+    (classify : known_integer:(Ast.Expression.t -> Z.t option) -> is_extern:(Ast.Identifier.t -> bool) -> Ast.Expression.t list -> (Ast.BuiltinCalls.t, string) Result.t)
+    (arguments : Ast.Expression.t list) : Ast.BuiltinCalls.t GC.t
   =
-  let function_identifier = Ast.Identifier.mk sail_name
+  let* scope     = GC.get_compile_time_integer_scope
+  and* top_level = GC.get_top_level_integers
+  and* externs   = GC.get_externs
   in
-  (* "Raw" version of pp_zero_extend that takes arguments in PP.t form *)
-  let pp_zero_extend_raw
-      (bitvector    : PP.t)
-      (new_bit_size : PP.t) : PP.t GC.t
-    =
-    GC.pp_annotate [%here] begin
-      GC.return begin
-        MuSail.Statement.pp_expression begin
-          Coq.pp_application
-            (PP.string "exp_unop")
-            [
-              new_bit_size;
-              bitvector
-            ]
+  let known_integer (expression : Ast.Expression.t) : Z.t option =
+    Ast.CompileTimeIntegers.of_expression ~scope ~top_level expression
+  and is_extern (identifier : Ast.Identifier.t) : bool =
+    Option.is_some @@ Ast.Extern.find externs identifier
+  in
+  match classify ~known_integer ~is_extern arguments with
+  | Ok builtin_call -> GC.return builtin_call
+  | Error message   -> GC.fail [%here] message
+
+
+(* Prints a builtin call as Ast.BuiltinCalls decided it *)
+let pp_builtin_call (builtin_call : Ast.BuiltinCalls.t) : PP.t GC.t =
+  let pp_parenthesized (expression : Ast.Expression.t) : PP.t GC.t =
+    GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression expression
+  in
+  let pp_unop (operator : PP.t) (pp_operand : PP.t) : PP.t GC.t =
+    GC.return @@ MuSail.Statement.pp_expression @@ Coq.pp_application (PP.string "exp_unop") [ operator; pp_operand ]
+  in
+  let extension_name (signed : bool) : string =
+    if signed then "sext" else "zext"
+  in
+  match builtin_call with
+  | Zeros width -> begin
+      GC.pp_annotate [%here] begin
+        GC.return begin
+          if
+            Configuration.(get bitvectors_zeros_ones_as_literal)
+          then
+            MuSail.Statement.pp_expression @@ MuSail.Expression.pp_zero_bitvector_using_literal (Z.to_int width)
+          else
+            MuSail.Statement.pp_expression @@ MuSail.Expression.pp_zero_bitvector_using_function (Z.to_int width)
         end
       end
     end
-  in
-  let pp_zero_extend
-      (bitvector    : Ast.Expression.t)
-      (new_bit_size : int             ) : PP.t GC.t
-    =
-    let* pp_bitvector =
-      let* doc =
-        Expressions.pp_expression bitvector
-      in
-      GC.return @@ PP.(surround parens) doc
-    in
-    let pp_new_bit_size =
-      PP.string @@ Printf.sprintf "(uop.%s (n := %d))" musail_name new_bit_size
-    in
-    pp_zero_extend_raw pp_bitvector pp_new_bit_size
-  in
-  match arguments with
-  | [ bitvector_argument; bit_size_argument ] -> begin
-      let* bit_size_value = extract_compile_time_integer bit_size_argument
-      in
-      match bit_size_value, width_depends_on_size_variable bitvector_argument with
-      | Some new_bit_size, false -> pp_zero_extend bitvector_argument (Z.to_int new_bit_size)
-      | Some new_bit_size, true  -> begin
-          (*
-             The width of the extended bitvector is not a constant (a size parameter, kid__n):
-             muSail's uop.zext/sext would need a proof that it is at most the new width, which only Sail's
-             constraints give. A foreign call to the extern has the same value and needs none.
-          *)
-          let* foreign_call = try_foreign_call function_identifier arguments
-          in
-          match foreign_call with
-          | Some pp_foreign_call -> GC.return pp_foreign_call
-          | None                 -> pp_zero_extend bitvector_argument (Z.to_int new_bit_size)
+  | Ones width -> begin
+      GC.pp_annotate [%here] begin
+        GC.return begin
+          if
+            Configuration.(get bitvectors_zeros_ones_as_literal)
+          then
+            MuSail.Statement.pp_expression @@ MuSail.Expression.pp_ones_bitvector_using_literal (Z.to_int width)
+          else
+            MuSail.Statement.pp_expression @@ MuSail.Expression.pp_ones_bitvector_using_function (Z.to_int width)
         end
-      | None, _           -> begin
-          (* The new width is not known at compile time: a foreign call if sail_name is an extern *)
-          let* foreign_call = try_foreign_call function_identifier arguments
-          in
-          match foreign_call with
-          | Some pp_foreign_call -> GC.return pp_foreign_call
-          | None                 -> begin
-              let* pp_bitvector =
-                let* doc =
-                  Expressions.pp_expression bitvector_argument
-                in
-                GC.return @@ PP.(surround parens) doc
-              in
-              let message =
-                Printf.sprintf
-                  "only calls to %s supported where second argument's value is known at compile time; was given %s instead"
-                  sail_name
-                  (FExpr.to_string @@ Ast.Expression.to_fexpr bit_size_argument)
-              in
-              let* pp_new_bit_size = GC.not_yet_implemented ~message [%here]
-              in
-              pp_zero_extend_raw pp_bitvector pp_new_bit_size
-            end
-        end
+      end
     end
-  | _ -> GC.fail [%here] @@ Printf.sprintf "wrong number of parameters for %s; should never occur" sail_name
-
-
-let translate_zero_extend (arguments : Ast.Expression.t list) : PP.t GC.t =
-  let sail_name = "sail_zero_extend"
-  and musail_name = "zext"
-  in
-  translate_extend ~sail_name ~musail_name ~arguments
-
-
-(*
-   Sail
-
-     val truncate : forall 'm 'n, 'm >= 0 & 'm <= 'n. (bits('n), int('m)) -> bits('m)
-
-   becomes muSail's uop.truncate m, which keeps the m least significant bits.
-   The new width must be known at compile time.
-*)
-let translate_truncate (arguments : Ast.Expression.t list) : PP.t GC.t =
-  let sail_name = "truncate"
-  in
-  match arguments with
-  | [ bitvector_argument; width_argument ] -> begin
-      let* width = extract_compile_time_integer width_argument
+  | Extend { signed; width; bitvector } -> begin
+      let* pp_bitvector = pp_parenthesized bitvector
       in
-      match width, width_depends_on_size_variable bitvector_argument with
-      | Some _, true -> begin
-          (* as for sail_zero_extend: uop.truncate would need a proof that only Sail's constraints give *)
-          translate_call (Ast.Identifier.mk sail_name) arguments
-        end
-      | None, _ -> begin
-          (* The new width is not known at compile time: a call (a foreign call, as truncate is an extern) *)
-          translate_call (Ast.Identifier.mk sail_name) arguments
-        end
-      | Some width, false -> begin
-          let* pp_bitvector_argument =
-            GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression bitvector_argument
-          in
-          GC.pp_annotate [%here] begin
-            GC.return begin
-              MuSail.Statement.pp_expression begin
-                Coq.pp_application
-                  (PP.string "exp_unop")
-                  [
-                    PP.string @@ Printf.sprintf "(uop.truncate %s)" (Z.to_string width);
-                    pp_bitvector_argument
-                  ]
-              end
-            end
-          end
-        end
+      GC.pp_annotate [%here] begin
+        pp_unop (PP.string @@ Printf.sprintf "(uop.%s (n := %d))" (extension_name signed) (Z.to_int width)) pp_bitvector
+      end
     end
-  | _ -> GC.fail [%here] @@ Printf.sprintf "wrong number of parameters for %s; should never occur" sail_name
+  | ExtendToUnknownWidth { signed = _; bitvector; message } -> begin
+      let* pp_bitvector = pp_parenthesized bitvector
+      in
+      let* pp_width = GC.not_yet_implemented ~message [%here]
+      in
+      GC.pp_annotate [%here] begin
+        pp_unop pp_width pp_bitvector
+      end
+    end
+  | Truncate { width; bitvector } -> begin
+      let* pp_bitvector = pp_parenthesized bitvector
+      in
+      GC.pp_annotate [%here] begin
+        pp_unop (PP.string @@ Printf.sprintf "(uop.truncate %s)" (Z.to_string width)) pp_bitvector
+      end
+    end
+  | ForeignCall (identifier, arguments) -> translate_call identifier arguments
+  | Call (identifier, arguments)        -> translate_call identifier arguments
+  | Unsupported { message }             -> GC.not_yet_implemented ~message [%here]
 
 
-let translate_sign_extend (arguments : Ast.Expression.t list) : PP.t GC.t =
-  let sail_name = "sail_sign_extend"
-  and musail_name = "sext"
+(* sail_zeros and sail_ones print their argument's failures in the context "argument 1" *)
+let translate_builtin_call
+    ?(context  : string option = None)
+    (classify  : known_integer:(Ast.Expression.t -> Z.t option) -> is_extern:(Ast.Identifier.t -> bool) -> Ast.Expression.t list -> (Ast.BuiltinCalls.t, string) Result.t)
+    (arguments : Ast.Expression.t list) : PP.t GC.t
+  =
+  let* builtin_call = classify_builtin_call classify arguments
   in
-  translate_extend ~sail_name ~musail_name ~arguments
+  match context with
+  | Some context -> GC.with_context context @@ pp_builtin_call builtin_call
+  | None         -> pp_builtin_call builtin_call
 
 
 let translate_assertion (arguments : Ast.Expression.t list) : PP.t GC.t =
@@ -1087,7 +953,7 @@ let translate_extern_call
             let* index = extract_compile_time_integer index
             in
             (* the result is a bit, i.e., a bitvector(1) *)
-            match index, constant_bitvector_width bitvector with
+            match index, Ast.BuiltinCalls.constant_bitvector_width bitvector with
             | Some index, Some _ -> GC.return @@ pp_unop (PP.string @@ Printf.sprintf "uop.vector_subrange %s 1" (Z.to_string index)) pp_bitvector
             | _, _ -> foreign_call ()
           end
@@ -1112,7 +978,7 @@ let translate_extern_call
         | [ bitvector; kept ], [ pp_bitvector; _ ] -> begin
             let* kept = extract_compile_time_integer kept
             in
-            match kept, constant_bitvector_width bitvector with
+            match kept, Ast.BuiltinCalls.constant_bitvector_width bitvector with
             | Some kept, Some width when Z.leq kept width -> begin
                 GC.return @@ pp_unop (PP.string @@ Printf.sprintf "uop.vector_subrange %s %s" (Z.to_string (Z.sub width kept)) (Z.to_string kept)) pp_bitvector
               end
@@ -1199,13 +1065,13 @@ let translate
     | "make_the_value"       -> translate_make_the_value arguments
     | "size_itself_int"      -> translate_make_the_value arguments
     | "add_bits_int"         -> translate_add_bits_int arguments
-    | "sail_zeros"           -> translate_sail_zeros arguments
-    | "sail_ones"            -> translate_sail_ones arguments
+    | "sail_zeros"           -> translate_builtin_call ~context:(Some "argument 1") Ast.BuiltinCalls.zeros arguments
+    | "sail_ones"            -> translate_builtin_call ~context:(Some "argument 1") Ast.BuiltinCalls.ones arguments
     | "sail_shiftleft"       -> translate_shift_left function_identifier arguments
     | "sail_shiftright"      -> translate_shift_right function_identifier arguments
-    | "sail_zero_extend"     -> translate_zero_extend arguments
-    | "truncate"             -> translate_truncate arguments
-    | "sail_sign_extend"     -> translate_sign_extend arguments
+    | "sail_zero_extend"     -> translate_builtin_call (Ast.BuiltinCalls.extend ~signed:false) arguments
+    | "truncate"             -> translate_builtin_call Ast.BuiltinCalls.truncate arguments
+    | "sail_sign_extend"     -> translate_builtin_call (Ast.BuiltinCalls.extend ~signed:true) arguments
     | "sail_assert"          -> translate_assertion arguments
     | "bitvector_concat"     -> translate_bitvector_concatenation arguments
     | "subrange_bits"        -> translate_bitvector_slicing arguments
