@@ -6,6 +6,7 @@ module Configuration = Nanosail.Configuration
 module PP            = Nanosail.PP
 module Statement     = Nanosail.NanosailToMicrosail.MuSail.Statement
 module FunctionCalls = Nanosail.NanosailToMicrosail.FunctionCalls
+module Ast           = Nanosail.Ast
 
 
 (*
@@ -48,6 +49,36 @@ let test_case
       in
       assert_equal ~msg expected actual
     end
+
+
+(* Runs the printing in a generation context for an empty program: callees print their sizes in it *)
+let in_generation_context (document : PP.t Nanosail.NanosailToMicrosail.GenerationContext.t) : PP.t =
+  Nanosail.NanosailToMicrosail.GenerationContext.generate Ast.Program.empty document
+
+(* (kid__n := size), a size variable 'n passed by name *)
+let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Ast.NamedSizeArguments.t =
+  { parameter = Ast.Identifier.mk "kid__n"; size; divided_by }
+
+
+(* The callee as a Rocq term: the name alone, or applied to the size variables passed by name *)
+let test_callee =
+  let callee (named_size_arguments : Ast.NamedSizeArguments.t list) () : PP.t =
+    in_generation_context @@ FunctionCalls.pp_callee { name = Ast.Identifier.mk "foo"; named_size_arguments }
+  in
+  "callee" >::: [
+    test_case "no named size arguments: the name"
+      (callee []) "foo";
+
+    test_case "one named size argument"
+      (callee [ kid_n_is (Constant (Z.of_int 4)) ]) "(foo (kid__n := 4))";
+
+    test_case "a size divided by a constant, from the equation 'p == 8 * 'n with 'p = 32"
+      (callee [ kid_n_is ~divided_by:(Some (Z.of_int 8)) (Constant (Z.of_int 32)) ]) "(foo (kid__n := (32 / 8)))";
+
+    test_case "two named size arguments, in order"
+      (callee [ kid_n_is (Constant (Z.of_int 4)); { parameter = Ast.Identifier.mk "kid__m"; size = Constant (Z.of_int 2); divided_by = None } ])
+      "(foo (kid__n := 4) (kid__m := 2))";
+  ]
 
 
 let test_default =
@@ -99,11 +130,11 @@ let test_printers =
 
 (* The choice between the printers, made by pretty-print-function-calls *)
 let test_configured_syntax =
-  let name                = FunctionCalls.Name (PP.string "foo")
-  and with_named_argument = FunctionCalls.WithNamedArguments (PP.string "(foo (kid__n := 4))")
+  let name                : FunctionCalls.callee = { name = Ast.Identifier.mk "foo"; named_size_arguments = [] }
+  and with_named_argument : FunctionCalls.callee = { name = Ast.Identifier.mk "foo"; named_size_arguments = [ kid_n_is (Constant (Z.of_int 4)) ] }
   in
   let call (callee : FunctionCalls.callee) (arguments : PP.t list) () : PP.t =
-    FunctionCalls.pp_function_call_using_configured_syntax callee arguments
+    in_generation_context @@ FunctionCalls.pp_function_call_using_configured_syntax callee arguments
   and foreign (arguments : PP.t list) () : PP.t =
     FunctionCalls.pp_foreign_call_using_configured_syntax (PP.string "foo") arguments
   in
@@ -144,4 +175,5 @@ let test_suite =
     test_default;
     test_printers;
     test_configured_syntax;
+    test_callee;
   ]

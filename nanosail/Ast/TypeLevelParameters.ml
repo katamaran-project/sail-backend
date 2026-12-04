@@ -266,7 +266,7 @@ let of_function (function_definition : Definition.Function.t) : signature =
 
    these are 'p, which only the result type mentions, and 'n, which only int('n) mentions:
    ty.int has no index (see of_type), and 'n is a parameter because the constraint relates it to 'p.
-   A call passes them by name where it can (NanosailToMicrosail.FunctionCalls.pp_callee).
+   A call passes them by name where it can (NanosailToMicrosail.FunctionCalls.callee_of_call).
 *)
 let uninferable_parameters
     (function_definition : Definition.Function.t)

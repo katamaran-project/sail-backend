@@ -8,63 +8,63 @@ end
 
 
 (*
-   The callee of a call: its name, or, if some of its size variables must be passed by name
-   (see pp_callee), the application of its name to them.
-   Katamaran's call notation only accepts the former.
+   The callee of a call to a function of the program: its name and the size variables that the call
+   passes by name (see Ast.NamedSizeArguments). Decided by callee_of_call, printed by pp_callee:
+
+     read                                  no named size arguments
+     (read (kid__p := 16) (kid__n := 2))   two named size arguments
 *)
-type callee =
-  | Name                of PP.t   (* f                     *)
-  | WithNamedArguments  of PP.t   (* (f (kid__n := 4))     *)
+type callee = {
+  name                 : Ast.Identifier.t;
+  named_size_arguments : Ast.NamedSizeArguments.t list;
+}
 
 
-let pp_callee_term (callee : callee) : PP.t =
-  match callee with
-  | Name               pp_name -> pp_name
-  | WithNamedArguments pp_term -> pp_term
-
-
-(*
-   The callee of a call to a function of the program, with the size variables that the call
-   passes by name (see Ast.NamedSizeArguments):
-
-     (read (kid__p := 16) (kid__n := 2))
-*)
-let pp_callee
+(* The callee of a call to the function with the given arguments; a function without a definition passes no sizes *)
+let callee_of_call
     (function_identifier : Ast.Identifier.t     )
     (arguments           : Ast.Expression.t list) : callee GC.t
   =
-  let pp_name = Identifier.pp function_identifier
-  in
   let* function_definition =
     GC.lookup_definition_opt Ast.Definition.Select.(without_sail_definition @@ function_definition_named function_identifier)
   in
   match function_definition with
-  | None                     -> GC.return @@ Name pp_name
+  | None                     -> GC.return { name = function_identifier; named_size_arguments = [] }
   | Some function_definition -> begin
       let* bound = GC.get_bound_type_level_identifiers
       in
       let* signature = GC.get_signature function_definition
       in
-      let named_size_arguments =
-        Ast.NamedSizeArguments.of_call function_definition signature arguments ~bound
+      GC.return {
+        name                 = function_identifier;
+        named_size_arguments = Ast.NamedSizeArguments.of_call function_definition signature arguments ~bound;
+      }
+    end
+
+
+(*
+   The callee as a Rocq term: its name, or the application of its name to the named size arguments.
+   A size is printed with Numeric.Expression.pp, so it can be a hole.
+*)
+let pp_callee (callee : callee) : PP.t GC.t =
+  let pp_name = Identifier.pp callee.name
+  in
+  let pp_named_size_argument (named_size_argument : Ast.NamedSizeArguments.t) : PP.t GC.t =
+    let* pp_size = Numeric.Expression.pp named_size_argument.size
+    in
+    let pp_size =
+      match named_size_argument.divided_by with
+      | None         -> pp_size
+      | Some divisor -> PP.horizontal [ PP.string "("; pp_size; PP.string " / "; PP.string (Z.to_string divisor); PP.string ")" ]
+    in
+    GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ Identifier.pp named_size_argument.parameter; PP.string ":="; pp_size ]
+  in
+  match callee.named_size_arguments with
+  | []     -> GC.return pp_name
+  | _ :: _ -> begin
+      let* pp_named_size_arguments = GC.map callee.named_size_arguments ~f:pp_named_size_argument
       in
-      let pp_named_size_argument (named_size_argument : Ast.NamedSizeArguments.t) : PP.t GC.t =
-        let* pp_size = Numeric.Expression.pp named_size_argument.size
-        in
-        let pp_size =
-          match named_size_argument.divided_by with
-          | None         -> pp_size
-          | Some divisor -> PP.horizontal [ PP.string "("; pp_size; PP.string " / "; PP.string (Z.to_string divisor); PP.string ")" ]
-        in
-        GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ Identifier.pp named_size_argument.parameter; PP.string ":="; pp_size ]
-      in
-      match named_size_arguments with
-      | []                   -> GC.return @@ Name pp_name
-      | _ :: _               -> begin
-          let* pp_named_size_arguments = GC.map named_size_arguments ~f:pp_named_size_argument
-          in
-          GC.return @@ WithNamedArguments (PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (pp_name :: pp_named_size_arguments))
-        end
+      GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (pp_name :: pp_named_size_arguments)
     end
 
 
@@ -74,16 +74,19 @@ let pp_callee
      (call f arg1 arg2)%exp                         if on
      stm_call f (env.snoc (env.snoc ...))           if off
 
-   A callee with named arguments, such as (f (kid__n := 4)), is always printed with stm_call,
-   since Katamaran's call notation only accepts a name.
+   A callee with named size arguments, such as (f (kid__n := 4)), is always printed with stm_call,
+   since Katamaran's call notation only accepts a name. The callee is printed after the arguments.
 *)
 let pp_function_call_using_configured_syntax
     (callee    : callee   )
-    (arguments : PP.t list) : PP.t
+    (arguments : PP.t list) : PP.t GC.t
   =
-  match callee with
-  | Name pp_name when Configuration.(get pretty_print_function_calls) -> MuSail.Statement.pp_call_using_notation pp_name arguments
-  | Name _ | WithNamedArguments _                                     -> MuSail.Statement.pp_call (pp_callee_term callee) arguments
+  let* pp_callee = pp_callee callee
+  in
+  match callee.named_size_arguments with
+  | [] when Configuration.(get pretty_print_function_calls) -> GC.return @@ MuSail.Statement.pp_call_using_notation pp_callee arguments
+  | []
+  | _ :: _                                                  -> GC.return @@ MuSail.Statement.pp_call pp_callee arguments
 
 
 (*
@@ -140,9 +143,9 @@ let translate_call
   | None                 -> begin
       let* pp_arguments =
         GC.map ~f:(fun e -> GC.lift ~f:PP.(surround parens) @@ Expressions.pp_expression e) arguments
-      and* pp_callee = pp_callee function_identifier arguments
+      and* callee = callee_of_call function_identifier arguments
       in
-      GC.return @@ pp_function_call_using_configured_syntax pp_callee pp_arguments
+      pp_function_call_using_configured_syntax callee pp_arguments
     end
 
 
@@ -197,8 +200,8 @@ let report_incorrect_argument_count
   let* annotation_index =
     GC.add_annotation message
   in
-  let translation =
-    pp_function_call_using_configured_syntax (Name (Identifier.pp original_function_name)) operands
+  let* translation =
+    pp_function_call_using_configured_syntax { name = original_function_name; named_size_arguments = [] } operands
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -1265,13 +1268,9 @@ let translate
         match foreign_function with
         | Some foreign_function -> translate_extern_call foreign_function arguments pp_arguments
         | None                  -> begin
-            let* pp_callee = pp_callee function_identifier arguments
+            let* callee = callee_of_call function_identifier arguments
             in
-            GC.return begin
-              pp_function_call_using_configured_syntax
-                pp_callee
-                pp_arguments
-            end
+            pp_function_call_using_configured_syntax callee pp_arguments
           end
       end
   end
