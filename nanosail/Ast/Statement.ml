@@ -16,7 +16,7 @@ module Type = Recursive.Type
 
    * SailException: an exception of the Sail model (Sail's throw, and try ... catch).
    * EarlyReturn f: a return from the function f that Sail's early_return rewrite and
-     SailRewrites.EarlyReturns could not remove, such as a return inside a loop of f:
+     Sail_katamaran_rewrites.EarlyReturns could not remove, such as a return inside a loop of f:
 
        foreach (i from 0 to 7) if v[i] == bitone then return Some(i);
 

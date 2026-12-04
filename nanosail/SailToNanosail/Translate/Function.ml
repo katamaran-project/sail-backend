@@ -1588,7 +1588,7 @@ let rec statement_of_aexp
     (*
        Sail's early_return rewrite (see sail_plugin/Rewrites.ml) removes the returns after which
        nothing else runs, and turns each remaining return into a call to the builtin early_return,
-       which it declares as an extern; SailRewrites.EarlyReturns removes most of the others.
+       which it declares as an extern; Sail_katamaran_rewrites.EarlyReturns removes most of the others.
        A call that is left, such as a return inside a loop,
 
          foreach (i from 0 to ('n - 1)) { if x[i] == b then return Some(i) };

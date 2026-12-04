@@ -5,7 +5,7 @@ module S           = Libsail.Ast
 module U           = Libsail.Ast_util
 module R           = Libsail.Rewrites
 module Rewriter    = Libsail.Rewriter
-module EarlyReturns = Nanosail.SailRewrites.EarlyReturns
+module EarlyReturns = Sail_katamaran_rewrites.EarlyReturns
 
 
 (*

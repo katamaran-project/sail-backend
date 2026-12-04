@@ -65,7 +65,7 @@ let should_ignore_definition (definition : Sail.sail_definition) : bool =
 
 (*
    The message of an untranslated definition, with the reason why enumerate-runtime-sizes left the function's
-   sizes as they are, if it did (see SailRewrites.RuntimeSizes): that is often why it is not translated.
+   sizes as they are, if it did (see Sail_katamaran_rewrites.RuntimeSizes): that is often why it is not translated.
 *)
 let with_runtime_sizes_reason
     (sail_definition : Sail.sail_definition)
@@ -75,7 +75,7 @@ let with_runtime_sizes_reason
   in
   let reason : string option =
     match unwrapped with
-    | DEF_fundef function_definition -> SailRewrites.RuntimeSizes.failure_of (Libsail.Ast_util.string_of_id (Libsail.Ast_util.id_of_fundef function_definition))
+    | DEF_fundef function_definition -> Sail_katamaran_rewrites.RuntimeSizes.failure_of (Libsail.Ast_util.string_of_id (Libsail.Ast_util.id_of_fundef function_definition))
     | DEF_type _ | DEF_constraint _ | DEF_val _ | DEF_register _ | DEF_internal_mutrec _ | DEF_let _ | DEF_impl _
     | DEF_mapdef _ | DEF_outcome _ | DEF_scattered _ | DEF_measure _ | DEF_loop_measures _ | DEF_instantiation _
     | DEF_overload _ | DEF_fixity _ | DEF_default _ | DEF_pragma _ -> None

@@ -390,18 +390,18 @@ let plugin_rewrites : R.rewrite_sequence =
     which must agree with the AST, so they run before the others.
 
     Copies the statements that depend on a size known only at run time once per value of the size,
-    when the configuration asks for it (enumerate-runtime-sizes, see SailRewrites.RuntimeSizes).
+    when the configuration asks for it (enumerate-runtime-sizes, see Sail_katamaran_rewrites.RuntimeSizes).
     It comes before fold_early_returns, so that the copies cover the statements as written.
   *)
-  ("enumerate_runtime_sizes", Nanosail.SailRewrites.RuntimeSizes.rewrite)
+  ("enumerate_runtime_sizes", Sail_katamaran_rewrites.RuntimeSizes.rewrite)
   (*
     Removes the early returns that Sail's early_return rewrite leaves, by moving the code after
-    a statement into its branches that do not return (see SailRewrites.EarlyReturns).
+    a statement into its branches that do not return (see Sail_katamaran_rewrites.EarlyReturns).
   *)
-  :: ("fold_early_returns", Nanosail.SailRewrites.EarlyReturns.rewrite)
-  :: ("fold_constant_type_conditionals", Nanosail.SailRewrites.ConstantTypeConditionals.rewrite)
+  :: ("fold_early_returns", Sail_katamaran_rewrites.EarlyReturns.rewrite)
+  :: ("fold_constant_type_conditionals", Sail_katamaran_rewrites.ConstantTypeConditionals.rewrite)
   (* Writes the paths of the model's Sail files in string literals relative to the model (see SourcePaths) *)
-  :: ("relative_source_paths", Nanosail.SailRewrites.RelativeSourcePaths.rewrite)
+  :: ("relative_source_paths", Sail_katamaran_rewrites.RelativeSourcePaths.rewrite)
   :: R.instantiate_rewrites [
          ("recheck_defs", []);
          ("attach_effects", []);

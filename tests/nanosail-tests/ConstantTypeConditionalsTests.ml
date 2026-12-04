@@ -4,7 +4,7 @@ open OUnit2
 module S = Libsail.Ast
 module U = Libsail.Ast_util
 module Env = Libsail.Type_check.Env
-module Fold = Nanosail.SailRewrites.ConstantTypeConditionals
+module Fold = Sail_katamaran_rewrites.ConstantTypeConditionals
 
 
 let integer (value : int) : S.nexp =

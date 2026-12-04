@@ -2,11 +2,12 @@
 
 ## Project Structure
 
-This repository contains four projects:
+This repository contains five projects:
 
 * `monads`: a small library providing a number of monads used by the Sail backend.
 * `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. `nanosail` opens it, so its modules are used by their own names.
-* `nanosail`: relies on `common` and `monads` and contains all of the actual translation logic.
+* `sail_rewrites`: relies on `common`; the plugin's own Sail-to-Sail rewrites.
+* `nanosail`: relies on `common`, `sail_rewrites` and `monads` and contains all of the actual translation logic.
 * `sail_plugin`: a very small project that imports `nanosail` and registers itself with Sail as a plugin.
 
 **Note regarding dependencies**
@@ -28,7 +29,7 @@ This top level logic resides in the `sail_plugin` project.
 Where things are:
 
 * `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation, and lists the plugin's own rewrites, which run after Sail's.
-* `nanosail/SailRewrites/`: the plugin's own Sail-to-Sail rewrites: `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
+* `sail_rewrites/`: the plugin's own Sail-to-Sail rewrites, a library of their own (`Sail_katamaran_rewrites`): `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
 * `common/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
 * `nanosail/SailToNanosail/Translate/`: one translator per Sail construct. The largest is `Function.ml`, which turns Sail expressions into muSail statements and carries the expected type along.
   A loop becomes a recursive helper function (`statement_of_loop`); the `TranslationContext` collects the helpers of the function being translated, and `Translation.translate_definition_and_loop_functions` emits them before it.

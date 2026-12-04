@@ -22,5 +22,4 @@ module Html                = Html
 module StringOf            = StringOf
 module Util                = Util
 module ExtBase             = ExtBase
-module SailRewrites        = SailRewrites
 module SourcePaths         = SourcePaths

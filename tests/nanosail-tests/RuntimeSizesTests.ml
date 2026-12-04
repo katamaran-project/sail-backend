@@ -4,7 +4,7 @@ open OUnit2
 module S             = Libsail.Ast
 module U             = Libsail.Ast_util
 module R             = Libsail.Rewrites
-module RuntimeSizes  = Nanosail.SailRewrites.RuntimeSizes
+module RuntimeSizes  = Sail_katamaran_rewrites.RuntimeSizes
 module Configuration = Nanosail.Configuration
 
 

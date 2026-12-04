@@ -197,7 +197,7 @@ let pattern_tree_maximum_permutations = Setting.mk 1000
 let polymorphic_function_maximum_copies = Setting.mk 2
 
 (*
-   Which functions get their sizes that are only known at run time enumerated (see SailRewrites.RuntimeSizes).
+   Which functions get their sizes that are only known at run time enumerated (see Sail_katamaran_rewrites.RuntimeSizes).
    Such a size, like the width of sail-riscv's LOAD instruction (width : {1, 2, 4, 8}), is an existential
    that Rocq cannot name; the statements that depend on it are then copied once per value it can take:
 

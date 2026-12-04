@@ -11,6 +11,7 @@
  (preprocess (pps ppx_here))
  (flags (:standard -open Sail_katamaran_common))
  (libraries nanosail.common
+            nanosail.sail_rewrites
             base
             stdio
             libsail

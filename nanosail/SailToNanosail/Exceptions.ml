@@ -25,7 +25,7 @@
 
    The same pass also handles early returns (resolve_early_returns). Each Throw and Try has a channel
    (Statement.Channel): SailException for Sail's exceptions, EarlyReturn f for the returns from f that Sail's
-   early_return rewrite and SailRewrites.EarlyReturns leave, such as a return inside a loop:
+   early_return rewrite and Sail_katamaran_rewrites.EarlyReturns leave, such as a return inside a loop:
 
      function lowest_index_of(x, b) = {
        foreach (i from 0 to ('n - 1)) { if x[i] == b then return Some(i) };
@@ -929,7 +929,7 @@ let transform
 
 (*
    Resolves the early returns of a function f: the Throws of the channel EarlyReturn f, which the translation makes of
-   the returns of f that Sail's early_return rewrite and SailRewrites.EarlyReturns leave (see the comment at the top).
+   the returns of f that Sail's early_return rewrite and Sail_katamaran_rewrites.EarlyReturns leave (see the comment at the top).
 
    Parameters:
    * enclosing: the definition of f itself, the function that the returns leave;
