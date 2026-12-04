@@ -4,11 +4,11 @@ open OUnit2
 
 module PP          = Nanosail.PP
 module Ast         = Nanosail.Ast
-module Exp         = Nanosail.MuSailIR.Exp
-module Stm         = Nanosail.MuSailIR.Stm
-module Ty          = Nanosail.MuSailIR.Ty
-module Expressions = Nanosail.NanosailToMicrosail.Expressions
-module Statements  = Nanosail.NanosailToMicrosail.Statements
+module Exp         = Musail.MuSailIR.Exp
+module Stm         = Musail.MuSailIR.Stm
+module Ty          = Musail.MuSailIR.Ty
+module Expressions = Musail.NanosailToMicrosail.Expressions
+module Statements  = Musail.NanosailToMicrosail.Statements
 
 
 (*
@@ -20,8 +20,8 @@ let id = Ast.Identifier.mk
 
 let kid_n = id "kid__n"
 
-let render (document : PP.t Nanosail.NanosailToMicrosail.GenerationContext.t) : string =
-  PP.to_string @@ Nanosail.NanosailToMicrosail.GenerationContext.generate document
+let render (document : PP.t Musail.NanosailToMicrosail.GenerationContext.t) : string =
+  PP.to_string @@ Musail.NanosailToMicrosail.GenerationContext.generate document
 
 let lines (strings : string list) : string =
   String.concat ~sep:"\n" strings
@@ -86,8 +86,8 @@ let test_decisions =
 let test_value_types =
   let test (description : string) (typ : Ty.t) ~(ty : string) ~(value_type : string) =
     description >:: fun _ -> begin
-        assert_equal ~printer:Fn.id ty         (render @@ Nanosail.NanosailToMicrosail.Typ.pp_ty typ);
-        assert_equal ~printer:Fn.id value_type (render @@ Nanosail.NanosailToMicrosail.Typ.pp_value_type typ)
+        assert_equal ~printer:Fn.id ty         (render @@ Musail.NanosailToMicrosail.Typ.pp_ty typ);
+        assert_equal ~printer:Fn.id value_type (render @@ Musail.NanosailToMicrosail.Typ.pp_value_type typ)
       end
   in
   "value types" >::: [

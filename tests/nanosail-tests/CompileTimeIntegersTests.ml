@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module CompileTimeIntegers = Nanosail.MuSailIR.Translation.CompileTimeIntegers
+module CompileTimeIntegers = Musail.MuSailIR.Translation.CompileTimeIntegers
 module Ast                 = Nanosail.Ast
 module Expression          = Nanosail.Ast.Expression
 module Statement           = Nanosail.Ast.Statement

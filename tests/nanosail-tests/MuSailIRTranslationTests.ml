@@ -1,13 +1,13 @@
 open Base
 open OUnit2
 
-module Exp         = Nanosail.MuSailIR.Exp
-module Stm         = Nanosail.MuSailIR.Stm
-module Translation = Nanosail.MuSailIR.Translation
+module Exp         = Musail.MuSailIR.Exp
+module Stm         = Musail.MuSailIR.Stm
+module Translation = Musail.MuSailIR.Translation
 module Ast         = Nanosail.Ast
 module Expression  = Nanosail.Ast.Expression
 module Identifier  = Nanosail.Ast.Identifier
-module ValueNames  = Nanosail.MuSailIR.Translation.ValueNames
+module ValueNames  = Musail.MuSailIR.Translation.ValueNames
 module Statement   = Nanosail.Ast.Statement
 
 
@@ -184,7 +184,7 @@ let test_bitvectors =
 (* Types *)
 
 let test_types =
-  let module Ty = Nanosail.MuSailIR.Ty
+  let module Ty = Musail.MuSailIR.Ty
   in
   let kid_n = id "kid__n"
   in
@@ -430,7 +430,7 @@ let test_builtins =
    binds, from the context, and builds the decisions, lets and casts.
 *)
 let test_specialize =
-  let module Ty = Nanosail.MuSailIR.Ty
+  let module Ty = Musail.MuSailIR.Ty
   in
   let kid_n = id "kid__n"
   in
@@ -547,7 +547,7 @@ let test_foreign_functions =
         let actual =
           List.map ~f:(Translation.of_statement ~context ~scope:Identifier.Map.empty) bodies
           |> Translation.foreign_functions ~context
-          |> List.map ~f:(fun (foreign : Nanosail.MuSailIR.Foreign.t) -> Identifier.to_string foreign.identifier)
+          |> List.map ~f:(fun (foreign : Musail.MuSailIR.Foreign.t) -> Identifier.to_string foreign.identifier)
         in
         assert_equal ~printer:(String.concat ~sep:", ") ~cmp:(List.equal String.equal) expected actual
       end
@@ -605,12 +605,12 @@ let test_foreign_functions =
    declarations, all outside any function body.
 *)
 let test_module_layer =
-  let module Ty      = Nanosail.MuSailIR.Ty in
-  let module Val     = Nanosail.MuSailIR.Val in
-  let module Reg     = Nanosail.MuSailIR.Reg in
-  let module TypeDef = Nanosail.MuSailIR.TypeDef in
-  let module Foreign = Nanosail.MuSailIR.Foreign in
-  let module Fun     = Nanosail.MuSailIR.Fun in
+  let module Ty      = Musail.MuSailIR.Ty in
+  let module Val     = Musail.MuSailIR.Val in
+  let module Reg     = Musail.MuSailIR.Reg in
+  let module TypeDef = Musail.MuSailIR.TypeDef in
+  let module Foreign = Musail.MuSailIR.Foreign in
+  let module Fun     = Musail.MuSailIR.Fun in
   let kid_n = id "kid__n"
   in
   let constant (value : int) : Ast.Numeric.Expression.t = Constant (Z.of_int value)

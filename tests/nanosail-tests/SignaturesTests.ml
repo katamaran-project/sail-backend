@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Signatures          = Nanosail.MuSailIR.Translation.Signatures
+module Signatures          = Musail.MuSailIR.Translation.Signatures
 module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
 module Ast                 = Nanosail.Ast
 module Type                = Nanosail.Ast.Type

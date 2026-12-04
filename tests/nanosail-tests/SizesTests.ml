@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Sizes      = Nanosail.MuSailIR.Translation.Sizes
+module Sizes      = Musail.MuSailIR.Translation.Sizes
 module Ast        = Nanosail.Ast
 module Identifier = Nanosail.Ast.Identifier
 module Numeric    = Nanosail.Ast.Numeric
@@ -133,7 +133,7 @@ let test_check =
 let test_to_pp =
   let test (input : Numeric.Expression.t) ~(level : int) (expected : string) =
     expected >:: fun _ -> begin
-        assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ Nanosail.NanosailToMicrosail.Numeric.Expression.to_pp ~level input)
+        assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ Musail.NanosailToMicrosail.Numeric.Expression.to_pp ~level input)
       end
   in
   "to_pp" >::: [

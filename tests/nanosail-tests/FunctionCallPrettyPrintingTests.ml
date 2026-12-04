@@ -4,8 +4,8 @@ open OUnit2
 
 module Configuration = Nanosail.Configuration
 module PP            = Nanosail.PP
-module Statement     = Nanosail.NanosailToMicrosail.MuSail.Statement
-module FunctionCalls = Nanosail.NanosailToMicrosail.FunctionCalls
+module Statement     = Musail.NanosailToMicrosail.MuSail.Statement
+module FunctionCalls = Musail.NanosailToMicrosail.FunctionCalls
 module Ast           = Nanosail.Ast
 
 
@@ -52,17 +52,17 @@ let test_case
 
 
 (* Runs the printing in a generation context for an empty program: callees print their sizes in it *)
-let in_generation_context (document : PP.t Nanosail.NanosailToMicrosail.GenerationContext.t) : PP.t =
-  Nanosail.NanosailToMicrosail.GenerationContext.generate document
+let in_generation_context (document : PP.t Musail.NanosailToMicrosail.GenerationContext.t) : PP.t =
+  Musail.NanosailToMicrosail.GenerationContext.generate document
 
 (* (kid__n := size), a size variable 'n passed by name *)
-let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Nanosail.MuSailIR.Stm.named_size_argument =
+let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Musail.MuSailIR.Stm.named_size_argument =
   { parameter = Ast.Identifier.mk "kid__n"; size = Size size; divided_by }
 
 
 (* The callee as a Rocq term: the name alone, or applied to the size variables passed by name *)
 let test_callee =
-  let callee (named_size_arguments : Nanosail.MuSailIR.Stm.named_size_argument list) () : PP.t =
+  let callee (named_size_arguments : Musail.MuSailIR.Stm.named_size_argument list) () : PP.t =
     in_generation_context @@ FunctionCalls.pp_callee { name = Ast.Identifier.mk "foo"; named_size_arguments }
   in
   "callee" >::: [

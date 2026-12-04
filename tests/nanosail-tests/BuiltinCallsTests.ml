@@ -1,9 +1,9 @@
 open Base
 open OUnit2
 
-module BuiltinCalls        = Nanosail.MuSailIR.Translation.BuiltinCalls
-module CompileTimeIntegers = Nanosail.MuSailIR.Translation.CompileTimeIntegers
-module CompileTimeStrings  = Nanosail.MuSailIR.Translation.CompileTimeStrings
+module BuiltinCalls        = Musail.MuSailIR.Translation.BuiltinCalls
+module CompileTimeIntegers = Musail.MuSailIR.Translation.CompileTimeIntegers
+module CompileTimeStrings  = Musail.MuSailIR.Translation.CompileTimeStrings
 module Expression          = Nanosail.Ast.Expression
 module Identifier          = Nanosail.Ast.Identifier
 module Type                = Nanosail.Ast.Type

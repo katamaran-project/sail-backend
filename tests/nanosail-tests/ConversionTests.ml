@@ -4,7 +4,7 @@ module S = Libsail
 open Nanosail.SailToNanosail.Translate.Numeric
 
 module TC = Nanosail.SailToNanosail.TranslationContext
-module GC = Nanosail.NanosailToMicrosail.GenerationContext
+module GC = Musail.NanosailToMicrosail.GenerationContext
 
 
 
@@ -15,7 +15,7 @@ let addloc (numexp : S.Ast.nexp_aux) =
 let string_of_numeric_expression (nexp : S.Ast.nexp)  =
   match TC.run @@ translate_numeric_expression nexp with
   | (TC.Success (nano_nexp, _)) -> begin
-      let document = GC.generate (Nanosail.NanosailToMicrosail.Numeric.Expression.pp_size @@ Nanosail.MuSailIR.Translation.decide_size ~inline_abbreviations:None ~bound:None nano_nexp)
+      let document = GC.generate (Musail.NanosailToMicrosail.Numeric.Expression.pp_size @@ Musail.MuSailIR.Translation.decide_size ~inline_abbreviations:None ~bound:None nano_nexp)
       in
       Nanosail.PP.to_string document
     end

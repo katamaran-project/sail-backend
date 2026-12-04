@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Bitvector  = Nanosail.MuSailIR.Translation.Bitvector
+module Bitvector  = Musail.MuSailIR.Translation.Bitvector
 module Expression = Nanosail.Ast.Expression
 module Identifier = Nanosail.Ast.Identifier
 

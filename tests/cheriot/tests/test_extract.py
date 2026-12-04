@@ -105,8 +105,8 @@ class NyiTests(unittest.TestCase):
         # The code numbers holes globally (NYI[1], NYI[2]); the comment numbers them per frame ([0], [1]).
         holes = [r for r in self.items if r['name'] == 'two_holes']
         self.assertEqual([(r['ocaml_loc'], r['message']) for r in holes],
-                         [('nanosail/NanosailToMicrosail/Statements.ml line 7', 'first hole'),
-                          ('nanosail/NanosailToMicrosail/Statements.ml line 9', 'second hole')])
+                         [('musail/NanosailToMicrosail/Statements.ml line 7', 'first hole'),
+                          ('musail/NanosailToMicrosail/Statements.ml line 9', 'second hole')])
 
 
 class LogTests(unittest.TestCase):
@@ -151,7 +151,7 @@ class HardFailureTests(unittest.TestCase):
     def test_from_the_log(self):
         [record] = extract.extract_hard_failures_from_log(SOURCE, 'run', RUN / 'log.txt')
         self.assertEqual((record['stage'], record['name']), ('hard-failure', 'getCapBoundsBits'))
-        self.assertEqual(record['ocaml_loc'], 'nanosail/NanosailToMicrosail/FunctionCalls.ml line 358')
+        self.assertEqual(record['ocaml_loc'], 'musail/NanosailToMicrosail/FunctionCalls.ml line 358')
         self.assertEqual(record['sail_loc'], 'model.sail:418')
         self.assertTrue(record['message'].startswith('only calls to add_bits_int supported'))
         self.assertTrue(record['message'].endswith('[in call to add_bits_int | in body of function getCapBoundsBits]'))

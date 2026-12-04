@@ -1,6 +1,7 @@
 open Base
 open OUnit2
 open Nanosail
+open Musail
 
 module AdditionalFiles = Templates.AdditionalFiles
 

@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module Specialization = Nanosail.MuSailIR.Translation.Specialization
+module Specialization = Musail.MuSailIR.Translation.Specialization
 module Type           = Nanosail.Ast.Type
 module Identifier     = Nanosail.Ast.Identifier
 module Numeric        = Nanosail.Ast.Numeric

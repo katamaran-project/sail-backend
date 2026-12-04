@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module NamedSizeArguments  = Nanosail.MuSailIR.Translation.NamedSizeArguments
+module NamedSizeArguments  = Musail.MuSailIR.Translation.NamedSizeArguments
 module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
 module Ast                 = Nanosail.Ast
 module Type                = Nanosail.Ast.Type

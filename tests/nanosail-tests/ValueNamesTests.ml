@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module ValueNames = Nanosail.MuSailIR.Translation.ValueNames
+module ValueNames = Musail.MuSailIR.Translation.ValueNames
 module Ast        = Nanosail.Ast
 module Identifier = Nanosail.Ast.Identifier
 

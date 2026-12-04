@@ -509,7 +509,7 @@ Two calls to an unconstrained foreign function can return different values, even
   The term refers to the arguments as `arg1`, `arg2`, …, to the type-level integers as `kid__n` (for `'n`), and can use `bv_width x`, the width of the bitvector `x`.
 - `unconstrained` makes the result unconstrained, also when the translator has a default term.
 
-Externs of Sail's library with a well-known meaning have a default term (by binding key; see `default_semantics` in `nanosail/NanosailToMicrosail/ForeignFunctions.ml`):
+Externs of Sail's library with a well-known meaning have a default term (by binding key; see `default_semantics` in `musail/NanosailToMicrosail/ForeignFunctions.ml`):
 `emod_int`, `ediv_int` (Euclidean), `tdiv_int`, `tmod_int` (rounding towards zero), `pow2`, `min_int`, `max_int`, `abs_int`, `length` (the width), `count_leading_zeros`, `count_trailing_zeros`,
 and, for the calls that do not become operations, `zeros` (`sail_zeros`), `shiftl`, `shiftr`, `get_slice_int`, `sail_truncate`, `sail_truncateLSB`, `zero_extend`, `sign_extend` and `vector_access`,
 and the slices and updates whose indices are known only at run time (`v[i + 7 .. i]`, `[v with i + 7 .. i = x]`, `[v with i = b]` in a loop): `vector_subrange`, `vector_update_subrange`, `vector_update`.

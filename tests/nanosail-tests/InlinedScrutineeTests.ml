@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module InlinedScrutinee = Nanosail.MuSailIR.Translation.InlinedScrutinee
+module InlinedScrutinee = Musail.MuSailIR.Translation.InlinedScrutinee
 module Statement        = Nanosail.Ast.Statement
 module Expression       = Nanosail.Ast.Expression
 module Type             = Nanosail.Ast.Type

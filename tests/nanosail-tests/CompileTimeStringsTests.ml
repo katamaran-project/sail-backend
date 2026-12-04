@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module CompileTimeStrings = Nanosail.MuSailIR.Translation.CompileTimeStrings
+module CompileTimeStrings = Musail.MuSailIR.Translation.CompileTimeStrings
 module Ast                = Nanosail.Ast
 module Expression         = Nanosail.Ast.Expression
 module Identifier         = Nanosail.Ast.Identifier
