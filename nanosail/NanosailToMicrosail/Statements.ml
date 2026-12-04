@@ -18,40 +18,14 @@ let parenthesize =
 
 
 (*
-   Attempts to determine, at generation time, the integer value a statement
-   evaluates to.
-
-   Sail's rewrites wrap the interesting expression in layers of Located, Cast and
-   calls to make_the_value, and may introduce intermediate let bindings of their
-   own; this function looks through all of them.
-   Anything else yields None, which simply means "not known at compile time".
+   The integer value of a statement if it is known at generation time (see Ast.CompileTimeIntegers.of_statement),
+   with the local variables currently in scope.
 *)
-let rec extract_compile_time_integer_from_statement (statement : Ast.Statement.t) : Z.t option GC.t =
-  match statement with
-  | Located (_, inner)    -> extract_compile_time_integer_from_statement inner
-  | Cast (inner, _typ)    -> extract_compile_time_integer_from_statement inner
-  | Expression expression -> FunctionCalls.extract_compile_time_integer expression
-  (*
-     make_the_value is introduced by Sail's atoms_to_singletons rewrite, size_itself_int is its inverse;
-     as far as the value is concerned, both are the identity.
-  *)
-  | Call (function_identifier, [ argument ])
-    when Ast.Identifier.equal function_identifier (Ast.Identifier.mk "make_the_value")
-      || Ast.Identifier.equal function_identifier (Ast.Identifier.mk "size_itself_int") -> begin
-      FunctionCalls.extract_compile_time_integer argument
-    end
-  (*
-     A nested let: evaluate the bound value in the current scope, bind the binder,
-     and evaluate the body in the extended scope.
-  *)
-  | Let { binder; binding_statement; body_statement; _ } -> begin
-      let* value = extract_compile_time_integer_from_statement binding_statement
-      in
-      GC.with_compile_time_integer binder value begin
-        extract_compile_time_integer_from_statement body_statement
-      end
-    end
-  | _ -> GC.return None
+let extract_compile_time_integer_from_statement (statement : Ast.Statement.t) : Z.t option GC.t =
+  let* scope     = GC.get_compile_time_integer_scope
+  and* top_level = GC.get_top_level_integers
+  in
+  GC.return @@ Ast.CompileTimeIntegers.of_statement ~scope ~top_level statement
 
 
 (*

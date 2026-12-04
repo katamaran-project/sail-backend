@@ -28,7 +28,7 @@ val with_compile_time_integer  : Ast.Identifier.t -> Z.t option -> 'a t -> 'a t
      None          : not bound locally at all
      Some None     : bound locally, but its value is not known at compile time
      Some (Some n) : bound locally to n *)
-val lookup_compile_time_integer : Ast.Identifier.t -> Z.t option option t
+val get_compile_time_integer_scope : Ast.CompileTimeIntegers.scope t
 
 val map     : f:('a -> 'b t) -> 'a list -> 'b list t
 
@@ -79,6 +79,9 @@ val get_numeric_abbreviations : Ast.Sizes.abbreviations t
 
 (* The Rocq names of the program's top-level values that are renamed (see Ast.ValueNames), computed once *)
 val get_value_names : Ast.ValueNames.t t
+
+(* The program's top-level integer values (see Ast.CompileTimeIntegers), computed once *)
+val get_top_level_integers : Ast.CompileTimeIntegers.top_level t
 
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t

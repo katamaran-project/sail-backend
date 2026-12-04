@@ -36,3 +36,4 @@ module Sizes                = Sizes
 module Bitvector            = Bitvector
 module ValueNames           = ValueNames
 module InlinedScrutinee     = InlinedScrutinee
+module CompileTimeIntegers  = CompileTimeIntegers

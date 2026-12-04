@@ -39,6 +39,8 @@ type state          = {
   numeric_abbreviations : Ast.Sizes.abbreviations Lazy.t;
   (* The Rocq names of the program's top-level values that are renamed, computed when first needed (see Ast.ValueNames) *)
   value_names           : Ast.ValueNames.t Lazy.t     ;
+  (* The program's top-level integer values, computed when first needed (see Ast.CompileTimeIntegers) *)
+  top_level_integers    : Ast.CompileTimeIntegers.top_level Lazy.t;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -76,6 +78,8 @@ let numeric_abbreviations : (state, Ast.Sizes.abbreviations Lazy.t) Monads.Acces
   ((fun s -> s.numeric_abbreviations), (fun s x -> { s with numeric_abbreviations = x }))
 let value_names : (state, Ast.ValueNames.t Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.value_names), (fun s x -> { s with value_names = x }))
+let top_level_integers : (state, Ast.CompileTimeIntegers.top_level Lazy.t) Monads.Accessors.accessor =
+  ((fun s -> s.top_level_integers), (fun s x -> { s with top_level_integers = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -105,6 +109,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     externs               = lazy (Ast.Extern.table_of_program program);
     numeric_abbreviations = lazy (Ast.Sizes.abbreviations_of_program program);
     value_names           = lazy (Ast.ValueNames.of_program program);
+    top_level_integers    = lazy (Ast.CompileTimeIntegers.top_level_of_program program);
   }
 
 
@@ -224,31 +229,18 @@ let with_compile_time_integer
 
 
 (*
-   Looks up a local variable's compile time known integer value.
-   Scopes are searched innermost first; the innermost scope that mentions the
-   identifier decides, even when it binds it to an unknown value.
-
-     None          : not bound locally at all
-     Some None     : bound locally, but its value is not known at compile time
-     Some (Some n) : bound locally to n
-
-   The two levels of option matter: the outer one separates "not a local variable,
-   so fall back on the top level value definitions" from "local but unknown, so
-   stop looking".
+   The local variables in scope with their compile time integer values (see Ast.CompileTimeIntegers.scope):
+   the innermost binding of each, even when it binds the variable to an unknown value.
 *)
-let lookup_compile_time_integer (identifier : Ast.Identifier.t) : Z.t option option t =
+let get_compile_time_integer_scope : Ast.CompileTimeIntegers.scope t =
   let* scopes = get compile_time_integers
   in
-  let rec search scopes =
-    match scopes with
-    | []              -> None
-    | scope :: scopes -> begin
-        match Ast.Identifier.Map.find scope identifier with
-        | Some value -> Some value
-        | None       -> search scopes
-      end
-  in
-  return @@ search scopes
+  (* from the outermost scope inwards, so that an inner binding overwrites an outer one *)
+  return begin
+    List.fold (List.rev scopes) ~init:Ast.Identifier.Map.empty ~f:(fun flattened scope ->
+        Ast.Identifier.Map.fold scope ~init:flattened ~f:(fun ~key ~data flattened -> Ast.Identifier.Map.set flattened ~key ~data)
+      )
+  end
 
 
 let log
@@ -702,6 +694,12 @@ let get_value_names : Ast.ValueNames.t t =
   let* value_names = get value_names
   in
   return (Lazy.force value_names)
+
+
+let get_top_level_integers : Ast.CompileTimeIntegers.top_level t =
+  let* top_level_integers = get top_level_integers
+  in
+  return (Lazy.force top_level_integers)
 
 
 (*

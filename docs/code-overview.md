@@ -43,6 +43,7 @@ Where things are:
   `Bitvector.ml` decides how a bitvector expression `[b, 0b1, 0b0, c]` is built: one literal if every bit is known, otherwise runs of known bits (`0b10`) and the other elements, which `Expressions.pp_bitvector` concatenates with `bop.bvapp`.
   `ValueNames.ml` decides the Rocq names of the top-level values (Sail lets), once per program: a value that shares its name with a type gets `_value` (`width_value` next to `type width`), because Rocq has one namespace; a name that two types have is an error.
   `InlinedScrutinee.ml` decides when `let x = S in match x {…}` is printed as `match S {…}` (the cases do not use `x`); `Statements.pp_let` prints it.
+  `CompileTimeIntegers.ml` evaluates integer expressions and statements known at compile time (literals, `+ - *`, local variables bound to a known value, top-level values); the printer passes in the local variables in scope.
   `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`).
 * `nanosail/NanosailToMicrosail/`: pretty-prints the IR as Rocq.
   `EqDecPlan.ml` decides which EqDec instance each type gets (numbered, via its tag, or `Derive EqDec` with `NoConfusion`) and how the tag types are compared; `EqDec.ml` and `Katamaran.ml` print them.

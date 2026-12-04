@@ -284,22 +284,6 @@ let translate_binary_operator
 
 (*
   Looks for a value definition for <identifier>.
-  This function expects the value to be an integer; if not, it returns none.
-*)
-let try_lookup_integer_value_bound_to (identifier : Ast.Identifier.t) : Z.t option GC.t =
-  let* program = GC.get_program
-  in
-  match Ast.Definition.Select.(select (value_definition_named identifier) (drop_sail_definitions program.definitions)) with
-  | [ value_definition ] -> begin
-      match value_definition.value with
-      | Int n -> GC.return @@ Some n
-      | _     -> GC.return None
-    end
-  | _ -> GC.return None
-
-
-(*
-  Looks for a value definition for <identifier>.
   This function expects the value to be a string; if not, it returns none.
 *)
 let try_lookup_string_value_bound_to (identifier : Ast.Identifier.t) : string option GC.t =
@@ -315,50 +299,14 @@ let try_lookup_string_value_bound_to (identifier : Ast.Identifier.t) : string op
 
 
 (*
-   Attempts to determine the value of the expression at generation time.
-
-   Supported are integer literals, arithmetic over such literals, local variables
-   whose value is known (see GenerationContext.with_compile_time_integer) and
-   top level value definitions.
-
-   Returns None if the value cannot be determined.
+   The value of the expression if it is known at generation time (see Ast.CompileTimeIntegers),
+   with the local variables currently in scope.
 *)
-let rec extract_compile_time_integer (expression : Ast.Expression.t) : Z.t option GC.t =
-  let extract_binary
-      (operator : Z.t -> Z.t -> Z.t)
-      (left     : Ast.Expression.t )
-      (right    : Ast.Expression.t ) : Z.t option GC.t
-    =
-    let* left = extract_compile_time_integer left
-    in
-    (* only bother with the right operand if the left one worked out *)
-    match left with
-    | None      -> GC.return None
-    | Some left -> begin
-        let* right = extract_compile_time_integer right
-        in
-        match right with
-        | None       -> GC.return None
-        | Some right -> GC.return @@ Some (operator left right)
-      end
+let extract_compile_time_integer (expression : Ast.Expression.t) : Z.t option GC.t =
+  let* scope     = GC.get_compile_time_integer_scope
+  and* top_level = GC.get_top_level_integers
   in
-  match expression with
-  | Value (Ast.Value.Int value)          -> GC.return @@ Some value
-  | UnaryOperation (Neg, operand)        -> GC.lift ~f:(Option.map ~f:Z.neg) @@ extract_compile_time_integer operand
-  | BinaryOperation (Plus , left, right) -> extract_binary Z.add left right
-  | BinaryOperation (Minus, left, right) -> extract_binary Z.sub left right
-  | BinaryOperation (Times, left, right) -> extract_binary Z.mul left right
-  | Variable (identifier, _typ)          -> begin
-      let* local = GC.lookup_compile_time_integer identifier
-      in
-      match local with
-      (* locally bound: the local binding decides, even when it is unknown *)
-      | Some value -> GC.return value
-      (* not locally bound: fall back on the top level value definitions *)
-      | None       -> try_lookup_integer_value_bound_to identifier
-    end
-  | TopLevelValue (identifier, _typ)     -> try_lookup_integer_value_bound_to identifier
-  | _                                    -> GC.return None
+  GC.return @@ Ast.CompileTimeIntegers.of_expression ~scope ~top_level expression
 
 
 (*
