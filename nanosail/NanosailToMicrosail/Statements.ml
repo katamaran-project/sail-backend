@@ -41,7 +41,7 @@ let pp_scrutinee
 
 *)
 let rec pp_match_list
-    ?(scrutinee : PP.t option = None                                   )
+    ~(scrutinee : PP.t option                                          )
     ~(matched   : Ast.Identifier.t                                     )
     ~(when_nil  : Ast.Statement.t                                      )
     ~(when_cons : Ast.Identifier.t * Ast.Identifier.t * Ast.Statement.t) : PP.t GC.t
@@ -72,11 +72,11 @@ let rec pp_match_list
   end
 
 and pp_match_product
-    ?(scrutinee : PP.t option = None)
-    ~(matched : Ast.Identifier.t)
-    ~(id_fst  : Ast.Identifier.t)
-    ~(id_snd  : Ast.Identifier.t)
-    ~(body    : Ast.Statement.t ) : PP.t GC.t
+    ~(scrutinee : PP.t option     )
+    ~(matched   : Ast.Identifier.t)
+    ~(id_fst    : Ast.Identifier.t)
+    ~(id_snd    : Ast.Identifier.t)
+    ~(body      : Ast.Statement.t ) : PP.t GC.t
   =
   let* pp_matched =
     GC.return @@ pp_scrutinee matched scrutinee
@@ -100,10 +100,10 @@ and pp_match_product
     end
 
 and pp_match_tuple
-    ?(scrutinee : PP.t option = None                 )
-    ~(matched  : Ast.Identifier.t                    )
-    ~(binders  : (Ast.Identifier.t * Ast.Type.t) list)
-    ~(body     : Ast.Statement.t                     ) : PP.t GC.t
+    ~(scrutinee : PP.t option                         )
+    ~(matched   : Ast.Identifier.t                    )
+    ~(binders   : (Ast.Identifier.t * Ast.Type.t) list)
+    ~(body      : Ast.Statement.t                     ) : PP.t GC.t
   =
   let* pp_matched =
     GC.return @@ pp_scrutinee matched scrutinee
@@ -126,7 +126,7 @@ and pp_match_tuple
   end
 
 and pp_match_bool
-    ?(scrutinee  : PP.t option = None)
+    ~(scrutinee  : PP.t option     )
     ~(condition  : Ast.Identifier.t)
     ~(when_true  : Ast.Statement.t )
     ~(when_false : Ast.Statement.t ) : PP.t GC.t
@@ -154,7 +154,7 @@ and pp_match_bool
    - ugly printed using the raw pp_match_enum
 *)
 and pp_match_enum
-    ?(scrutinee    : PP.t option = None                  )
+    ~(scrutinee    : PP.t option                         )
     ~(matched      : Ast.Identifier.t                    )
     ~(matched_type : Ast.Identifier.t                    )
     ~(cases        : Ast.Statement.t Ast.Identifier.Map.t) : PP.t GC.t
@@ -366,7 +366,7 @@ and pp_match_enum
                             Logic.I
 *)
 and pp_match_variant
-    ?(scrutinee    : PP.t option = None                                            )
+    ~(scrutinee    : PP.t option                                                   )
     ~(matched      : Ast.Identifier.t                                              )
     ~(matched_type : Ast.Identifier.t                                              )
     ~(cases        : (Ast.Identifier.t list * Ast.Statement.t) Ast.Identifier.Map.t) : PP.t GC.t
@@ -426,8 +426,8 @@ and pp_match_variant
 
 
 and pp_match_sum
-    ?(scrutinee  : PP.t option = None                 )
-    ~(matched    : Ast.Identifier.t                   )
+    ~(scrutinee  : PP.t option                       )
+    ~(matched    : Ast.Identifier.t                  )
     ~(when_left  : Ast.Identifier.t * Ast.Statement.t)
     ~(when_right : Ast.Identifier.t * Ast.Statement.t) : PP.t GC.t
   =
