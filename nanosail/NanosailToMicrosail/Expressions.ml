@@ -154,7 +154,7 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
       | BitEquality                                        -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bit_equality)          ~name:None
       | BitvectorEquality                                  -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.equality)    ~name:None
       | Equality                                           -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bool_equality)         ~name:(Some MuSail.Operator.Name.bool_equality)
-      | Inequality                                         -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bool_equality)         ~name:(Some MuSail.Operator.Name.bool_inequality)
+      | Inequality                                         -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.bool_inequality)       ~name:(Some MuSail.Operator.Name.bool_inequality)
       | BitvectorAddition                                  -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.addition)    ~name:(Some MuSail.Operator.Name.bitvector_addition)
       | BitvectorSubtraction                               -> pp_builtin_notation ~infix:(Some MuSail.Operator.Infix.Bitvector.subtraction) ~name:(Some MuSail.Operator.Name.bitvector_subtraction)
       | BitvectorAnd                                       -> pp_builtin_notation ~infix:None ~name:(Some MuSail.Operator.Name.bitvector_conjunction)
