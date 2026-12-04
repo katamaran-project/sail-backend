@@ -369,7 +369,7 @@ let rec pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
        [b, 0b1, 0b0, c]   becomes   (b @ 0b10) @ c
 
      Concatenation is bop.bvapp, whose first operand holds the least significant bits:
-     x @ y is generated as exp_binop (@bop.bvapp _ |y| |x|) y x (see FunctionCalls.translate_bitvector_concatenation).
+     x @ y is generated as exp_binop (@bop.bvapp _ |y| |x|) y x (see Ast.BuiltinCalls.Concatenation).
   *)
   and pp_bitvector (elements : Ast.Expression.t list) : PP.t GC.t =
     (* Prints a run of known bits as a literal, with its size *)

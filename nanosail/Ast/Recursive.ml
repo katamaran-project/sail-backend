@@ -274,6 +274,59 @@ module NumericExpression = struct
       end
 
 
+  (*
+     A linear numeric expression in normal form: the sum of its variables, each with its coefficient, and
+     its constant. Sail's width of v[('n - 1) .. 0], ('n - 1) - (0 - 1), is 'n; 2 * 'n - 'n + 3 is 'n + 3.
+     The variables keep the order in which they first appear, and a variable whose coefficients add up to
+     0 disappears ('n - 'n is 0). None for an expression that is not linear: 'n * 'm, 'n / 2, 2 ^ 'n.
+  *)
+  let normalise_linear (expression : t) : t option =
+    (* the coefficient of each atom (a Var or an Id), and the constant *)
+    let rec linear (expression : t) : ((t * Z.t) list * Z.t) option =
+      let scale (factor : Z.t) ((terms, constant) : (t * Z.t) list * Z.t) : (t * Z.t) list * Z.t =
+        (List.map terms ~f:(fun (atom, coefficient) -> (atom, Z.mul factor coefficient)), Z.mul factor constant)
+      and add ((terms_1, constant_1) : (t * Z.t) list * Z.t) ((terms_2, constant_2) : (t * Z.t) list * Z.t) : (t * Z.t) list * Z.t =
+        (terms_1 @ terms_2, Z.add constant_1 constant_2)
+      in
+      match expression with
+      | Constant value -> Some ([], value)
+      | Var _          -> Some ([ (expression, Z.one) ], Z.zero)
+      | Id _           -> Some ([ (expression, Z.one) ], Z.zero)
+      | Neg operand    -> Option.map (linear operand) ~f:(scale Z.minus_one)
+      | PowerOf2 _     -> None
+      | BinaryOperation (Add, left, right) -> Option.map2 (linear left) (linear right) ~f:add
+      | BinaryOperation (Sub, left, right) -> Option.map2 (linear left) (linear right) ~f:(fun left right -> add left (scale Z.minus_one right))
+      | BinaryOperation (Mul, Constant factor, operand)
+      | BinaryOperation (Mul, operand, Constant factor) -> Option.map (linear operand) ~f:(scale factor)
+      | BinaryOperation ((Mul | Div | Mod), _, _) -> None
+    in
+    match linear expression with
+    | None                   -> None
+    | Some (terms, constant) -> begin
+        (* the coefficients of each atom added up, in order of first appearance *)
+        let collected : (t * Z.t) list =
+          List.fold terms ~init:[] ~f:(fun collected (atom, coefficient) ->
+              match List.Assoc.find collected atom ~equal with
+              | Some _ -> List.map collected ~f:(fun (atom', sum) -> if equal atom atom' then (atom', Z.add sum coefficient) else (atom', sum))
+              | None   -> collected @ [ (atom, coefficient) ]
+            )
+          |> List.filter ~f:(fun (_, coefficient) -> not (Z.equal coefficient Z.zero))
+        in
+        let term ((atom, coefficient) : t * Z.t) : t =
+          if Z.equal coefficient Z.one then atom else BinaryOperation (Mul, Constant coefficient, atom)
+        in
+        match collected with
+        | []            -> Some (Constant constant)
+        | first :: rest -> begin
+            let sum = List.fold rest ~init:(term first) ~f:(fun sum next -> BinaryOperation (Add, sum, term next))
+            in
+            if Z.equal constant Z.zero then Some sum
+            else if Z.gt constant Z.zero then Some (BinaryOperation (Add, sum, Constant constant))
+            else Some (BinaryOperation (Sub, sum, Constant (Z.neg constant)))
+          end
+      end
+
+
   let rec to_fexpr (numeric_expression : t) : FExpr.t =
     let prefix head =
       String.append "NumExpr:" head

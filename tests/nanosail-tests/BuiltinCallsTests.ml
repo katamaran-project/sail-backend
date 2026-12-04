@@ -3,6 +3,7 @@ open OUnit2
 
 module BuiltinCalls        = Nanosail.Ast.BuiltinCalls
 module CompileTimeIntegers = Nanosail.Ast.CompileTimeIntegers
+module CompileTimeStrings  = Nanosail.Ast.CompileTimeStrings
 module Expression          = Nanosail.Ast.Expression
 module Identifier          = Nanosail.Ast.Identifier
 module Type                = Nanosail.Ast.Type
@@ -10,14 +11,15 @@ module Type                = Nanosail.Ast.Type
 
 (*
    Ast.BuiltinCalls: what calls to Sail builtins become: sail_zeros, sail_ones, the extensions and truncate,
-   the operators (add_bits, not_bool, ...), the shifts, and add_bits_int and sub_vec_int.
-   In these tests,
+   the operators (add_bits, not_bool, ...), the shifts, add_bits_int and sub_vec_int, the slices,
+   bitvector_concat, make_the_value and sail_assert. In these tests,
 
      v : bits(4)        a bitvector of constant width
      w : bits('n)       a bitvector whose width is a size variable
      n : int            an integer not known at compile time
 
-   and an integer literal is known. Whether a builtin is an extern is given per test.
+   an integer literal is known, and so is a string literal and the top-level value
+   let unaligned = "unaligned access". Whether a builtin is an extern is given per test.
 *)
 
 let id = Identifier.mk
@@ -31,6 +33,10 @@ let n : Expression.t = Variable (id "n", Int None)
 (* only literals are known: n is a local variable of unknown value *)
 let known_integer (expression : Expression.t) : Z.t option =
   CompileTimeIntegers.of_expression ~scope:(Identifier.Map.of_alist_exn [ (id "n", None) ]) ~top_level:Identifier.Map.empty expression
+
+(* only literals and the top-level value unaligned are known *)
+let known_string (expression : Expression.t) : string option =
+  CompileTimeStrings.of_expression ~top_level:(Identifier.Map.of_alist_exn [ (id "unaligned", "unaligned access") ]) expression
 
 let externs (names : string list) (identifier : Identifier.t) : bool =
   List.mem names (Identifier.to_string identifier) ~equal:String.equal
@@ -160,7 +166,7 @@ let test_call
   description >:: fun _ -> begin
       match classifier with
       | None          -> assert_failure (Printf.sprintf "%s is not classified" name)
-      | Some classify -> assert_equal ~printer:to_string ~cmp:equal expected (classify ~known_integer ~is_extern:(externs extern) (id name) arguments)
+      | Some classify -> assert_equal ~printer:to_string ~cmp:equal expected (classify ~known_integer ~known_string ~is_extern:(externs extern) (id name) arguments)
     end
 
 (* b : bool, c : bit, x : bits(4) *)
@@ -211,7 +217,7 @@ let test_operators =
 
     "a name that is no builtin is not classified" >:: (fun _ ->
         assert_bool "f classified" (Option.is_none @@ BuiltinCalls.of_sail_name "f");
-        assert_bool "binding classified" (Option.is_none @@ BuiltinCalls.of_extern_binding "vector_access"));
+        assert_bool "binding classified" (Option.is_none @@ BuiltinCalls.of_extern_binding "read_ram"));
   ]
 
 
@@ -285,8 +291,151 @@ let test_bits_int =
   ]
 
 
+let test_make_the_value =
+  let make_the_value = BuiltinCalls.of_sail_name "make_the_value"
+  in
+  "make_the_value" >::: [
+    test_call "make_the_value(4) is the integer 4"
+      make_the_value "make_the_value" [ int 4 ] (Ok (KnownInteger (Z.of_int 4)));
+
+    test_call "size_itself_int(4) is the integer 4"
+      (BuiltinCalls.of_sail_name "size_itself_int") "size_itself_int" [ int 4 ] (Ok (KnownInteger (Z.of_int 4)));
+
+    test_call "make_the_value(n) is n itself"
+      make_the_value "make_the_value" [ n ] (Ok (Identity n));
+
+    test_call "make_the_value() is an error"
+      make_the_value "make_the_value" []
+      (Error "expected make_the_value or size_itself_int to receive exactly one argument; instead got 0");
+  ]
+
+
+let test_assert =
+  let sail_assert = BuiltinCalls.of_sail_name "sail_assert"
+  and string (value : string) : Expression.t = Value (String value)
+  in
+  "assert" >::: [
+    test_call "sail_assert(b, \"too large\") is an assertion"
+      sail_assert "sail_assert" [ b; string "too large" ] (Ok (Assert { condition = b; message = "too large" }));
+
+    test_call "sail_assert(b, unaligned) takes its message from the top-level value"
+      sail_assert "sail_assert" [ b; Variable (id "unaligned", String) ] (Ok (Assert { condition = b; message = "unaligned access" }));
+
+    test_call "sail_assert(b, m) with m not known is an error"
+      sail_assert "sail_assert" [ b; Variable (id "m", String) ] (Error "sail_assert should have its second argument known at compile time");
+
+    test_call "sail_assert(b) is an error"
+      sail_assert "sail_assert" [ b ] (Error "expected sail_assert to receive two arguments");
+  ]
+
+
+let test_slices =
+  let subrange_bits = BuiltinCalls.of_sail_name "subrange_bits"
+  and update_subrange_bits = BuiltinCalls.of_sail_name "update_subrange_bits"
+  and slice (bitvector : Expression.t) (low : int) (length : int) : (BuiltinCalls.t, string) Result.t =
+    Ok (Slice { bitvector; low = Z.of_int low; length = Z.of_int length })
+  in
+  (* y : bits(2) *)
+  let y : Expression.t = Variable (id "y", Bitvector (Constant (Z.of_int 2)))
+  (* z : bits(('n - 1) - (0 - 1)), the width Sail gives the new bits in [w with ('n - 1) .. 0 = z] *)
+  and z : Expression.t =
+    Variable (id "z", Bitvector (BinaryOperation (Sub, BinaryOperation (Sub, Var (id "kid__n"), Constant Z.one), BinaryOperation (Sub, Constant Z.zero, Constant Z.one))))
+  in
+  let unknown_indices (name : string) : (BuiltinCalls.t, string) Result.t =
+    Ok (Unsupported { message = name ^ "'s indices should be known at compile time" })
+  in
+  "slices" >::: [
+    test_call "subrange_bits(v, 2, 1), v[2 .. 1], is the slice from 1 of length 2"
+      subrange_bits "subrange_bits" [ v; int 2; int 1 ] (slice v 1 2);
+
+    test_call "subrange_bits(v, 1, 2), with the indices the other way round, is the same slice"
+      subrange_bits "subrange_bits" [ v; int 1; int 2 ] (slice v 1 2);
+
+    test_call "subrange_bits(v, n, 0) is unsupported if subrange_bits is no extern"
+      subrange_bits "subrange_bits" [ v; n; int 0 ] (unknown_indices "subrange_bits");
+
+    test_call "subrange_bits(v, n, 0) is a foreign call if subrange_bits is an extern"
+      ~extern:[ "subrange_bits" ] subrange_bits "subrange_bits" [ v; n; int 0 ] (Ok (ForeignCall (id "subrange_bits", [ v; n; int 0 ])));
+
+    test_call "subrange_bits(v, 2) is an error"
+      subrange_bits "subrange_bits" [ v; int 2 ] (Error "subrange_bits should receive three arguments");
+
+    test_call "update_subrange_bits(v, 2, 1, y), [v with 2 .. 1 = y], overwrites the slice from 1 of length 2"
+      update_subrange_bits "update_subrange_bits" [ v; int 2; int 1; y ]
+      (Ok (UpdateSlice { bitvector = v; low = Z.one; length = KnownLength (Z.of_int 2); new_bitvector = y }));
+
+    test_call "update_subrange_bits(w, n, 0, z) overwrites the slice from 0 of the width of z, made linear: 'n"
+      update_subrange_bits "update_subrange_bits" [ w; n; int 0; z ]
+      (Ok (UpdateSlice { bitvector = w; low = Z.zero; length = WidthOf (Var (id "kid__n")); new_bitvector = z }));
+
+    test_call "update_subrange_bits(v, 3, n, y), with the low index not known, is unsupported if it is no extern"
+      update_subrange_bits "update_subrange_bits" [ v; int 3; n; y ] (unknown_indices "update_subrange_bits");
+
+    test_call "update_subrange_bits(v, n, 0, b), with b no bitvector, is unsupported if it is no extern"
+      update_subrange_bits "update_subrange_bits" [ v; n; int 0; b ] (unknown_indices "update_subrange_bits");
+
+    test_call "update_subrange_bits(v, 2, 1) is an error"
+      update_subrange_bits "update_subrange_bits" [ v; int 2; int 1 ] (Error "update_subrange_bits should receive three arguments");
+  ]
+
+
+let test_slicing_externs =
+  let vector_access = BuiltinCalls.of_extern_binding "vector_access"
+  and get_slice_int = BuiltinCalls.of_extern_binding "get_slice_int"
+  and truncate_lsb  = BuiltinCalls.of_extern_binding "sail_truncateLSB"
+  in
+  "slicing externs" >::: [
+    test_call "access(v, 2), with access bound to vector_access, is the slice from 2 of length 1"
+      vector_access "access" [ v; int 2 ] (Ok (Slice { bitvector = v; low = Z.of_int 2; length = Z.one }));
+
+    test_call "access(v, n) is a foreign call: the index is not known"
+      vector_access "access" [ v; n ] (Ok (ForeignCall (id "access", [ v; n ])));
+
+    test_call "access(w, 2) is a foreign call: the width is no constant"
+      vector_access "access" [ w; int 2 ] (Ok (ForeignCall (id "access", [ w; int 2 ])));
+
+    test_call "get_slice_int(8, n, 0) is n as a bitvector of width 8"
+      get_slice_int "get_slice_int" [ int 8; n; int 0 ] (Ok (GetSliceInt { width = Z.of_int 8; integer = n }));
+
+    test_call "get_slice_int(8, n, 1) is a foreign call: the start is not 0"
+      get_slice_int "get_slice_int" [ int 8; n; int 1 ] (Ok (ForeignCall (id "get_slice_int", [ int 8; n; int 1 ])));
+
+    test_call "sail_truncateLSB(v, 3) keeps the 3 most significant bits: the slice from 1 of length 3"
+      truncate_lsb "sail_truncateLSB" [ v; int 3 ] (Ok (Slice { bitvector = v; low = Z.one; length = Z.of_int 3 }));
+
+    test_call "sail_truncateLSB(v, 5) is a foreign call: v has only 4 bits"
+      truncate_lsb "sail_truncateLSB" [ v; int 5 ] (Ok (ForeignCall (id "sail_truncateLSB", [ v; int 5 ])));
+  ]
+
+
+let test_concatenation =
+  let bitvector_concat = BuiltinCalls.of_sail_name "bitvector_concat"
+  in
+  "concatenation" >::: [
+    test_call "bitvector_concat(v, w) has the operand widths 4 and 'n"
+      bitvector_concat "bitvector_concat" [ v; w ]
+      (Ok (Concatenation { left = v; right = w; left_width = ConstantWidth (Z.of_int 4); right_width = SymbolicWidth (Var (id "kid__n")) }));
+
+    test_call "bitvector_concat(r, v) with r : xlenbits has the operand widths 32 and 4: the alias is removed"
+      bitvector_concat "bitvector_concat" [ r; v ]
+      (Ok (Concatenation { left = r; right = v; left_width = ConstantWidth (Z.of_int 32); right_width = ConstantWidth (Z.of_int 4) }));
+
+    test_call "bitvector_concat(v, b) with b no bitvector has no width for b"
+      bitvector_concat "bitvector_concat" [ v; b ]
+      (Ok (Concatenation { left = v; right = b; left_width = ConstantWidth (Z.of_int 4); right_width = NotABitvector }));
+
+    test_call "bitvector_concat(v) is an error"
+      bitvector_concat "bitvector_concat" [ v ] (Error "bitvector_concat should receive two bitvector arguments");
+  ]
+
+
 let test_suite =
   "BuiltinCalls" >::: [
+    test_make_the_value;
+    test_assert;
+    test_slices;
+    test_slicing_externs;
+    test_concatenation;
     test_operators;
     test_shifts;
     test_bits_int;

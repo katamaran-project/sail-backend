@@ -31,3 +31,23 @@ let empty =
     definitions          = [];
     polymorphic_argtypes = Identifier.Map.empty;
   }
+
+
+(*
+   The program's top-level values by name: let width = 32 maps width to 32. A name with two value
+   definitions (Sail rejects that) is left out: which value it has is not known.
+*)
+let unique_values (program : t) : Value.t Identifier.Map.t =
+  let value_definitions : Definition.Value.t list =
+    Definition.Select.(select (without_sail_definition @@ value_definition) program.definitions)
+  in
+  let definition_counts : int Identifier.Map.t =
+    Base.List.fold value_definitions ~init:Identifier.Map.empty ~f:(fun counts (value_definition : Definition.Value.t) ->
+        Identifier.Map.update counts value_definition.identifier ~f:(fun count -> 1 + Base.Option.value count ~default:0)
+      )
+  in
+  Base.List.fold value_definitions ~init:Identifier.Map.empty ~f:(fun values (value_definition : Definition.Value.t) ->
+      if Base.Int.equal (Identifier.Map.find_exn definition_counts value_definition.identifier) 1
+      then Identifier.Map.set values ~key:value_definition.identifier ~data:value_definition.value
+      else values
+    )

@@ -28,25 +28,11 @@ type scope = Z.t option Identifier.Map.t
 type top_level = Z.t Identifier.Map.t
 
 
-(*
-   The top-level values whose value is an integer. A name with two value definitions (Sail rejects that)
-   is left out: its value is not known.
-*)
+(* The top-level values whose value is an integer (see Program.unique_values) *)
 let top_level_of_program (program : Program.t) : top_level =
-  let value_definitions : Definition.Value.t list =
-    Definition.Select.(select (without_sail_definition @@ value_definition) program.definitions)
-  in
-  let definition_counts : int Identifier.Map.t =
-    List.fold value_definitions ~init:Identifier.Map.empty ~f:(fun counts (value_definition : Definition.Value.t) ->
-        Identifier.Map.update counts value_definition.identifier ~f:(fun count -> 1 + Option.value count ~default:0)
-      )
-  in
-  List.fold value_definitions ~init:Identifier.Map.empty ~f:(fun top_level (value_definition : Definition.Value.t) ->
-      let is_unique = Int.equal (Identifier.Map.find_exn definition_counts value_definition.identifier) 1
-      in
-      match value_definition.value with
-      | Int value when is_unique -> Identifier.Map.set top_level ~key:value_definition.identifier ~data:value
-      | Int _
+  Identifier.Map.filter_map (Program.unique_values program) ~f:(fun (value : Value.t) ->
+      match value with
+      | Int value -> Some value
       | Unit
       | Bool _
       | String _
@@ -56,7 +42,7 @@ let top_level_of_program (program : Program.t) : top_level =
       | Record _
       | Enum _
       | Union _
-      | Sum _                    -> top_level
+      | Sum _     -> None
     )
 
 

@@ -41,6 +41,8 @@ type state          = {
   value_names           : Ast.ValueNames.t Lazy.t     ;
   (* The program's top-level integer values, computed when first needed (see Ast.CompileTimeIntegers) *)
   top_level_integers    : Ast.CompileTimeIntegers.top_level Lazy.t;
+  (* The program's top-level string values, computed when first needed (see Ast.CompileTimeStrings) *)
+  top_level_strings     : Ast.CompileTimeStrings.top_level Lazy.t;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -80,6 +82,8 @@ let value_names : (state, Ast.ValueNames.t Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.value_names), (fun s x -> { s with value_names = x }))
 let top_level_integers : (state, Ast.CompileTimeIntegers.top_level Lazy.t) Monads.Accessors.accessor =
   ((fun s -> s.top_level_integers), (fun s x -> { s with top_level_integers = x }))
+let top_level_strings : (state, Ast.CompileTimeStrings.top_level Lazy.t) Monads.Accessors.accessor =
+  ((fun s -> s.top_level_strings), (fun s x -> { s with top_level_strings = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -110,6 +114,7 @@ let mk_initial_state (program : Ast.Program.t) : state =
     numeric_abbreviations = lazy (Ast.Sizes.abbreviations_of_program program);
     value_names           = lazy (Ast.ValueNames.of_program program);
     top_level_integers    = lazy (Ast.CompileTimeIntegers.top_level_of_program program);
+    top_level_strings     = lazy (Ast.CompileTimeStrings.top_level_of_program program);
   }
 
 
@@ -700,6 +705,12 @@ let get_top_level_integers : Ast.CompileTimeIntegers.top_level t =
   let* top_level_integers = get top_level_integers
   in
   return (Lazy.force top_level_integers)
+
+
+let get_top_level_strings : Ast.CompileTimeStrings.top_level t =
+  let* top_level_strings = get top_level_strings
+  in
+  return (Lazy.force top_level_strings)
 
 
 (*

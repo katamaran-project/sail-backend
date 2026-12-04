@@ -83,5 +83,8 @@ val get_value_names : Ast.ValueNames.t t
 (* The program's top-level integer values (see Ast.CompileTimeIntegers), computed once *)
 val get_top_level_integers : Ast.CompileTimeIntegers.top_level t
 
+(* The program's top-level string values (see Ast.CompileTimeStrings), computed once *)
+val get_top_level_strings : Ast.CompileTimeStrings.top_level t
+
 val select_definitions    : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a list t
 val lookup_definition_opt : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector -> 'a option t
