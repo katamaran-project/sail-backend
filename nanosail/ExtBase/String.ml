@@ -1,13 +1,9 @@
 include Base.String
 
 
-let rec repeat (string : string) (n : int) : string =
-  if
-    Base.Int.equal 0 n
-  then
-    ""
-  else
-    string ^ (repeat string (n-1))
+(* Concatenates n copies of string (in time linear in the length of the result) *)
+let repeat (string : string) (n : int) : string =
+  Base.String.concat @@ Base.List.init n ~f:(fun _ -> string)
 
 
 let indent_strings (indentation : int) (strings : string list) : string list =

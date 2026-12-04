@@ -22,6 +22,7 @@ module type DOCUMENT = sig
   val undecorate     : t -> t
 
   val to_string      : t -> string
+  val to_strings     : t -> string list   (* the lines; to_string writes them joined with newlines *)
   val to_html        : t -> Html.t
 
   val empty          : t
@@ -167,10 +168,32 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
     to_annotated_strings Annotation.empty [] document
 
 
-  let rec strip_annotation (s : annotated_string) : string =
+  (*
+     Appends the strings of an annotated string to a buffer.
+     A line nested in many horizontal documents is a deep tree of concatenations:
+     concatenating the strings at each level would copy the line once per level.
+  *)
+  let rec add_stripped_annotation
+      (buffer : Buffer.t        )
+      (s      : annotated_string) : unit
+    =
+    match s with
+    | AnnotatedString {string; _} -> Buffer.add_string buffer string
+    | Concatenation (s1, s2)      -> begin
+        add_stripped_annotation buffer s1;
+        add_stripped_annotation buffer s2
+      end
+
+
+  let strip_annotation (s : annotated_string) : string =
     match s with
     | AnnotatedString {string; _} -> string
-    | Concatenation (s1, s2)      -> String.concat ~sep:"" [strip_annotation s1; strip_annotation s2]
+    | Concatenation (_, _)        -> begin
+        let buffer = Buffer.create (length s)
+        in
+        add_stripped_annotation buffer s;
+        Buffer.contents buffer
+      end
 
 
   let to_strings (document : t) : string list =
@@ -217,8 +240,101 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
     | Decorated (document, _)             -> document
 
 
+  (*
+     Joins the lines of to_strings with newlines, writing each line straight into one buffer.
+     Used for documents that the faster render_undecorated below does not handle.
+  *)
+  let to_string_via_lines (document : t) : string =
+    let buffer = Buffer.create 1024
+    in
+    let add_line (index : int) (line : annotated_string) : unit =
+      if index > 0 then Buffer.add_char buffer '\n';
+      add_stripped_annotation buffer line
+    in
+    List.iteri ~f:add_line @@ to_annotated_strings document;
+    Buffer.contents buffer
+
+
+  exception Unsupported_by_render_undecorated
+
+
+  (*
+     Writes the same text as to_string_via_lines, in time linear in the size of the document.
+     to_annotated_strings lays out a horizontal document by indenting every line of its right part
+     after its first by the width of the last line of its left part; the lines of a document nested
+     in many horizontal documents are therefore rebuilt once per level.
+     Here the text is written left to right instead: every line of a document starts at the column
+     where its first line starts, so a new line is indented up to that column.
+
+     A part of a vertical document can have no lines (Empty, or an annotated Empty), and then adds no
+     line break. So the line break between the parts is only written when the bottom part writes its
+     first string: pending_line_break holds the column its new line is indented to until then.
+
+     Raises Unsupported_by_render_undecorated for decorated documents, where to_annotated_strings
+     decorates the indentation inside the decorated part (but not outside it), and for the
+     horizontal documents with a part that has no lines, on which to_annotated_strings fails.
+  *)
+  let render_undecorated (document : t) : string =
+    let buffer             : Buffer.t       = Buffer.create 1024
+    and column             : int ref        = ref 0
+    and pending_line_break : int option ref = ref None
+    in
+    let write (string : string) : unit =
+      begin
+        match !pending_line_break with
+        | Some indentation -> begin
+            Buffer.add_char buffer '\n';
+            Buffer.add_string buffer (String.make indentation ' ');
+            column := indentation;
+            pending_line_break := None
+          end
+        | None -> ()
+      end;
+      Buffer.add_string buffer string;
+      column := !column + String.length string
+    in
+    (* Writes the document, starting at start_column; returns whether it has lines *)
+    let rec render
+        (start_column : int)
+        (document     : t  ) : bool
+      =
+      match document with
+      | Empty -> false
+      | String string -> begin
+          write string;
+          true
+        end
+      | Horizontal (left, right) -> begin
+          let left_has_lines = render start_column left
+          in
+          let right_has_lines = left_has_lines && render !column right
+          in
+          if not right_has_lines then raise Unsupported_by_render_undecorated;
+          true
+        end
+      | Vertical (top, bottom) -> begin
+          let top_has_lines = render start_column top
+          in
+          if top_has_lines then pending_line_break := Some start_column;
+          let bottom_has_lines = render start_column bottom
+          in
+          (* a bottom part without lines writes no line break *)
+          if top_has_lines && not bottom_has_lines then pending_line_break := None;
+          top_has_lines || bottom_has_lines
+        end
+      | Annotated (subdocument, _) -> render start_column subdocument
+      | Decorated (_, _) -> raise Unsupported_by_render_undecorated
+    in
+    let _has_lines : bool = render 0 document
+    in
+    Buffer.contents buffer
+
+
   let to_string (document : t) : string =
-    String.concat ~sep:"\n" @@ to_strings document
+    try
+      render_undecorated document
+    with Unsupported_by_render_undecorated ->
+      to_string_via_lines document
 
 
   let to_html (document : t) : Html.t =
