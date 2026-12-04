@@ -82,8 +82,29 @@ let test_decisions =
   ]
 
 
+(* The Rocq type of a muSail type's values, Val σ (see Type.pp_value_type), next to the muSail type itself *)
+let test_value_types =
+  let test (description : string) (typ : Ty.t) ~(ty : string) ~(value_type : string) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Fn.id ty         (render @@ Nanosail.NanosailToMicrosail.Typ.pp_ty typ);
+        assert_equal ~printer:Fn.id value_type (render @@ Nanosail.NanosailToMicrosail.Typ.pp_value_type typ)
+      end
+  in
+  "value types" >::: [
+    test "an int" Int ~ty:"ty.int" ~value_type:"Z";
+    test "a bitvector of width 8" (Bitvector (Size (Constant (Z.of_int 8)))) ~ty:"ty.bvec (8)" ~value_type:"bv 8";
+    test "a pair" (Prod (Int, Bool)) ~ty:"ty.prod (ty.int) (ty.bool)" ~value_type:"(Z * Datatypes.bool)%type";
+    test "a tuple of three: Katamaran's EnvRec starts with unit" (Tuple [ Int; Bool; Unit ])
+      ~ty:(lines [ "ty.tuple ["; "           ty.int;"; "           ty.bool;"; "           ty.unit"; "         ]" ])
+      ~value_type:"(unit * Z * Datatypes.bool * Datatypes.unit)%type";
+    test "a record family at the index 4" (Record { identifier = id "S"; index = Some (Size (Constant (Z.of_int 4))) })
+      ~ty:"ty.record (Rs 4)" ~value_type:"S (4)";
+  ]
+
+
 let test_suite =
   "MuSailIR printing" >::: [
     test_cast;
     test_decisions;
+    test_value_types;
   ]
