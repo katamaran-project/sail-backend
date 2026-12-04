@@ -5,7 +5,7 @@
      x + 1          becomes   BinaryOperation { operator = Plus; left = Variable x; right = Int 1 }
                     printed   ((exp_var "x")) + ((exp_int 1%Z))
 
-   Types are muSail's (see Ty); values inside an expression are still nanosail's (Ast.Value.t).
+   Types are muSail's (see Ty), and so are values (see Val).
 *)
 open ExtBase
 
@@ -247,7 +247,7 @@ type t =
   | String           of string                                       (* exp_string "..." *)
   | Unit                                                             (* exp_val ty.unit tt *)
   | Bit              of bool                                         (* exp_val (ty.bvec 1) [bv 1]: a bit is a bitvector(1) *)
-  | Value            of { typ : Ty.t; value : Ast.Value.t }    (* exp_val τ v: a record, enum, union, sum or pair value *)
+  | Value            of { typ : Ty.t; value : Val.t }          (* exp_val τ v: a record, enum, union, sum or pair value *)
   | TopLevelValue    of { typ : Ty.t; rocq_name : Identifier.t }  (* exp_val τ width_value: the Rocq definition of a Sail let *)
   | Enum             of { type_identifier : Identifier.t; constructor_identifier : Identifier.t }
   | BitvectorLiteral of { size : int; value : Z.t }                 (* exp_val (ty.bvec 8) [bv 5] *)
@@ -285,7 +285,7 @@ let rec equal (expression : t) (expression' : t) : bool =
   | String value, String value'               -> String.equal value value'
   | Unit, Unit                                -> true
   | Bit value, Bit value'                     -> Bool.equal value value'
-  | Value { typ; value }, Value { typ = typ'; value = value' } -> Ty.equal typ typ' && Ast.Value.equal value value'
+  | Value { typ; value }, Value { typ = typ'; value = value' } -> Ty.equal typ typ' && Val.equal value value'
   | TopLevelValue { typ; rocq_name }, TopLevelValue { typ = typ'; rocq_name = rocq_name' } -> begin
       Ty.equal typ typ' && Identifier.equal rocq_name rocq_name'
     end
@@ -361,7 +361,7 @@ let rec to_string (expression : t) : string =
   | String value                                    -> Printf.sprintf "%S" value
   | Unit                                            -> "tt"
   | Bit value                                       -> if value then "bit 1" else "bit 0"
-  | Value { typ; value }                            -> Printf.sprintf "Value (%s : %s)" (FExpr.to_string @@ Ast.Value.to_fexpr value) (Ty.to_string typ)
+  | Value { typ; value }                            -> Printf.sprintf "Value (%s : %s)" (Val.to_string value) (Ty.to_string typ)
   | TopLevelValue { typ; rocq_name }                -> Printf.sprintf "TopLevelValue (%s : %s)" (identifier rocq_name) (Ty.to_string typ)
   | Enum { type_identifier; constructor_identifier } -> Printf.sprintf "%s.%s" (identifier type_identifier) (identifier constructor_identifier)
   | BitvectorLiteral { size; value }                 -> Printf.sprintf "[bv %d %s]" size (Z.to_string value)

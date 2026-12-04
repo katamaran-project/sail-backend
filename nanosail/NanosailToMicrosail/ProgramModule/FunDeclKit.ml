@@ -8,35 +8,24 @@ module GC = struct
 end
 
 
-(* The type-level parameters and hypothesis of a function's signature (see Ast.TypeLevelParameters and Ast.Signatures) *)
-let signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature GC.t =
-  GC.get_signature function_definition
-
-
-let type_level_parameters (function_definition : Ast.Definition.Function.t) : (Ast.Identifier.t * Ast.Kind.t) list GC.t =
-  let* signature = signature function_definition
-  in
-  GC.return signature.parameters
-
-
-let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list) : PP.t GC.t =
-  let pp_function_declaration (function_definition : Ast.Definition.Function.t) : (PP.t * PP.t * PP.t) GC.t =
+let pp_fun_inductive_type (declarations : MuSailIR.Fun.declaration list) : PP.t GC.t =
+  let pp_function_declaration (declaration : MuSailIR.Fun.declaration) : (PP.t * PP.t * PP.t) GC.t =
     let name =
-      Identifier.pp function_definition.function_name
+      Identifier.pp declaration.identifier
     in
     let* function_type =
       let* parameter_bindings =
         let* pp_parameter_bindings =
-          let pp (id : Ast.Identifier.t) (typ : Ast.Type.t) =
+          let pp (id : Ast.Identifier.t) (typ : MuSailIR.Ty.t) =
             let pp_id =
               Identifier.pp id
             in
             let* pp_typ =
-              Type.pp_type typ
+              Type.pp_ty typ
             in
             GC.return (pp_id, pp_typ)
           in
-          GC.map ~f:(Fn.uncurry pp) function_definition.function_type.parameters
+          GC.map ~f:(Fn.uncurry pp) declaration.parameters
         in
         let ps =
           List.map ~f:(Fn.uncurry MuSail.pp_bind) pp_parameter_bindings
@@ -44,7 +33,7 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
         GC.return @@ Coq.pp_list ps
       in
       let* return_type =
-        Type.pp_type function_definition.function_type.return_type
+        Type.pp_ty declaration.result_type
       in
       GC.return begin
         PP.(
@@ -57,10 +46,8 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
       end
     in
     (* widths and type variables of the signature become implicit arguments (see Ast.TypeLevelParameters) *)
-    let* signature = signature function_definition
-    in
     let pp_parameters =
-      TypeLevelParameterPrinting.pp_signature_binders signature
+      TypeLevelParameterPrinting.pp_signature_binders declaration.signature
     in
     GC.return (
       PP.annotate [%here] name,
@@ -73,8 +60,8 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
     and typ  = PP.string "PCtx -> Ty -> Set"
     in
     GC.pp_inductive_type name typ @@ fun add_constructor -> begin
-      GC.iter (List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances) ~f:(fun (function_definition : Ast.Definition.Function.t) ->
-          let* name, parameters, function_type = pp_function_declaration function_definition
+      GC.iter declarations ~f:(fun (declaration : MuSailIR.Fun.declaration) ->
+          let* name, parameters, function_type = pp_function_declaration declaration
           in
           add_constructor ~parameters ~typ:function_type name
         )
@@ -93,18 +80,18 @@ let pp_fun_inductive_type (function_definitions : Ast.Definition.Function.t list
    (ForeignProgress needs one); see pp_unconstrained_inhabitant.
 
    Then one constructor for each extern that a call was translated into a foreign call to
-   (foreign_functions, see ForeignFunctions.used_by), with the extern's signature; for example
+   (foreign_functions, see MuSailIR.Translation.foreign_functions), with the extern's signature; for example
 
      | popcount {kid__n : nat} : FunX [ "arg1" ∷ ty.bvec (kid__n) ] (ty.int)
 
    Their semantics is in ForeignKit.
 *)
-let pp_foreign_function_inductive_type (foreign_functions : ForeignFunctions.t list) : PP.t GC.t =
+let pp_foreign_function_inductive_type (foreign_functions : MuSailIR.Foreign.t list) : PP.t GC.t =
   GC.pp_inductive_type (PP.string "FunX") (PP.string "PCtx -> Ty -> Set") @@ fun add_constructor -> begin
     let* () =
       add_constructor ~typ:(PP.string "FunX ctx.nil σ") ~parameters:(PP.string "(σ : Ty) {inhabitant : Unconstrained σ}") (PP.string "unconstrained")
     in
-    GC.iter foreign_functions ~f:(fun (foreign_function : ForeignFunctions.t) ->
+    GC.iter foreign_functions ~f:(fun (foreign_function : MuSailIR.Foreign.t) ->
         let* name, parameters, typ = ForeignFunctions.pp_constructor foreign_function
         in
         add_constructor ~parameters ~typ name
@@ -168,15 +155,18 @@ let pp_hypothesis_support () : PP.t =
 
 
 (*
-   The function declarations. foreign_functions are the externs that the function bodies call as foreign
-   functions (see ForeignFunctions.used_by).
+   The function declarations: declarations are those of the concrete instances of the functions (see
+   Ast.Definition.Function.concrete_instances), foreign_functions the externs that the function bodies
+   call as foreign functions (see MuSailIR.Translation.foreign_functions). needs_hypothesis_support says whether a
+   function has a hypothesis or a specialised branch (see Ast.TypeLevelParameters.needs_hypothesis_support).
 *)
 let generate
-    ~(foreign_functions    : ForeignFunctions.t list   )
-    (function_definitions  : Ast.Definition.Function.t list) : PP.t GC.t
+    ~(foreign_functions        : MuSailIR.Foreign.t list      )
+    ~(needs_hypothesis_support : bool                         )
+    (declarations              : MuSailIR.Fun.declaration list) : PP.t GC.t
   =
   GC.generation_block [%here] "FunDeclKit" begin
-    let* pp_fun_inductive_type = pp_fun_inductive_type function_definitions
+    let* pp_fun_inductive_type = pp_fun_inductive_type declarations
     in
     let* pp_foreign_function_inductive_type = pp_foreign_function_inductive_type foreign_functions
     in
@@ -194,13 +184,11 @@ let generate
         pp_definitions
       ]
     in
-    let* signatures = GC.get_signatures
-    in
     GC.return begin
       PP.paragraphs begin
         List.build_list (fun { add; _ } ->
             add @@ pp_unconstrained_inhabitant ();
-            if Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Ast.Signatures.find signatures) function_definitions
+            if needs_hypothesis_support
             then add @@ pp_hypothesis_support ();
             add @@ Coq.pp_section (PP.string "FunDeclKit") contents
           )

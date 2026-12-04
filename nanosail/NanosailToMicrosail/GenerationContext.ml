@@ -12,7 +12,6 @@ type frame          = annotation list * comment list
 type state          = {
   frames                : frame list                  ;
   index                 : int                         ;
-  program               : Ast.Program.t               ;
   (* Sail source location of the code currently being translated, if known.
      Used to enrich error messages. *)
   current_sail_location : Libsail.Parse_ast.l option  ;
@@ -20,21 +19,6 @@ type state          = {
      currently translating, innermost first (e.g. "call to foo", "body of
      function bar"). Used to enrich error messages. *)
   sail_context          : string list                 ;
-  (* While a function definition is generated: the type-level variables (kid__n) its signature binds
-     (see Ast.TypeLevelParameters); None elsewhere. *)
-  bound_type_level_identifiers : Ast.Identifier.Set.t option;
-  (* The signatures of the program's functions, each computed when first needed (see Ast.Signatures) *)
-  signatures            : Ast.Signatures.t            ;
-  (* The externs of the program that can become foreign functions, computed when first needed (see Ast.Extern) *)
-  externs               : Ast.Extern.table Lazy.t     ;
-  (* The numeric type abbreviations of the program, computed when first needed (see Ast.Sizes.inline) *)
-  numeric_abbreviations : Ast.Sizes.abbreviations Lazy.t;
-  (* The Rocq names of the program's top-level values that are renamed, computed when first needed (see Ast.ValueNames) *)
-  value_names           : Ast.ValueNames.t Lazy.t     ;
-  (* The program's top-level integer values, computed when first needed (see Ast.CompileTimeIntegers) *)
-  top_level_integers    : Ast.CompileTimeIntegers.top_level Lazy.t;
-  (* The program's top-level string values, computed when first needed (see Ast.CompileTimeStrings) *)
-  top_level_strings     : Ast.CompileTimeStrings.top_level Lazy.t;
 }
 
 module Monad        = Monads.StateResult.Make (struct type t = state end) (Error)
@@ -53,25 +37,8 @@ let update          = Monad.update
 
 let frames                : (state, frame list                ) Monads.Accessors.accessor = ((fun s -> s.frames               ), (fun s x -> { s with frames                = x }))
 let index                 : (state, int                       ) Monads.Accessors.accessor = ((fun s -> s.index                ), (fun s x -> { s with index                 = x }))
-let program               : (state, Ast.Program.t             ) Monads.Accessors.accessor = ((fun s -> s.program              ), (fun s x -> { s with program               = x }))
 let current_sail_location : (state, Libsail.Parse_ast.l option) Monads.Accessors.accessor = ((fun s -> s.current_sail_location), (fun s x -> { s with current_sail_location = x }))
 let sail_context          : (state, string list               ) Monads.Accessors.accessor = ((fun s -> s.sail_context         ), (fun s x -> { s with sail_context          = x }))
-
-let bound_type_level_identifiers : (state, Ast.Identifier.Set.t option) Monads.Accessors.accessor =
-  ((fun s -> s.bound_type_level_identifiers), (fun s x -> { s with bound_type_level_identifiers = x }))
-
-let signatures : (state, Ast.Signatures.t) Monads.Accessors.accessor =
-  ((fun s -> s.signatures), (fun s x -> { s with signatures = x }))
-let externs : (state, Ast.Extern.table Lazy.t) Monads.Accessors.accessor =
-  ((fun s -> s.externs), (fun s x -> { s with externs = x }))
-let numeric_abbreviations : (state, Ast.Sizes.abbreviations Lazy.t) Monads.Accessors.accessor =
-  ((fun s -> s.numeric_abbreviations), (fun s x -> { s with numeric_abbreviations = x }))
-let value_names : (state, Ast.ValueNames.t Lazy.t) Monads.Accessors.accessor =
-  ((fun s -> s.value_names), (fun s x -> { s with value_names = x }))
-let top_level_integers : (state, Ast.CompileTimeIntegers.top_level Lazy.t) Monads.Accessors.accessor =
-  ((fun s -> s.top_level_integers), (fun s x -> { s with top_level_integers = x }))
-let top_level_strings : (state, Ast.CompileTimeStrings.top_level Lazy.t) Monads.Accessors.accessor =
-  ((fun s -> s.top_level_strings), (fun s x -> { s with top_level_strings = x }))
 
 let top_frame   : (state, frame          ) Monads.Accessors.accessor = Monads.Accessors.List.head   frames
 let annotations : (state, annotation list) Monads.Accessors.accessor = Monads.Accessors.Pair.first  top_frame
@@ -87,20 +54,12 @@ module MonadUtil = Monads.Util.Make(Monad)
 include MonadUtil
 
 
-let mk_initial_state (program : Ast.Program.t) : state =
+let initial_state : state =
   {
     frames                = []     ;
     index                 = 0      ;
-    program                        ;
     current_sail_location = None   ;
     sail_context          = []     ;
-    bound_type_level_identifiers = None;
-    signatures            = Ast.Signatures.of_program program;
-    externs               = lazy (Ast.Extern.table_of_program program);
-    numeric_abbreviations = lazy (Ast.Sizes.abbreviations_of_program program);
-    value_names           = lazy (Ast.ValueNames.of_program program);
-    top_level_integers    = lazy (Ast.CompileTimeIntegers.top_level_of_program program);
-    top_level_strings     = lazy (Ast.CompileTimeStrings.top_level_of_program program);
   }
 
 
@@ -429,10 +388,7 @@ let generation_block
 
 
 (* Computes the document described by f *)
-let generate
-    (program : Ast.Program.t)
-    (f       : 'a t         ) : 'a
-  =
+let generate (f : 'a t) : 'a =
   let result, _ =
     (* Add an extra check to f to ensure there are no open frames left *)
     let wrapped_f =
@@ -441,7 +397,7 @@ let generate
       in
       return result
     in
-    Monad.run wrapped_f @@ mk_initial_state program
+    Monad.run wrapped_f initial_state
   in
   match result with
   | Success result -> result
@@ -578,97 +534,3 @@ let pp_annotate'
     (annotated : PP.t t         ) : PP.t t
   =
   lift ~f:(PP.annotate location ~label) annotated
-
-
-let get_program : Ast.Program.t t =
-  get program
-
-
-(* Runs the computation (the generation of a function definition) with the given type-level variables bound *)
-let with_bound_type_level_identifiers (identifiers : Ast.Identifier.Set.t) (computation : 'a t) : 'a t =
-  let* outer = get bound_type_level_identifiers
-  in
-  let* () = put bound_type_level_identifiers (Some identifiers)
-  in
-  let* result = computation
-  in
-  let* () = put bound_type_level_identifiers outer
-  in
-  return result
-
-
-let get_bound_type_level_identifiers : Ast.Identifier.Set.t option t =
-  get bound_type_level_identifiers
-
-
-let get_signatures : Ast.Signatures.t t =
-  get signatures
-
-
-let get_externs : Ast.Extern.table t =
-  let* externs = get externs
-  in
-  return (Lazy.force externs)
-
-
-let get_numeric_abbreviations : Ast.Sizes.abbreviations t =
-  let* numeric_abbreviations = get numeric_abbreviations
-  in
-  return (Lazy.force numeric_abbreviations)
-
-
-let get_value_names : Ast.ValueNames.t t =
-  let* value_names = get value_names
-  in
-  return (Lazy.force value_names)
-
-
-let get_top_level_integers : Ast.CompileTimeIntegers.top_level t =
-  let* top_level_integers = get top_level_integers
-  in
-  return (Lazy.force top_level_integers)
-
-
-let get_top_level_strings : Ast.CompileTimeStrings.top_level t =
-  let* top_level_strings = get top_level_strings
-  in
-  return (Lazy.force top_level_strings)
-
-
-(*
-   A miss is correct (the signature is computed afresh) but costs a walk of the body; it is logged,
-   so that a change that makes the printer pass copies of the program's definitions shows up.
-*)
-let get_signature (function_definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature t =
-  let* signatures = get signatures
-  in
-  match Ast.Signatures.lookup signatures function_definition with
-  | Some signature -> return signature
-  | None           -> begin
-      let* () =
-        log [%here] Logging.debug @@ lazy (PP.string @@ "signature not in the table, computed afresh: " ^ Ast.Identifier.to_string function_definition.function_name)
-      in
-      return @@ Ast.TypeLevelParameters.of_function function_definition
-    end
-
-
-let select_definitions (selector : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector) : 'a list t =
-  let* program = get program
-  in
-  return @@ Ast.Definition.Select.select selector program.definitions
-
-
-(*
-   Looks up a definition that satisfies the given predicate.
-   See Ast.Definition.Ast for a list of useful predicates.
-
-   If no definition satisfying the predicate can be found, None is returned.
-   If more than one definition satisfies the predicate, failure ensues.
-*)
-let lookup_definition_opt (selector : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector) : 'a option t =
-  let* matches = select_definitions selector
-  in
-  match matches with
-  | [ result ] -> return @@ Some result
-  | []         -> return None
-  | _          -> fail [%here] "expected exactly one matching definition"

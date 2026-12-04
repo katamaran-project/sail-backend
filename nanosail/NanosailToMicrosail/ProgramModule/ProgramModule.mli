@@ -1,6 +1,6 @@
 val generate_program_prelude : unit -> PP.t GenerationContext.t
 
-val pp_program_module : (Sail.sail_definition * Ast.Definition.Function.t) list -> (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list -> PP.t GenerationContext.t
+val pp_program_module : MuSailIR.Program.t -> PP.t GenerationContext.t
 
 (* The program split over several files, for preserve-file-structure (see ProgramModule.ml) *)
 type files =
@@ -20,7 +20,5 @@ val generate_files :
   sail_files_directory : string ->
   root                 : string option ->
   reserved_names       : string list ->
-  (Sail.sail_definition * Ast.Definition.Type.t) list ->
-  (Sail.sail_definition * Ast.Definition.Function.t) list ->
-  (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list ->
+  MuSailIR.Program.t ->
   files GenerationContext.t

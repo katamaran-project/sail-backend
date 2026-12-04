@@ -70,14 +70,11 @@ let generate_program_prelude () : PP.t GC.t =
    (see Ast.TypeLevelParameters.specialised_functions) are unfolded and the decisions case-split first.
 *)
 let fundef_bindfree
-    ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
-    ~(signatures          : Ast.Signatures.t                                     )
-    (function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : string
+    ?(qualifier            : Ast.Identifier.t -> string option = fun _ -> None)
+    (specialised_functions : Ast.Identifier.t list                             ) : string
   =
   let specialised =
-    Ast.TypeLevelParameters.specialised_functions
-      ~signature_of:(Ast.Signatures.find signatures)
-      (Ast.Definition.Select.drop_sail_definitions function_definitions)
+    specialised_functions
     |> List.map ~f:(fun (function_name : Ast.Identifier.t) ->
         let identifier = Ast.Identifier.to_string @@ Ast.Identifier.add_prefix "fun_" function_name
         in
@@ -105,11 +102,13 @@ let fundef_bindfree
   "  Lemma fundef_bindfree (Δ : PCtx) (τ : Ty) (f : Fun Δ τ) :\n    stm_bindfree (FunDef f).\n  " ^ proof
 
 
-(* ProgramMixin and the call graph, which close the program module *)
+(*
+   ProgramMixin and the call graph, which close the program module. specialised_functions are the
+   functions whose bodies decide a branch in Rocq (see MuSailIR.Program).
+*)
 let pp_program_mixin_and_call_graph
-    ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
-    ~(signatures          : Ast.Signatures.t                                     )
-    (function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : PP.t
+    ?(qualifier            : Ast.Identifier.t -> string option = fun _ -> None)
+    (specialised_functions : Ast.Identifier.t list                             ) : PP.t
   =
   let base_identifier = Configuration.(get base_name)
   in
@@ -118,7 +117,7 @@ let pp_program_mixin_and_call_graph
     PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@ "Import callgraph.
 
 "
-      ^ fundef_bindfree ~qualifier ~signatures function_definitions ^ "
+      ^ fundef_bindfree ~qualifier specialised_functions ^ "
 
   Definition 𝑭_call_graph := generic_call_graph.
   Lemma 𝑭_call_graph_wellformed : CallGraphWellFormed 𝑭_call_graph.
@@ -129,10 +128,7 @@ let pp_program_mixin_and_call_graph
   ]
 
 
-let pp_program_module
-      (function_definitions                  : (Sail.sail_definition * Ast.Definition.Function.t) list              )
-      (top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list) : PP.t GC.t
-  =
+let pp_program_module (program : MuSailIR.Program.t) : PP.t GC.t =
   genblock [%here] "Program Module" begin
     let mode            = Some Coq.Import
     and identifier      = Configuration.(get program_name)
@@ -143,26 +139,21 @@ let pp_program_module
     (* bind `contents` monadically to a PP.t value in the GC.t monad *)
     let* contents =
       (* bind all these kits monadically to PP.t values in the GC.t monad *)
-      (* the function definitions decide which foreign functions FunDeclKit (FunX) and ForeignKit contain *)
       let* function_definition_kit =
         GC.pp_annotate [%here] begin
-          FunDefKit.pp_function_definition_kit function_definitions top_level_type_constraint_definitions
+          FunDefKit.pp_function_definition_kit ~declarations:program.declarations (List.map ~f:snd program.functions)
         end
-      and* foreign_functions =
-        ForeignFunctions.used_by (List.map function_definitions ~f:snd)
       in
       let* function_declaration_kit =
         GC.pp_annotate [%here] begin
-            FunDeclKit.generate ~foreign_functions @@ Ast.Definition.Select.drop_sail_definitions function_definitions;
+            FunDeclKit.generate ~foreign_functions:program.foreign_functions ~needs_hypothesis_support:program.needs_hypothesis_support program.declarations;
           end
 
       and* foreign_kit =
         GC.pp_annotate [%here] begin
-            ForeignKit.pp_foreign_kit ~foreign_functions
+            ForeignKit.pp_foreign_kit ~foreign_functions:program.foreign_functions
           end
 
-      in
-      let* signatures = GC.get_signatures
       in
       (*
         combine the PP.t terms that are the different kits with some
@@ -175,7 +166,7 @@ let pp_program_module
         PP.annotate [%here] @@ function_definition_kit;
         PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@"Include DefaultRegStoreKit " ^ base_identifier;
         PP.annotate [%here] @@ foreign_kit;
-        PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~signatures function_definitions;
+        PP.annotate [%here] @@ pp_program_mixin_and_call_graph program.specialised_functions;
       ]
     in
     (* 
@@ -226,35 +217,35 @@ let generate_files
     ~(sail_files_directory                 : string                                                                 )
     ~(root                                 : string option                                                          )
     ~(reserved_names                       : string list                                                            )
-    (type_definitions                      : (Sail.sail_definition * Ast.Definition.Type.t) list                    )
-    (function_definitions                  : (Sail.sail_definition * Ast.Definition.Function.t) list              )
-    (top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list) : files GC.t
+    (program                               : MuSailIR.Program.t                                                     ) : files GC.t
   =
-  let plan : Sail.sail_definition FileStructure.plan =
+  let plan : (Sail.sail_definition, MuSailIR.Fun.t) FileStructure.plan =
     FileStructure.plan
       ~file_of_sail_definition:FileStructure.file_of_sail_definition
+      ~function_names:(fun (function_ : MuSailIR.Fun.t) ->
+          (function_.identifier, List.map function_.instances ~f:(fun (instance : MuSailIR.Fun.definition) -> instance.declaration.identifier)))
       ~library_directories
       ~current_directory
       ~sail_files_directory
       ~root
       ~reserved_names
-      type_definitions
-      function_definitions
+      (List.map program.type_definitions ~f:(fun (sail_definition, type_definition) -> (sail_definition, MuSailIR.TypeDef.identifier type_definition)))
+      program.functions
   in
   let grouping = plan.grouping
   in
   let* () =
     let message = lazy begin
-      let describe (file : string) (definitions : (Sail.sail_definition * Ast.Definition.Function.t) list) : PP.t =
+      let describe (file : string) (definitions : (Sail.sail_definition * MuSailIR.Fun.t) list) : PP.t =
         PP.vertical [
           PP.string file;
-          PP.indent @@ PP.vertical @@ List.map definitions ~f:(fun (_, (definition : Ast.Definition.Function.t)) -> Identifier.pp definition.function_name)
+          PP.indent @@ PP.vertical @@ List.map definitions ~f:(fun (_, (definition : MuSailIR.Fun.t)) -> Identifier.pp definition.identifier)
         ]
       in
       PP.vertical begin
         List.build_list (fun { add; addall; _ } ->
             add @@ PP.string "Files of the functions (preserve-file-structure)";
-            addall @@ List.map grouping.sail_files ~f:(fun (sail_file : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) -> describe (FileStructure.ModulePath.to_file ~directory:sail_files_directory sail_file.module_path) sail_file.items);
+            addall @@ List.map grouping.sail_files ~f:(fun (sail_file : (Sail.sail_definition * MuSailIR.Fun.t) FileStructure.sail_file) -> describe (FileStructure.ModulePath.to_file ~directory:sail_files_directory sail_file.module_path) sail_file.items);
             add @@ describe "<program>" grouping.assembly
           )
       end
@@ -271,24 +262,17 @@ let generate_files
   let pp_import_declarations : PP.t =
     PP.annotate [%here] @@ Coq.pp_imports [ declarations_identifier ]
   in
-  (* the bodies decide which foreign functions FunDeclKit (FunX) and ForeignKit contain *)
-  let printed_function_definitions : Ast.Definition.Function.t list =
-    List.map ~f:snd (List.concat_map grouping.sail_files ~f:(fun (sail_file : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) -> sail_file.items) @ grouping.assembly)
-  in
-  let* foreign_functions =
-    ForeignFunctions.used_by printed_function_definitions
-  in
   let* sail_file_bodies, assembly_bodies =
     begin
       let* sail_file_bodies : (FileStructure.ModulePath.t * string * PP.t list) list =
-        GC.map grouping.sail_files ~f:(fun ({ module_path; relative_path; items; path = _ } : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) ->
-            let* bodies = FunDefKit.pp_function_definitions items top_level_type_constraint_definitions
+        GC.map grouping.sail_files ~f:(fun ({ module_path; relative_path; items; path = _ } : (Sail.sail_definition * MuSailIR.Fun.t) FileStructure.sail_file) ->
+            let* bodies = FunDefKit.pp_function_definitions (List.map ~f:snd items)
             in
             GC.return (module_path, relative_path, bodies)
           )
       in
       let* assembly_bodies =
-        FunDefKit.pp_function_definitions grouping.assembly top_level_type_constraint_definitions
+        FunDefKit.pp_function_definitions (List.map ~f:snd grouping.assembly)
       in
       GC.return (sail_file_bodies, assembly_bodies)
     end
@@ -297,7 +281,7 @@ let generate_files
     let* program_prelude = generate_program_prelude ()
     and* function_declaration_kit =
       genblock [%here] "Function Declarations" begin
-        FunDeclKit.generate ~foreign_functions @@ Ast.Definition.Select.drop_sail_definitions function_definitions
+        FunDeclKit.generate ~foreign_functions:program.foreign_functions ~needs_hypothesis_support:program.needs_hypothesis_support program.declarations
       end
     in
     let declarations_module =
@@ -327,17 +311,16 @@ let generate_files
   let* assembly =
     let* program_prelude = generate_program_prelude ()
     and* fundef =
-      FunDefKit.pp_fundef_inductive_type ~qualifier @@ Ast.Definition.Select.drop_sail_definitions function_definitions
+      FunDefKit.pp_fundef_inductive_type ~qualifier program.declarations
     and* foreign_kit =
-      GC.pp_annotate [%here] @@ ForeignKit.pp_foreign_kit ~foreign_functions
-    and* signatures = GC.get_signatures
+      GC.pp_annotate [%here] @@ ForeignKit.pp_foreign_kit ~foreign_functions:program.foreign_functions
     in
     let requires =
       PP.vertical begin
         List.build_list (fun { add; _ } ->
             add @@ Coq.pp_require ~mode:(Some Coq.Export) [ declarations_library ];
             if not @@ List.is_empty grouping.sail_files
-            then add @@ Coq.pp_require (List.map grouping.sail_files ~f:(fun ({ module_path; path = _; relative_path = _; items = _ } : (Sail.sail_definition * Ast.Definition.Function.t) FileStructure.sail_file) -> FileStructure.ModulePath.to_library ~directory:sail_files_directory module_path))
+            then add @@ Coq.pp_require (List.map grouping.sail_files ~f:(fun ({ module_path; path = _; relative_path = _; items = _ } : (Sail.sail_definition * MuSailIR.Fun.t) FileStructure.sail_file) -> FileStructure.ModulePath.to_library ~directory:sail_files_directory module_path))
           )
       end
     and program_module =
@@ -351,7 +334,7 @@ let generate_files
             PP.annotate [%here] @@ fundef;
             PP.annotate [%here] @@ Coq.pp_sentence @@ PP.string @@ "Include DefaultRegStoreKit " ^ base_identifier;
             PP.annotate [%here] @@ foreign_kit;
-            PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~qualifier ~signatures function_definitions;
+            PP.annotate [%here] @@ pp_program_mixin_and_call_graph ~qualifier program.specialised_functions;
           ]
         end
     in

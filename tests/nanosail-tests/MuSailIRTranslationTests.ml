@@ -78,6 +78,8 @@ let context : Translation.context = {
     );
   bound_type_level_identifiers = None;
   inline_abbreviations = None;
+  signatures = Ast.Signatures.of_functions [];
+  numeric_abbreviations = Ast.Identifier.Map.empty;
 }
 
 let test (description : string) (expression : Expression.t) (expected : Exp.t) =
@@ -96,7 +98,7 @@ let test_values =
 
     test "an enum value has its type: exp_val (ty.enum E) A"
       (Value (Enum { type_identifier = id "E"; constructor_identifier = id "A" }))
-      (Value { typ = Enum (id "E"); value = Enum { type_identifier = id "E"; constructor_identifier = id "A" } });
+      (Value { typ = Enum (id "E"); value = Enum { constructor = id "A" } });
 
     test "a bitvector value cannot be translated: a hole" (Value (Bitvector [ true ])) (Hole { message = None });
   ]
@@ -590,6 +592,126 @@ let test_foreign_calls_agree =
   ]
 
 
+
+(*
+   The module layer: value definitions, registers, type definitions, foreign functions and function
+   declarations, all outside any function body.
+*)
+let test_module_layer =
+  let module Ty      = Nanosail.MuSailIR.Ty in
+  let module Val     = Nanosail.MuSailIR.Val in
+  let module Reg     = Nanosail.MuSailIR.Reg in
+  let module TypeDef = Nanosail.MuSailIR.TypeDef in
+  let module Foreign = Nanosail.MuSailIR.Foreign in
+  let module Fun     = Nanosail.MuSailIR.Fun in
+  let kid_n = id "kid__n"
+  in
+  let constant (value : int) : Ast.Numeric.Expression.t = Constant (Z.of_int value)
+  in
+  (* bits(8 * 'n / 8): simplified to bits('n) in a type *)
+  let eight_n_over_eight : Ast.Numeric.Expression.t =
+    BinaryOperation (Div, BinaryOperation (Mul, constant 8, Var kid_n), constant 8)
+  in
+  let quantifier_n : Ast.TypeQuantifier.t = TypeQuantifier [ (kid_n, Int) ]
+  in
+  let test_value_definition (description : string) (definition : Ast.Definition.Value.t) (expected : (Val.definition, string) Result.t) =
+    description >:: fun _ -> begin
+        let printer (result : (Val.definition, string) Result.t) : string =
+          match result with
+          | Ok definition -> Val.definition_to_string definition
+          | Error message -> "Error " ^ message
+        and cmp (result : (Val.definition, string) Result.t) (result' : (Val.definition, string) Result.t) : bool =
+          Result.equal Val.equal_definition String.equal result result'
+        in
+        assert_equal ~printer ~cmp expected (Translation.of_value_definition ~context definition)
+      end
+  in
+  let test_register (description : string) (register : Ast.Definition.Register.t) (expected : Reg.t) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Reg.to_string ~cmp:Reg.equal expected (Translation.of_register ~context register)
+      end
+  in
+  let test_type_definition (description : string) (definition : Ast.Definition.Type.t) (expected : TypeDef.t) =
+    description >:: fun _ -> begin
+        assert_equal ~cmp:TypeDef.equal expected (Translation.of_type_definition ~context definition)
+      end
+  in
+  "module layer" >::: [
+    test_value_definition "let limit = 0b1011 is a bitvector of size 4 and value 11"
+      { identifier = id "limit"; value = Bitvector [ true; false; true; true ] }
+      (Ok { identifier = id "limit"; typ = Bitvector (Size (constant 4)); value = Bitvector { size = 4; value = Z.of_int 11 } });
+
+    test_value_definition "let width = 64 is renamed, as the type width exists"
+      { identifier = id "width"; value = Int (Z.of_int 64) }
+      (Ok { identifier = id "width_value"; typ = Int; value = Int (Z.of_int 64) });
+
+    test_value_definition "let size = 1 cannot be named: there are two types size"
+      { identifier = id "size"; value = Int Z.one }
+      (Error "expected exactly one matching definition");
+
+    test_register "register r : bits(8 * 'n / 8) = 0b1: the type is simplified, the value translated"
+      { identifier = id "r"; typ = Bitvector eight_n_over_eight; initial_value = Specified (Bitvector [ true ]) }
+      { identifier = id "r"; typ = Bitvector (Size (Var kid_n)); initial_value = Specified (Bitvector { size = 1; value = Z.one }) };
+
+    test_register "register flag : bool, without an initial value"
+      { identifier = id "flag"; typ = Bool; initial_value = NoneSpecified }
+      { identifier = id "flag"; typ = Bool; initial_value = NoneSpecified };
+
+    test_type_definition "struct R('n) = { f : bits(8 * 'n / 8) }: the field's type is simplified"
+      (Record { identifier = id "R"; type_quantifier = quantifier_n; fields = [ (id "f", Bitvector eight_n_over_eight) ] })
+      (Record { identifier = id "R"; type_quantifier = quantifier_n; fields = [ (id "f", Bitvector (Size (Var kid_n))) ] });
+
+    test_type_definition "union U('n) = { A : bits('n), B : (int, bool) }"
+      (Variant { identifier = id "U"; type_quantifier = quantifier_n; constructors = [ (id "A", [ Bitvector (Var kid_n) ]); (id "B", [ Int None; Bool ]) ] })
+      (Variant { identifier = id "U"; type_quantifier = quantifier_n; constructors = [ (id "A", [ Bitvector (Size (Var kid_n)) ]); (id "B", [ Int; Bool ]) ] });
+
+    test_type_definition "type double : Int = 8 * 4 is not simplified: Rocq defines it as written"
+      (Abbreviation { identifier = id "double"; abbreviation = NumericExpression (TypeQuantifier [], BinaryOperation (Mul, constant 8, constant 4)) })
+      (Abbreviation { identifier = id "double"; abbreviation = NumericExpression (TypeQuantifier [], Size (BinaryOperation (Mul, constant 8, constant 4))) });
+
+    test_type_definition "type word = bits(8 * 4 / 1) is an alias of ty.bvec 32"
+      (Abbreviation { identifier = id "word"; abbreviation = Alias (TypeQuantifier [], Bitvector (BinaryOperation (Div, BinaryOperation (Mul, constant 8, constant 4), constant 1))) })
+      (Abbreviation { identifier = id "word"; abbreviation = Alias (TypeQuantifier [], Bitvector (Size (constant 32))) });
+
+    "the extern access becomes a foreign function with muSail types" >:: (fun _ -> begin
+        let extern = Identifier.Map.find_exn context.externs.by_name (id "access")
+        in
+        let foreign : Foreign.t = Translation.of_extern ~context extern
+        in
+        assert_equal ~printer:Fn.id "access" (Identifier.to_string foreign.identifier);
+        assert_equal ~printer:(fun types -> String.concat ~sep:", " @@ List.map ~f:Ty.to_string types) ~cmp:(List.equal Ty.equal) [ Bitvector (Size (constant 4)); Int ] foreign.parameter_types;
+        assert_equal ~printer:Ty.to_string ~cmp:Ty.equal (Bitvector (Size (constant 1))) foreign.result_type;
+        assert_bool "pure" foreign.pure
+      end);
+
+    "val f : forall 'n. bits(8 * 'n / 8) -> bool declares f with kid__n and simplified types" >:: (fun _ -> begin
+        let f : Ast.Definition.Function.t =
+          {
+            function_name    = id "f";
+            function_type    = { parameters = [ (id "x", Bitvector eight_n_over_eight) ]; return_type = Bool };
+            function_body    = Expression (Value (Bool true));
+            polymorphic      = false;
+            monomorphs       = [];
+            type_constraints = [];
+          }
+        in
+        let context = { context with signatures = Ast.Signatures.of_functions [ f ] }
+        in
+        let declaration = Translation.of_function_declaration ~context f
+        and expected : Fun.declaration =
+          {
+            identifier  = id "f";
+            signature   = Ast.Signatures.find context.signatures f;
+            parameters  = [ (id "x", Bitvector (Size (Var kid_n))) ];
+            result_type = Bool;
+          }
+        in
+        assert_equal ~printer:Fun.declaration_to_string ~cmp:Fun.equal_declaration expected declaration;
+        assert_equal ~printer:(fun ids -> String.concat ~sep:", " @@ List.map ~f:Identifier.to_string ids) ~cmp:(List.equal Identifier.equal)
+          [ kid_n ] (List.map ~f:fst declaration.signature.parameters)
+      end);
+  ]
+
 let test_suite =
   "MuSailIR.Translation" >::: [
     test_values;
@@ -605,4 +727,5 @@ let test_suite =
     test_specialize;
     test_statements;
     test_foreign_calls_agree;
+    test_module_layer;
   ]

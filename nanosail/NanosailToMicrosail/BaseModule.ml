@@ -70,11 +70,11 @@ let pp_open_string_scope () : PP.t GC.t =
 
      Notation "'ty.ID' param1 param2" := expression.
 *)
-let pp_alias_notations (pairs : (Sail.sail_definition * (Ast.Identifier.t * (Ast.TypeQuantifier.t * Ast.Type.t))) list) : PP.t GC.t =
+let pp_alias_notations (pairs : (Sail.sail_definition * (Ast.Identifier.t * (Ast.TypeQuantifier.t * MuSailIR.Ty.t))) list) : PP.t GC.t =
   GC.generation_block [%here] "Alias Notations" begin
     let pp_alias_notation
         (sail_definition : Sail.sail_definition                                  )
-        (triple          : Ast.Identifier.t * (Ast.TypeQuantifier.t * Ast.Type.t)) : PP.t GC.t
+        (triple          : Ast.Identifier.t * (Ast.TypeQuantifier.t * MuSailIR.Ty.t)) : PP.t GC.t
       =
       let id, (type_quantifier, typ) = triple
       in
@@ -107,7 +107,7 @@ let pp_alias_notations (pairs : (Sail.sail_definition * (Ast.Identifier.t * (Ast
         *)
         let* expression =
           GC.pp_annotate [%here] begin
-            Type.pp_type typ
+            Type.pp_ty typ
           end
         in
         (*
@@ -206,7 +206,7 @@ let pp_denote_function
         end.
 
  *)
-let pp_enum_denote (enum_definitions : Ast.Definition.Type.Enum.t list) : PP.t GC.t =
+let pp_enum_denote (enum_definitions : MuSailIR.TypeDef.Enum.t list) : PP.t GC.t =
   GC.generation_block [%here] "Enum Denote" begin
     let denotations =
       let regname_denotation =
@@ -246,10 +246,10 @@ let pp_enum_denote (enum_definitions : Ast.Definition.Type.Enum.t list) : PP.t G
        end.
 
  *)
-let pp_union_denote (variant_definitions : Ast.Definition.Type.Variant.t list) : PP.t GC.t =
+let pp_union_denote (variant_definitions : MuSailIR.TypeDef.Variant.t list) : PP.t GC.t =
   GC.generation_block [%here] "Union Denote" begin
     let denotations =
-      let denotation_pair_for (variant_definition : Ast.Definition.Type.Variant.t) =
+      let denotation_pair_for (variant_definition : MuSailIR.TypeDef.Variant.t) =
         (
           PP.annotate [%here] @@ Types.Variants.tag_pattern variant_definition,
           PP.annotate [%here] @@ Types.Variants.denoted_type variant_definition
@@ -275,10 +275,10 @@ let pp_union_denote (variant_definitions : Ast.Definition.Type.Variant.t list) :
        end.
 
  *)
-let pp_record_denote (record_definitions : Ast.Definition.Type.Record.t list) : PP.t GC.t =
+let pp_record_denote (record_definitions : MuSailIR.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Denote" begin
     let denotations =
-      let denotation_pair_for (record_definition : Ast.Definition.Type.Record.t) =
+      let denotation_pair_for (record_definition : MuSailIR.TypeDef.Record.t) =
         (
           Types.Records.tag_pattern record_definition,
           Types.Records.denoted_type record_definition
@@ -330,10 +330,10 @@ let pp_typedenotekit () : PP.t GC.t =
        end.
 
  *)
-let pp_union_constructor (variant_definitions : Ast.Definition.Type.Variant.t list) : PP.t GC.t =
+let pp_union_constructor (variant_definitions : MuSailIR.TypeDef.Variant.t list) : PP.t GC.t =
   GC.generation_block [%here] "Union Constructor" begin
     let denotations =
-      let denotation_pair_for (variant_definition : Ast.Definition.Type.Variant.t) =
+      let denotation_pair_for (variant_definition : MuSailIR.TypeDef.Variant.t) =
         (
           Types.Variants.tag_pattern variant_definition,
           Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
@@ -387,7 +387,7 @@ let pp_union_constructor (variant_definitions : Ast.Definition.Type.Variant.t li
        end.
 
  *)
-let pp_union_constructor_type (variant_definitions : Ast.Definition.Type.Variant.t list) : PP.t GC.t =
+let pp_union_constructor_type (variant_definitions : MuSailIR.TypeDef.Variant.t list) : PP.t GC.t =
   GC.generation_block [%here] "Union Constructor Type" begin
     let identifier  = PP.annotate [%here] @@ PP.string "union_constructor_type"
     and parameters  = [
@@ -403,17 +403,17 @@ let pp_union_constructor_type (variant_definitions : Ast.Definition.Type.Variant
       let matched_expression = PP.annotate [%here] @@ PP.string "u"
       in
       let* cases =
-        let pp_variant_case (variant_definition : Ast.Definition.Type.Variant.t) =
+        let pp_variant_case (variant_definition : MuSailIR.TypeDef.Variant.t) =
           let* match_constructor_cases =
             let* constructor_cases =
-              let pp_constructor_case (constructor : Ast.Definition.Type.Variant.constructor) =
+              let pp_constructor_case (constructor : MuSailIR.TypeDef.Variant.constructor) =
                 let (constructor_identifier, constructor_field_types) = constructor
                 in
                 let pp_constructor_tag =
                   PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier
                 in
                 let* pp_constructor_field_types : PP.t =
-                  GC.pp_annotate [%here] @@ Type.pp_type @@ Ast.ConstructorFields.packed_type constructor_field_types
+                  GC.pp_annotate [%here] @@ Type.pp_ty @@ MuSailIR.TypeDef.packed_type constructor_field_types
                 in
                 GC.return @@ (pp_constructor_tag, pp_constructor_field_types)
               in
@@ -476,11 +476,11 @@ let pp_eqdec_and_finite_instances () : PP.t GC.t =
 (* Helper function for pp_union_fold and pp_union_unfold *)
 let pp_match_variant_constructors
     ~(matched_identifier       : Ast.Identifier.t                                        )
-    ~(variant_definitions      : Ast.Definition.Type.Variant.t list                      )
-    ~(constructor_case_handler : Ast.Identifier.t * Ast.Type.t list -> (PP.t * PP.t) GC.t) : PP.t GC.t
+    ~(variant_definitions      : MuSailIR.TypeDef.Variant.t list                      )
+    ~(constructor_case_handler : MuSailIR.TypeDef.Variant.constructor -> (PP.t * PP.t) GC.t) : PP.t GC.t
   =
   GC.generation_block [%here] "pp_match_variant_constructors" begin
-      let variant_case_handler (variant_definition : Ast.Definition.Type.Variant.t) : (PP.t * PP.t) GC.t =
+      let variant_case_handler (variant_definition : MuSailIR.TypeDef.Variant.t) : (PP.t * PP.t) GC.t =
         let parameter_identifier = Ast.Identifier.mk "Kv"
         in
         let pattern =
@@ -538,7 +538,7 @@ let pp_match_variant_constructors
        end.
 
  *)
-let pp_union_fold (variant_definitions : Ast.Definition.Type.Variant.t list) : PP.t GC.t =
+let pp_union_fold (variant_definitions : MuSailIR.TypeDef.Variant.t list) : PP.t GC.t =
   GC.generation_block [%here] "Union Fold" begin
     let result =
       let identifier = PP.annotate [%here] @@ PP.string "union_fold"
@@ -553,7 +553,7 @@ let pp_union_fold (variant_definitions : Ast.Definition.Type.Variant.t list) : P
       let* contents =
         let matched_identifier = Ast.Identifier.mk "U"
         in
-        let constructor_case_handler (variant_constructor : Ast.Definition.Type.Variant.constructor) : (PP.t * PP.t) GC.t =
+        let constructor_case_handler (variant_constructor : MuSailIR.TypeDef.Variant.constructor) : (PP.t * PP.t) GC.t =
           let (constructor_identifier, constructor_field_types) = variant_constructor
           in
           let field_variables =
@@ -633,7 +633,7 @@ let pp_union_fold (variant_definitions : Ast.Definition.Type.Variant.t list) : P
        end.
 
 *)
-let pp_union_unfold (variant_definitions : Ast.Definition.Type.Variant.t list) : PP.t GC.t =
+let pp_union_unfold (variant_definitions : MuSailIR.TypeDef.Variant.t list) : PP.t GC.t =
   GC.generation_block [%here] "Union Unfold" begin
     let result =
       let identifier = PP.annotate [%here] @@ PP.string "union_unfold"
@@ -705,7 +705,7 @@ let pp_union_unfold (variant_definitions : Ast.Definition.Type.Variant.t list) :
        end.
 
  *)
-let pp_record_field_type (record_definitions : Ast.Definition.Type.Record.t list) : PP.t GC.t =
+let pp_record_field_type (record_definitions : MuSailIR.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Field Type" begin
     let result =
       let matched_identifier = Ast.Identifier.mk "R"
@@ -721,7 +721,7 @@ let pp_record_field_type (record_definitions : Ast.Definition.Type.Record.t list
       and result_type = Some (PP.annotate [%here] @@ PP.string "NCtx string Ty")
       in
       let* contents =
-        let record_case_handler (record_definition : Ast.Definition.Type.Record.t) : (PP.t * PP.t) GC.t =
+        let record_case_handler (record_definition : MuSailIR.TypeDef.Record.t) : (PP.t * PP.t) GC.t =
           let pattern =
             PP.annotate [%here] @@ Types.Records.tag_pattern record_definition
           in
@@ -729,7 +729,7 @@ let pp_record_field_type (record_definitions : Ast.Definition.Type.Record.t list
             let pp_field (field_identifier, field_type) =
               let id = PP.annotate [%here] @@ Identifier.pp field_identifier
               in
-              let* t = GC.pp_annotate [%here] @@ Type.pp_type field_type
+              let* t = GC.pp_annotate [%here] @@ Type.pp_ty field_type
               in
               GC.return @@ PP.(annotate [%here] @@ separate_horizontally ~separator:space [ surround dquotes id; string "::"; t ])
             in
@@ -764,7 +764,7 @@ let pp_record_field_type (record_definitions : Ast.Definition.Type.Record.t list
        end%exp.
 
  *)
-let pp_record_fold (record_definitions : Ast.Definition.Type.Record.t list) : PP.t GC.t =
+let pp_record_fold (record_definitions : MuSailIR.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Fold" begin
     let result =
       let scope =
@@ -792,7 +792,7 @@ let pp_record_fold (record_definitions : Ast.Definition.Type.Record.t list) : PP
         Some (PP.annotate [%here] @@ Coq.pp_function_type [ parameter_type ] result_type)
       in
       let* contents =
-        let record_case_handler (record_definition : Ast.Definition.Type.Record.t) : (PP.t * PP.t) GC.t =
+        let record_case_handler (record_definition : MuSailIR.TypeDef.Record.t) : (PP.t * PP.t) GC.t =
           let pattern =
             PP.annotate [%here] @@ Types.Records.tag_pattern record_definition
           and expression =
@@ -841,7 +841,7 @@ let pp_record_fold (record_definitions : Ast.Definition.Type.Record.t list) : PP
    The projections are prefixed with the record name (see Identifier.record_field_projection_name).
 
 *)
-let pp_record_unfold (record_definitions : Ast.Definition.Type.Record.t list) : PP.t GC.t =
+let pp_record_unfold (record_definitions : MuSailIR.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Unfold" begin
     let result =
       let scope = Some "env"
@@ -868,7 +868,7 @@ let pp_record_unfold (record_definitions : Ast.Definition.Type.Record.t list) : 
         Some (PP.annotate [%here] @@ Coq.pp_function_type [ parameter_type ] return_type)
       in
       let* contents =
-        let record_case_handler (record_definition : Ast.Definition.Type.Record.t) : (PP.t * PP.t) GC.t =
+        let record_case_handler (record_definition : MuSailIR.TypeDef.Record.t) : (PP.t * PP.t) GC.t =
           let pattern =
             Types.Records.tag_pattern record_definition
           in
@@ -879,7 +879,7 @@ let pp_record_unfold (record_definitions : Ast.Definition.Type.Record.t list) : 
               let* bindings =
                 let make_binding (field_identifier, field_type) =
                   let* pp_field_type =
-                    GC.pp_annotate [%here] @@ Type.pp_type field_type
+                    GC.pp_annotate [%here] @@ Type.pp_ty field_type
                   in
                   GC.return @@ PP.separate_horizontally ~separator:PP.space [
                       PP.string "►";
@@ -1025,9 +1025,9 @@ let pp_varkit_instance () : PP.t GC.t =
   End RegDeclKit.
 
 *)
-let pp_regdeclkit register_definitions : PP.t GC.t =
+let pp_regdeclkit (registers : MuSailIR.Reg.t list) : PP.t GC.t =
   GC.generation_block [%here] "RegDeclKit" begin
-    Registers.pp_regdeclkit register_definitions
+    Registers.pp_regdeclkit registers
   end
 
 
@@ -1071,17 +1071,18 @@ let pp_include_mixin () : PP.t GC.t =
   end
 
 
-let pp_base_module (definitions : (Sail.sail_definition * Ast.Definition.t) list) : PP.t GC.t =
-  let enum_definitions : Ast.Definition.Type.Enum.t list =
-    Ast.Definition.Select.(select (without_sail_definition @@ type_definition of_enum) definitions)
-  and variant_definitions : Ast.Definition.Type.Variant.t list =
-    Ast.Definition.Select.(select (without_sail_definition @@ type_definition of_variant) definitions)
-  and record_definitions : Ast.Definition.Type.Record.t list =
-    Ast.Definition.Select.(select (without_sail_definition @@ type_definition of_record) definitions)
-  and alias_definitions : (Sail.sail_definition * (Ast.Identifier.t * (Ast.TypeQuantifier.t * Ast.Type.t))) list =
-    Ast.Definition.Select.(select (with_sail_definition (type_definition @@ of_abbreviation @@ of_alias)) definitions)
-  and register_definitions : (Sail.sail_definition * Ast.Definition.Register.t) list =
-    Ast.Definition.Select.(select (with_sail_definition register_definition) definitions)
+let pp_base_module
+    ~(registers        : MuSailIR.Reg.t list                                     )
+    (type_definitions  : (Sail.sail_definition * MuSailIR.TypeDef.t) list) : PP.t GC.t
+  =
+  let enum_definitions : MuSailIR.TypeDef.Enum.t list =
+    List.map ~f:snd @@ MuSailIR.TypeDef.enums type_definitions
+  and variant_definitions : MuSailIR.TypeDef.Variant.t list =
+    List.map ~f:snd @@ MuSailIR.TypeDef.variants type_definitions
+  and record_definitions : MuSailIR.TypeDef.Record.t list =
+    List.map ~f:snd @@ MuSailIR.TypeDef.records type_definitions
+  and alias_definitions : (Sail.sail_definition * (Ast.Identifier.t * (Ast.TypeQuantifier.t * MuSailIR.Ty.t))) list =
+    MuSailIR.TypeDef.aliases type_definitions
   in
   begin
     let base_module_name = Configuration.(get base_name)
@@ -1109,7 +1110,7 @@ let pp_base_module (definitions : (Sail.sail_definition * Ast.Definition.t) list
         pp_typedefkit_instance ();
         pp_canonicals ();
         pp_varkit_instance ();
-        pp_regdeclkit register_definitions;
+        pp_regdeclkit registers;
         pp_memory_model ();
         pp_include_mixin ();
       ]

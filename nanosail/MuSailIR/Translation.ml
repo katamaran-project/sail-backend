@@ -42,71 +42,100 @@ type context = {
   bound_type_level_identifiers : Identifier.Set.t option;
   (* the numeric type abbreviations to inline into sizes (see Ast.Sizes.inline); None if they are not inlined *)
   inline_abbreviations : Ast.Sizes.abbreviations option;
+  (* the signatures of the program's functions (see Ast.Signatures) *)
+  signatures : Ast.Signatures.t;
+  (* the program's numeric type abbreviations, whether or not they are inlined *)
+  numeric_abbreviations : Ast.Sizes.abbreviations;
 }
 
 
-(* The one definition the selector selects, None if there is none *)
+(* Definitions grouped by their name, so that a lookup does not walk the program *)
+let group_by_name
+    (name        : 'a -> Identifier.t)
+    (definitions : 'a list           ) : 'a list Identifier.Map.t
+  =
+  Base.Map.of_alist_multi (module Identifier) @@ List.map definitions ~f:(fun definition -> (name definition, definition))
+
+
+(* The one definition of the name, None if there is none *)
 let unique_definition
-    (program  : Ast.Program.t                                                         )
-    (selector : (Sail.sail_definition * Ast.Definition.t, 'a) Ast.Definition.Select.selector) : ('a option, string) Result.t
+    (definitions : 'a list Identifier.Map.t)
+    (identifier  : Identifier.t            ) : ('a option, string) Result.t
   =
-  match Ast.Definition.Select.select selector program.definitions with
-  | [ definition ] -> Ok (Some definition)
-  | []             -> Ok None
-  | _ :: _ :: _    -> Error "expected exactly one matching definition"
+  match Map.find definitions identifier with
+  | None
+  | Some []                -> Ok None
+  | Some [ definition ]    -> Ok (Some definition)
+  | Some (_ :: _ :: _)     -> Error "expected exactly one matching definition"
 
 
-(* The union_parameters of a program: those of its one definition of the union *)
-let union_parameters_of_program (program : Ast.Program.t) (identifier : Identifier.t) : (Identifier.t list, string) Result.t =
-  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_variant_named identifier) with
-  | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters definition.type_quantifier)
-  | Ok None              -> Ok []
-  | Error message        -> Error message
-
-
-(* The record_parameters of a program: those of its one definition of the record *)
-let record_parameters_of_program (program : Ast.Program.t) (identifier : Identifier.t) : (Identifier.t list, string) Result.t =
-  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ type_definition @@ of_record_named identifier) with
-  | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters definition.type_quantifier)
-  | Ok None              -> Ok []
-  | Error message        -> Error message
-
-
-(* The signature of the function definition: the one in the table, or else computed afresh *)
-let signature_of_definition (signatures : Ast.Signatures.t) (definition : Ast.Definition.Function.t) : Ast.TypeLevelParameters.signature =
-  match Ast.Signatures.lookup signatures definition with
-  | Some signature -> signature
-  | None           -> Ast.TypeLevelParameters.of_function definition
-
-
-(* The named_size_arguments of a program, with the signatures of its functions (see Ast.Signatures) *)
-let named_size_arguments_of_program
-    (program    : Ast.Program.t        )
-    (signatures : Ast.Signatures.t     )
-    ~(bound     : Identifier.Set.t option)
-    (identifier : Identifier.t         )
-    (arguments  : Ast.Expression.t list) : (Ast.NamedSizeArguments.t list, string) Result.t
+(*
+   The context of a program, outside any function (bound_type_level_identifiers is None). Each fact is
+   computed once, here; the numeric type abbreviations are inlined into sizes if inline_abbreviations.
+*)
+let context_of_program
+    ~(inline_abbreviations : bool         )
+    (program               : Ast.Program.t) : context
   =
-  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ function_definition_named identifier) with
-  | Ok (Some definition) -> Ok (Ast.NamedSizeArguments.of_call definition (signature_of_definition signatures definition) arguments ~bound)
-  | Ok None              -> Ok []
-  | Error message        -> Error message
-
-
-(* The result_type_is_ambiguous of a program, with the signatures of its functions (see Ast.Signatures) *)
-let result_type_is_ambiguous_of_program
-    (program    : Ast.Program.t   )
-    (signatures : Ast.Signatures.t)
-    (identifier : Identifier.t    ) : (bool, string) Result.t
-  =
-  match unique_definition program Ast.Definition.Select.(without_sail_definition @@ function_definition_named identifier) with
-  | Ok (Some definition) -> begin
-      let signature = signature_of_definition signatures definition
-      in
-      Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
-    end
-  | Ok None              -> Ok false
-  | Error message        -> Error message
+  let select selector =
+    Ast.Definition.Select.(select (without_sail_definition selector) program.definitions)
+  in
+  let variants : Ast.Definition.Type.Variant.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Type.Variant.t) -> definition.identifier) @@ select Ast.Definition.Select.(type_definition of_variant)
+  and records : Ast.Definition.Type.Record.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Type.Record.t) -> definition.identifier) @@ select Ast.Definition.Select.(type_definition of_record)
+  and functions : Ast.Definition.Function.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Function.t) -> definition.function_name) @@ select Ast.Definition.Select.function_definition
+  and signatures : Ast.Signatures.t =
+    Ast.Signatures.of_program program
+  in
+  let family_parameters (type definition)
+      (definitions     : definition list Identifier.Map.t)
+      (type_quantifier : definition -> Ast.TypeQuantifier.t)
+      (identifier      : Identifier.t            ) : (Identifier.t list, string) Result.t
+    =
+    match unique_definition definitions identifier with
+    | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters @@ type_quantifier definition)
+    | Ok None              -> Ok []
+    | Error message        -> Error message
+  in
+  let named_size_arguments
+      ~(bound     : Identifier.Set.t option)
+      (identifier : Identifier.t         )
+      (arguments  : Ast.Expression.t list) : (Ast.NamedSizeArguments.t list, string) Result.t
+    =
+    match unique_definition functions identifier with
+    | Ok (Some definition) -> Ok (Ast.NamedSizeArguments.of_call definition (Ast.Signatures.find signatures definition) arguments ~bound)
+    | Ok None              -> Ok []
+    | Error message        -> Error message
+  in
+  let result_type_is_ambiguous (identifier : Identifier.t) : (bool, string) Result.t =
+    match unique_definition functions identifier with
+    | Ok (Some definition) -> begin
+        let signature = Ast.Signatures.find signatures definition
+        in
+        Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
+      end
+    | Ok None              -> Ok false
+    | Error message        -> Error message
+  in
+  let numeric_abbreviations : Ast.Sizes.abbreviations =
+    Ast.Sizes.abbreviations_of_program program
+  in
+  {
+    value_names                  = Ast.ValueNames.of_program program;
+    union_parameters             = family_parameters variants (fun (definition : Ast.Definition.Type.Variant.t) -> definition.type_quantifier);
+    record_parameters            = family_parameters records  (fun (definition : Ast.Definition.Type.Record.t ) -> definition.type_quantifier);
+    result_type_is_ambiguous;
+    top_level_integers           = Ast.CompileTimeIntegers.top_level_of_program program;
+    top_level_strings            = Ast.CompileTimeStrings.top_level_of_program program;
+    externs                      = Ast.Extern.table_of_program program;
+    named_size_arguments;
+    bound_type_level_identifiers = None;
+    inline_abbreviations         = if inline_abbreviations then Some numeric_abbreviations else None;
+    signatures;
+    numeric_abbreviations;
+  }
 
 
 (*
@@ -215,13 +244,29 @@ let binary_operator (operator : Ast.BinaryOperator.t) : Exp.binary_operator =
   | Append                                -> Append
 
 
+(* A value as Katamaran's Val σ (see Val) *)
+let rec val_of_value (value : Ast.Value.t) : Val.t =
+  match value with
+  | Unit                                                       -> Unit
+  | Bool value                                                 -> Bool value
+  | Int value                                                  -> Int value
+  | String value                                               -> String value
+  | Bit value                                                  -> Bit value
+  | Bitvector bits                                             -> Bitvector { size = List.length bits; value = Util.convert_bits_to_z bits }
+  | Prod (_, _)                                                -> Hole
+  | Record { type_identifier; fields }                         -> Record { type_identifier; fields = List.map fields ~f:(fun (field, value) -> (field, val_of_value value)) }
+  | Enum { type_identifier = _; constructor_identifier }       -> Enum { constructor = constructor_identifier }
+  | Union { type_identifier = _; constructor_identifier; fields } -> Union { constructor = constructor_identifier; fields = List.map ~f:val_of_value fields }
+  | Sum { side; left_type = _; right_type = _; value }         -> Injection { side; value = val_of_value value }
+
+
 (*
    A value: the literals of muSail (exp_true, exp_int 4%Z, ...), or exp_val with the value's type for the
    others. A bitvector value cannot occur (a bitvector literal is an Expression.Bitvector): a hole.
 *)
 let of_value ~(context : context) (value : Ast.Value.t) : Exp.t =
   let with_type (value : Ast.Value.t) : Exp.t =
-    Value { typ = of_type ~context @@ Ast.Value.type_of_value value; value }
+    Value { typ = of_type ~context @@ Ast.Value.type_of_value value; value = val_of_value value }
   in
   match value with
   | Bool value   -> Bool value
@@ -683,3 +728,284 @@ and of_match
         when_right = translate ~binders:[ right_binder ] when_right;
       }
     end
+
+
+(*
+   The declaration of a function (a Fun constructor), with its types decided in the context: outside any
+   function for the Fun constructors, inside the function for its definition (see of_function_instance).
+*)
+let of_function_declaration
+    ~(context            : context                  )
+    (function_definition : Ast.Definition.Function.t) : Fun.declaration
+  =
+  {
+    identifier  = function_definition.function_name;
+    signature   = Ast.Signatures.find context.signatures function_definition;
+    parameters  = List.map function_definition.function_type.parameters ~f:(fun (identifier, typ) -> (identifier, of_type ~context typ));
+    result_type = of_type ~context function_definition.function_type.return_type;
+  }
+
+
+(* The context inside the function: with the size variables of its signature bound *)
+let inside_function
+    ~(context            : context                  )
+    (function_definition : Ast.Definition.Function.t) : context
+  =
+  let signature = Ast.Signatures.find context.signatures function_definition
+  in
+  { context with bound_type_level_identifiers = Some (Identifier.Set.of_list @@ List.map ~f:fst signature.parameters) }
+
+
+(*
+   One concrete instance of a function (see Ast.Definition.Function.concrete_instances) with its type
+   constraint, if it has one; sail_definition is the Sail definition of the function.
+*)
+let of_function_instance
+    ~(context         : context                                                               )
+    ~(sail_definition : Sail.sail_definition                                                  )
+    (instance         : Ast.Definition.Function.t                                             )
+    (type_constraint  : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : Fun.definition
+  =
+  let context = inside_function ~context instance
+  in
+  {
+    declaration = of_function_declaration ~context instance;
+    body        = of_statement ~context ~scope:Identifier.Map.empty instance.function_body;
+    originals   = List.append (Option.to_list @@ Option.map type_constraint ~f:fst) [ sail_definition ];
+    ast_dump    = lazy begin
+        List.append
+          (Option.to_list @@ Option.map type_constraint ~f:(fun (_, constraint_) -> ("Top Level Type Constraint", Ast.Definition.TopLevelTypeConstraint.to_fexpr constraint_)))
+          [ ("AST", Ast.Definition.Function.to_fexpr instance) ]
+      end;
+  }
+
+
+(*
+   A Sail function, with the type constraints of the program (val f : ...): its own body, or those of its
+   monomorphs, each with the monomorph of its type constraint
+*)
+let of_function
+    ~(context                               : context                                                             )
+    ~(top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list)
+    ((sail_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t                     ) : Fun.t
+  =
+  let type_constraint =
+    Ast.Definition.TopLevelTypeConstraint.find_for_function function_definition.function_name top_level_type_constraint_definitions
+  in
+  {
+    identifier = function_definition.function_name;
+    original   = sail_definition;
+    instances  =
+      List.map
+        (Ast.Definition.TopLevelTypeConstraint.for_concrete_instances function_definition type_constraint)
+        ~f:(fun (instance, type_constraint) -> of_function_instance ~context ~sail_definition instance type_constraint);
+  }
+
+
+(* The declarations of the concrete instances of the functions, outside any function (the Fun constructors) *)
+let function_declarations
+    ~(context             : context                       )
+    (function_definitions : Ast.Definition.Function.t list) : Fun.declaration list
+  =
+  List.map ~f:(of_function_declaration ~context) @@ List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances
+
+
+(* Whether some function has a hypothesis or a specialised branch (see Ast.TypeLevelParameters.needs_hypothesis_support) *)
+let needs_hypothesis_support
+    ~(context             : context                       )
+    (function_definitions : Ast.Definition.Function.t list) : bool
+  =
+  Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Ast.Signatures.find context.signatures) function_definitions
+
+
+(*
+   The default semantics of the externs of Sail's library with a well-known meaning, by binding key
+   (see Ast.Extern.binding_key). The terms refer to the arguments as arg1, arg2, ...; see Configuration's
+   foreign-function-semantics. Some of these externs become muSail operations when their arguments allow it
+   (see of_call); the semantics covers the other calls.
+*)
+let default_semantics (extern : Ast.Extern.t) : Configuration.ForeignFunctionSemantics.t =
+  let given (term : string) : Configuration.ForeignFunctionSemantics.t = Given term
+  in
+  match Ast.Extern.binding_key extern with
+  (* Euclidean division and modulus: 0 <= emod_int a b < |b| *)
+  | "emod_int"             -> given "Z.modulo arg1 (Z.abs arg2)"
+  | "ediv_int"             -> given "(Z.sgn arg2 * Z.div arg1 (Z.abs arg2))%Z"
+  (* division and remainder rounding towards zero *)
+  | "tdiv_int"             -> given "Z.quot arg1 arg2"
+  | "tmod_int"             -> given "Z.rem arg1 arg2"
+  | "pow2"                 -> given "Z.pow 2 arg1"
+  | "min_int"              -> given "Z.min arg1 arg2"
+  | "max_int"              -> given "Z.max arg1 arg2"
+  | "abs_int"              -> given "Z.abs arg1"
+  | "length"               -> given "Z.of_nat (bv_width arg1)"
+  | "count_leading_zeros"  -> given "(Z.of_nat (bv_width arg1) - Z.log2_up (bv.unsigned arg1 + 1))%Z"
+  | "count_trailing_zeros" -> given "(if bv.unsigned arg1 =? 0 then Z.of_nat (bv_width arg1) else Z.log2 (Z.land (bv.unsigned arg1) (- bv.unsigned arg1)))%Z"
+  (* shifts by an integer amount *)
+  | "shiftl"               -> given "bv.of_Z (Z.shiftl (bv.unsigned arg1) arg2)"
+  | "shiftr"               -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg2)"
+  (* get_slice_int(len, n, start): bits start + len - 1 down to start of n *)
+  | "get_slice_int"        -> given "bv.of_Z (Z.shiftr arg2 arg3)"
+  (* truncate(v, n), truncateLSB(v, n): the n least, respectively most, significant bits of v *)
+  | "zeros"                -> given "bv.zero"
+  | "sail_truncate"        -> given "bv.of_Z (bv.unsigned arg1)"
+  | "sail_truncateLSB"     -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) (Z.of_nat (bv_width arg1) - arg2))"
+  | "zero_extend"          -> given "bv.of_Z (bv.unsigned arg1)"
+  | "sign_extend"          -> given "bv.of_Z (bv.signed arg1)"
+  (* vector_subrange(v, hi, lo): bits hi down to lo; vector_update_subrange(v, hi, lo, x): v with them replaced by x;
+     vector_update(v, i, b): v with bit i replaced by b. Calls with run-time indices only (see of_call) *)
+  | "vector_subrange"        -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg3)"
+  | "vector_update_subrange" -> given "bv.of_Z (Z.lor (Z.land (bv.unsigned arg1) (Z.lnot (Z.shiftl (Z.ones (Z.of_nat (bv_width arg4))) arg3))) (Z.shiftl (bv.unsigned arg4) arg3))"
+  | "vector_update"          -> given "bv.of_Z (Z.lor (Z.land (bv.unsigned arg1) (Z.lnot (Z.shiftl 1 arg2))) (Z.shiftl (bv.unsigned arg3) arg2))"
+  | "vector_access"        -> begin
+      (* the result is a bit, i.e., a bitvector(1) *)
+      match extern.parameter_types with
+      | Bitvector _ :: _ -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg2)"
+      | _                -> Unconstrained
+    end
+  | _ -> Unconstrained
+
+
+(* A foreign function, from its extern: the semantics is the configuration's, or else the default *)
+let of_extern
+    ~(context : context     )
+    (extern   : Ast.Extern.t) : Foreign.t
+  =
+  {
+    identifier          = extern.identifier;
+    implicit_parameters = Ast.TypeLevelParameters.of_types (List.append extern.parameter_types [ extern.result_type ]);
+    parameter_types     = List.map ~f:(of_type ~context) extern.parameter_types;
+    result_type         = of_type ~context extern.result_type;
+    pure                = extern.pure;
+    semantics           = begin
+      match Configuration.foreign_function_semantics_for extern.sail_name with
+      | Some semantics -> semantics
+      | None           -> default_semantics extern
+    end;
+  }
+
+
+(*
+   The foreign functions the bodies of the function definitions call, in the order of the Sail definitions
+   (see Ast.ForeignCalls): FunDeclKit gives each a FunX constructor and ForeignKit its semantics.
+*)
+let foreign_functions
+    ~(context             : context                       )
+    (function_definitions : Ast.Definition.Function.t list) : Foreign.t list
+  =
+  Ast.ForeignCalls.of_function_definitions
+    ~externs:context.externs
+    ~top_level_integers:context.top_level_integers
+    ~top_level_strings:context.top_level_strings
+    function_definitions
+  |> List.map ~f:(of_extern ~context)
+
+
+(*
+   The Rocq definition of a top-level value (a Sail let); Error if its Rocq name is ambiguous
+   (see Ast.ValueNames.rocq_name)
+*)
+let of_value_definition
+    ~(context         : context                )
+    (value_definition : Ast.Definition.Value.t ) : (Val.definition, string) Result.t
+  =
+  match Ast.ValueNames.rocq_name context.value_names value_definition.identifier with
+  | Error (AmbiguousName _) -> Error "expected exactly one matching definition"
+  | Ok identifier           -> begin
+      Ok {
+        identifier;
+        typ   = of_type ~context @@ Ast.Value.type_of_value value_definition.value;
+        value = val_of_value value_definition.value;
+      }
+    end
+
+
+(* A register, with its type and initial value *)
+let of_register
+    ~(context            : context                 )
+    (register_definition : Ast.Definition.Register.t) : Reg.t
+  =
+  {
+    identifier    = register_definition.identifier;
+    typ           = of_type ~context register_definition.typ;
+    initial_value = begin
+      match register_definition.initial_value with
+      | NoneSpecified    -> NoneSpecified
+      | Specified value  -> Specified (val_of_value value)
+      | RawSpecified raw -> RawSpecified raw
+    end;
+  }
+
+
+(* A type definition, outside any function: the types of its fields, constructors and aliases translated *)
+let of_type_definition
+    ~(context        : context              )
+    (type_definition : Ast.Definition.Type.t) : TypeDef.t
+  =
+  let translate (typ : Ast.Type.t) : Ty.t =
+    of_type ~context typ
+  in
+  match type_definition with
+  | Abbreviation { identifier; abbreviation } -> begin
+      let abbreviation : TypeDef.Abbreviation.type_abbreviation =
+        match abbreviation with
+        | NumericExpression (type_quantifier, expression) -> NumericExpression (type_quantifier, of_size ~context ~simplify:false expression)
+        | NumericConstraint (type_quantifier, constraint_) -> NumericConstraint (type_quantifier, constraint_)
+        | Alias (type_quantifier, typ)                     -> Alias (type_quantifier, translate typ)
+      in
+      Abbreviation { identifier; abbreviation }
+    end
+  | Variant { identifier; type_quantifier; constructors } -> begin
+      Variant {
+        identifier;
+        type_quantifier;
+        constructors = List.map constructors ~f:(fun (constructor, field_types) -> (constructor, List.map ~f:translate field_types));
+      }
+    end
+  | Sum { identifier; type_quantifier; left; right } -> begin
+      let of_constructor (constructor : Ast.Definition.Type.Sum.constructor) : TypeDef.Sum.constructor =
+        { constructor_identifier = constructor.constructor_identifier; field_type = translate constructor.field_type }
+      in
+      Sum { identifier; type_quantifier; left = of_constructor left; right = of_constructor right }
+    end
+  | Enum { identifier; cases } -> Enum { identifier; cases }
+  | Record { identifier; type_quantifier; fields } -> begin
+      Record { identifier; type_quantifier; fields = List.map fields ~f:(fun (field, typ) -> (field, translate typ)) }
+    end
+
+
+(*
+   A whole program (see Program). inline_abbreviations says whether the numeric type abbreviations are
+   inlined into sizes (the configuration's inline-definitions-in-notations).
+*)
+let of_program
+    ~(inline_abbreviations : bool         )
+    (program               : Ast.Program.t) : Program.t
+  =
+  let context = context_of_program ~inline_abbreviations program
+  in
+  let select selector =
+    Ast.Definition.Select.select selector program.definitions
+  in
+  let function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list =
+    select Ast.Definition.Select.(with_sail_definition function_definition)
+  and top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list =
+    select Ast.Definition.Select.(with_sail_definition top_level_type_constraint_definition)
+  in
+  let nanosail_functions : Ast.Definition.Function.t list =
+    List.map ~f:snd function_definitions
+  in
+  {
+    type_definitions           = List.map (select Ast.Definition.Select.(with_sail_definition @@ type_definition of_anything)) ~f:(fun (sail_definition, type_definition) ->
+        (sail_definition, of_type_definition ~context type_definition));
+    registers                  = List.map ~f:(of_register ~context) @@ select Ast.Definition.Select.(without_sail_definition register_definition);
+    value_definitions          = List.map ~f:(of_value_definition ~context) @@ select Ast.Definition.Select.(without_sail_definition value_definition);
+    functions                  = List.map function_definitions ~f:(fun ((sail_definition, _) as definition) ->
+        (sail_definition, of_function ~context ~top_level_type_constraint_definitions definition));
+    declarations               = function_declarations ~context nanosail_functions;
+    foreign_functions          = foreign_functions ~context nanosail_functions;
+    needs_hypothesis_support   = needs_hypothesis_support ~context nanosail_functions;
+    specialised_functions      = Ast.TypeLevelParameters.specialised_functions ~signature_of:(Ast.Signatures.find context.signatures) nanosail_functions;
+    polymorphic_argument_types = List.map (Identifier.Map.to_alist program.polymorphic_argtypes) ~f:(fun (identifier, argument_types_list) ->
+        (identifier, List.map argument_types_list ~f:(List.map ~f:(of_type ~context))));
+  }

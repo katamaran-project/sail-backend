@@ -53,7 +53,7 @@ let test_case
 
 (* Runs the printing in a generation context for an empty program: callees print their sizes in it *)
 let in_generation_context (document : PP.t Nanosail.NanosailToMicrosail.GenerationContext.t) : PP.t =
-  Nanosail.NanosailToMicrosail.GenerationContext.generate Ast.Program.empty document
+  Nanosail.NanosailToMicrosail.GenerationContext.generate document
 
 (* (kid__n := size), a size variable 'n passed by name *)
 let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Nanosail.MuSailIR.Stm.named_size_argument =

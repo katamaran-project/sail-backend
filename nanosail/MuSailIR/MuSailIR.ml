@@ -3,11 +3,20 @@
 
      nanosail ──Translation──▶ muSail IR ──NanosailToMicrosail──▶ .v files
 
-   It holds Katamaran's constructs: types (Ty), expressions (Exp) and statements (Stm). The module layer
-   is still printed straight from nanosail. See docs/logic-vs-printing.md, "Target architecture".
+   It holds Katamaran's constructs: types (Ty), values (Val), expressions (Exp) and statements (Stm), and
+   the module layer: functions (Fun), foreign functions (Foreign), registers (Reg), type definitions
+   (TypeDef, with their EqDec instances in EqDecPlan), all in one Program. Translation.of_program makes it;
+   the printer decides nothing about the program. See docs/logic-vs-printing.md, "Target architecture".
 *)
 
 module Ty          = Ty
+module Val         = Val
 module Exp         = Exp
 module Stm         = Stm
+module Fun         = Fun
+module Foreign     = Foreign
+module Reg         = Reg
+module TypeDef     = TypeDef
+module EqDecPlan   = EqDecPlan
+module Program     = Program
 module Translation = Translation

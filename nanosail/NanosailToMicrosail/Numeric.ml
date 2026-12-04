@@ -6,9 +6,7 @@ module GC = GenerationContext
 
 
 module rec Expression : sig
-  val to_pp       : level:int -> Ast.Numeric.Expression.t -> PP.t
-  val pp               : Ast.Numeric.Expression.t -> PP.t GC.t
-  val pp_argument      : Ast.Numeric.Expression.t -> PP.t GC.t
+  val to_pp            : level:int -> Ast.Numeric.Expression.t -> PP.t
   val pp_size          : MuSailIR.Ty.size -> PP.t GC.t
   val pp_size_argument : MuSailIR.Ty.size -> PP.t GC.t
 end = struct
@@ -70,42 +68,10 @@ end = struct
     | Hole { message }        -> GC.not_yet_implemented ~message [%here]
     | Failure message         -> GC.fail [%here] message
 
-  (*
-     The abbreviations are inlined if the configuration asks for it, and a size that Rocq cannot express
-     inside the function being generated is a hole (see MuSailIR.Translation.decide_size).
-  *)
-  let pp_at_level
-      (initial_level      : int                      )
-      (numeric_expression : Ast.Numeric.Expression.t ) : PP.t GC.t
-    =
-    let* inline_abbreviations =
-      if
-        Configuration.(get inline_definitions_in_notations)
-      then
-        let* abbreviations = GC.get_numeric_abbreviations
-        in
-        GC.return @@ Some abbreviations
-      else
-        GC.return None
-    in
-    let* bound = GC.get_bound_type_level_identifiers
-    in
-    pp_size_at_level initial_level @@ MuSailIR.Translation.decide_size ~inline_abbreviations ~bound numeric_expression
-
-  let pp (numeric_expression : Ast.Numeric.Expression.t) : PP.t GC.t =
-    pp_at_level top_level numeric_expression
-
-  (*
-     Prints the expression as the argument of a Rocq application,
-     e.g., the width in bv (8 * 8): parenthesised unless it is atomic.
-  *)
-  let pp_argument (numeric_expression : Ast.Numeric.Expression.t) : PP.t GC.t =
-    pp_at_level argument_level numeric_expression
-
   let pp_size (size : MuSailIR.Ty.size) : PP.t GC.t =
     pp_size_at_level top_level size
 
-  (* Prints the size as the argument of a Rocq application (see pp_argument) *)
+  (* Prints the size as the argument of a Rocq application, e.g., the width in bv (8 * 8): parenthesised unless it is atomic *)
   let pp_size_argument (size : MuSailIR.Ty.size) : PP.t GC.t =
     pp_size_at_level argument_level size
 end

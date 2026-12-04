@@ -86,7 +86,7 @@ let generate_program_files
       )
   in
   let files : NanosailToMicrosail.ProgramModule.files =
-    NanosailToMicrosail.GenerationContext.generate translation#program @@ translation#pp_program_files ~declarations_library ~reserved_names
+    NanosailToMicrosail.GenerationContext.generate @@ translation#pp_program_files ~declarations_library ~reserved_names
   in
   pending := {
       directory    = Stdlib.Filename.dirname output_file;

@@ -21,7 +21,7 @@ let id = Ast.Identifier.mk
 let kid_n = id "kid__n"
 
 let render (document : PP.t Nanosail.NanosailToMicrosail.GenerationContext.t) : string =
-  PP.to_string @@ Nanosail.NanosailToMicrosail.GenerationContext.generate Ast.Program.empty document
+  PP.to_string @@ Nanosail.NanosailToMicrosail.GenerationContext.generate document
 
 let lines (strings : string list) : string =
   String.concat ~sep:"\n" strings

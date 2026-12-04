@@ -364,45 +364,48 @@ let group
    a Sail file and each of its monomorphs, the Rocq library of that file (Machine.dir.foo), which
    FunDef uses to qualify its body (fun_f). Functions in the program's own file have no entry.
 *)
-type 's plan =
+type ('s, 'f) plan =
   {
-    grouping  : ('s * Ast.Definition.Function.t) grouping;
+    grouping  : ('s * 'f) grouping;
     libraries : string Ast.Identifier.Map.t;
   }
 
 
 (*
-   The plan for the functions, given their Sail definitions ('s) and the type definitions.
-   file_of_sail_definition gives the Sail file a definition comes from (file_of_sail_definition above;
-   tests pass their own). A function that Sail generates for a bitfield has no location: it goes to the
-   file of the bitfield (see type_of_generated_function). root is the configured root, if any (see root_directory),
-   which is computed from the files of the model's functions, without those of Sail's library.
+   The plan for the functions ('f), given their Sail definitions ('s) and the names of the types with their
+   Sail definitions. function_names gives the name of a function and those of its concrete instances (see
+   Ast.Definition.Function.concrete_instances). file_of_sail_definition gives the Sail file a definition
+   comes from (file_of_sail_definition above; tests pass their own). A function that Sail generates for a
+   bitfield has no location: it goes to the file of the bitfield (see type_of_generated_function). root is
+   the configured root, if any (see root_directory), which is computed from the files of the model's
+   functions, without those of Sail's library.
 *)
 let plan
     ~(file_of_sail_definition : 's -> string option                           )
+    ~(function_names          : 'f -> Ast.Identifier.t * Ast.Identifier.t list)
     ~(library_directories     : string list                                   )
     ~(current_directory       : string                                        )
     ~(sail_files_directory    : string                                        )
     ~(root                    : string option                                 )
     ~(reserved_names          : string list                                   )
-    (type_definitions         : ('s * Ast.Definition.Type.t) list             )
-    (function_definitions     : ('s * Ast.Definition.Function.t) list         ) : 's plan
+    (type_names               : ('s * Ast.Identifier.t) list                  )
+    (function_definitions     : ('s * 'f) list                                ) : ('s, 'f) plan
   =
-  let grouping : ('s * Ast.Definition.Function.t) grouping =
-    let type_names =
-      List.map type_definitions ~f:(fun (_, type_definition) -> Ast.Identifier.to_string @@ Ast.Definition.Type.identifier type_definition)
+  let grouping : ('s * 'f) grouping =
+    let type_name_strings =
+      List.map type_names ~f:(fun (_, type_name) -> Ast.Identifier.to_string type_name)
     in
-    let file_of_generated_function (function_definition : Ast.Definition.Function.t) : string option =
-      type_of_generated_function ~type_names (Ast.Identifier.to_string function_definition.function_name)
+    let file_of_generated_function (function_definition : 'f) : string option =
+      type_of_generated_function ~type_names:type_name_strings (Ast.Identifier.to_string @@ fst @@ function_names function_definition)
       |> Option.bind ~f:(fun type_name ->
-          List.find_map type_definitions ~f:(fun (sail_definition, type_definition) ->
-              if String.equal type_name (Ast.Identifier.to_string @@ Ast.Definition.Type.identifier type_definition)
+          List.find_map type_names ~f:(fun (sail_definition, type_name') ->
+              if String.equal type_name (Ast.Identifier.to_string type_name')
               then file_of_sail_definition sail_definition
               else None
             )
         )
     in
-    let file_of ((sail_definition, function_definition) : 's * Ast.Definition.Function.t) : string option =
+    let file_of ((sail_definition, function_definition) : 's * 'f) : string option =
       match file_of_sail_definition sail_definition with
       | Some file -> Some file
       | None      -> file_of_generated_function function_definition
@@ -414,7 +417,7 @@ let plan
       in
       root_directory ~current_directory ~root model_files
     in
-    let destination_of (definition : 's * Ast.Definition.Function.t) : Destination.t =
+    let destination_of (definition : 's * 'f) : Destination.t =
       destination_of_file ~library_directories ~current_directory ~root (file_of definition)
     in
     group ~directory:sail_files_directory ~destination_of ~reserved_names function_definitions
@@ -422,11 +425,13 @@ let plan
   (* the bodies of a function and its monomorphs are in the file of the function *)
   let libraries : string Ast.Identifier.Map.t =
     let entries =
-      List.concat_map grouping.sail_files ~f:(fun ({ module_path; items; path = _; relative_path = _ } : ('s * Ast.Definition.Function.t) sail_file) ->
-          List.concat_map items ~f:(fun (_, (definition : Ast.Definition.Function.t)) ->
+      List.concat_map grouping.sail_files ~f:(fun ({ module_path; items; path = _; relative_path = _ } : ('s * 'f) sail_file) ->
+          List.concat_map items ~f:(fun (_, function_definition) ->
+              let name, instance_names = function_names function_definition
+              in
               List.map
-                (definition :: Ast.Definition.Function.concrete_instances definition)
-                ~f:(fun (function_definition : Ast.Definition.Function.t) -> (function_definition.function_name, ModulePath.to_library ~directory:sail_files_directory module_path))
+                (name :: instance_names)
+                ~f:(fun (function_name : Ast.Identifier.t) -> (function_name, ModulePath.to_library ~directory:sail_files_directory module_path))
             )
         )
     in

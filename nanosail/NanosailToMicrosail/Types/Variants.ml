@@ -15,38 +15,38 @@ let variants_inductive_type_identifier = Ast.Identifier.mk "Unions"
    The parameters of a variant: that of a width family (see Ast.TypeFamily and SailToNanosail.UnionInstances),
    Inductive MemoryOpResult_bits (kid__n : nat), whose tag in Unions takes it too.
 *)
-let parameter_identifiers (variant_definition : Ast.Definition.Type.Variant.t) : Ast.Identifier.t list =
+let parameter_identifiers (variant_definition : MuSailIR.TypeDef.Variant.t) : Ast.Identifier.t list =
   Ast.TypeFamily.parameters variant_definition.type_quantifier
 
 
-let is_family (variant_definition : Ast.Definition.Type.Variant.t) : bool =
+let is_family (variant_definition : MuSailIR.TypeDef.Variant.t) : bool =
   Ast.TypeFamily.is_family variant_definition.type_quantifier
 
 
 (* name applied to the parameters of the variant: Ures_bits kid__n, MemoryOpResult_bits kid__n *)
-let applied_to_parameters (variant_definition : Ast.Definition.Type.Variant.t) (name : PP.t) : PP.t =
+let applied_to_parameters (variant_definition : MuSailIR.TypeDef.Variant.t) (name : PP.t) : PP.t =
   Families.applied_to_parameters (parameter_identifiers variant_definition) name
 
 
 (* The tag of the variant in Unions, as a pattern binding its parameters *)
-let tag_pattern (variant_definition : Ast.Definition.Type.Variant.t) : PP.t =
+let tag_pattern (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t =
   applied_to_parameters variant_definition (Identifier.pp @@ Identifier.reified_variant_name variant_definition.identifier)
 
 
 (* The Rocq type of the variant at the parameters bound by tag_pattern *)
-let denoted_type (variant_definition : Ast.Definition.Type.Variant.t) : PP.t =
+let denoted_type (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t =
   applied_to_parameters variant_definition (Identifier.pp variant_definition.identifier)
 
 
-let generate_inductive_type (variant_definition : Ast.Definition.Type.Variant.t) : PP.t GC.t =
-  let { identifier; type_quantifier; constructors } : Ast.Definition.Type.Variant.t = variant_definition
+let generate_inductive_type (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t GC.t =
+  let { identifier; type_quantifier; constructors } : MuSailIR.TypeDef.Variant.t = variant_definition
   in
   let inductive_type =
     let identifier' =
       Identifier.pp identifier
     in
-    let pp_constructor_types (field_nanotypes : Ast.Type.t list) =
-      let* ts = GC.map ~f:Type.coq_type_of_nanotype field_nanotypes
+    let pp_constructor_types (field_types : MuSailIR.Ty.t list) =
+      let* ts = GC.map ~f:Type.pp_value_type field_types
       in
       let ts = ts @ [ denoted_type variant_definition ]
       in
@@ -89,13 +89,13 @@ let generate_inductive_type (variant_definition : Ast.Definition.Type.Variant.t)
   end
 
 
-let derive_constructor_tags (variant_definition : Ast.Definition.Type.Variant.t) : Ast.Identifier.t list =
+let derive_constructor_tags (variant_definition : MuSailIR.TypeDef.Variant.t) : Ast.Identifier.t list =
   let constructor_names = List.map ~f:fst variant_definition.constructors
   in
   List.map ~f:Identifier.reified_variant_constructor_name constructor_names
 
 
-let generate_constructors_inductive_type (variant_definition : Ast.Definition.Type.Variant.t) : PP.t GC.t =
+let generate_constructors_inductive_type (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t GC.t =
   let identifier = Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
   and typ        = Identifier.pp @@ Ast.Identifier.mk "Set"
   and tags       = derive_constructor_tags variant_definition
@@ -109,7 +109,7 @@ let generate_constructors_inductive_type (variant_definition : Ast.Definition.Ty
   end
 
 
-let pp_variant_definition (variant_definition : Ast.Definition.Type.Variant.t) : PP.t GC.t =
+let pp_variant_definition (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t GC.t =
   GC.generation_block [%here] "Variant Definition" begin
     let* inductive_type =
       generate_inductive_type variant_definition
@@ -120,17 +120,17 @@ let pp_variant_definition (variant_definition : Ast.Definition.Type.Variant.t) :
   end
 
 
-let generate_tags (variant_definitions : (Sail.sail_definition * Ast.Definition.Type.Variant.t) list) : PP.t GC.t =
+let generate_tags (variant_definitions : (Sail.sail_definition * MuSailIR.TypeDef.Variant.t) list) : PP.t GC.t =
   let variant_definitions =
     Ast.Definition.Select.drop_sail_definitions variant_definitions
   in
   let identifier = Identifier.pp variants_inductive_type_identifier
   and typ = PP.string "Set"
-  and tag_of_variant (variant_definition : Ast.Definition.Type.Variant.t) =
+  and tag_of_variant (variant_definition : MuSailIR.TypeDef.Variant.t) =
     let id = Identifier.reified_variant_name variant_definition.identifier
     in
     Identifier.pp id
-  and tag_parameters (variant_definition : Ast.Definition.Type.Variant.t) : PP.t =
+  and tag_parameters (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t =
     PP.separate_horizontally ~separator:PP.space @@ Families.binders (parameter_identifiers variant_definition)
   in
   GC.block begin
@@ -151,8 +151,8 @@ let generate_tags (variant_definitions : (Sail.sail_definition * Ast.Definition.
 
 let generate_tag_match
     ~(matched_identifier   : Ast.Identifier.t                                   )
-    ~(variant_definitions  : Ast.Definition.Type.Variant.t list                 )
-    ~(variant_case_handler : Ast.Definition.Type.Variant.t -> (PP.t * PP.t) GC.t) : PP.t GC.t
+    ~(variant_definitions  : MuSailIR.TypeDef.Variant.t list                 )
+    ~(variant_case_handler : MuSailIR.TypeDef.Variant.t -> (PP.t * PP.t) GC.t) : PP.t GC.t
   =
   let* cases = GC.map ~f:variant_case_handler variant_definitions
   in
@@ -161,15 +161,15 @@ let generate_tag_match
 
 let generate_constructor_match
     ~(matched_identifier       : Ast.Identifier.t                                        )
-    ~(variant_definition       : Ast.Definition.Type.Variant.t                           )
-    ~(constructor_case_handler : Ast.Identifier.t * Ast.Type.t list -> (PP.t * PP.t) GC.t) : PP.t GC.t
+    ~(variant_definition       : MuSailIR.TypeDef.Variant.t                           )
+    ~(constructor_case_handler : MuSailIR.TypeDef.Variant.constructor -> (PP.t * PP.t) GC.t) : PP.t GC.t
   =
   let* cases = GC.map ~f:constructor_case_handler variant_definition.constructors
   in
   GC.return @@ Coq.pp_match (Identifier.pp matched_identifier) cases
 
 
-let generate_constructor_finiteness (variant_definition : Ast.Definition.Type.Variant.t) : PP.t =
+let generate_constructor_finiteness (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t =
   let identifier = Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
   and type_name  = Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
   and values     = List.map ~f:Identifier.pp @@ derive_constructor_tags variant_definition
@@ -177,7 +177,7 @@ let generate_constructor_finiteness (variant_definition : Ast.Definition.Type.Va
   Coq.pp_finite_instance ~identifier ~type_name ~values
 
 
-let generate_finiteness (variant_definitions : (Sail.sail_definition * Ast.Definition.Type.Variant.t) list) =
+let generate_finiteness (variant_definitions : (Sail.sail_definition * MuSailIR.TypeDef.Variant.t) list) =
   let definitions = Ast.Definition.Select.drop_sail_definitions variant_definitions
   in
   List.map ~f:generate_constructor_finiteness definitions

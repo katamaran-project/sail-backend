@@ -247,20 +247,27 @@ let mk_type (name : string) : Nanosail.Ast.Definition.Type.t =
 let plan
     ?(root  : string option                                  = None)
     ?(types : (string option * Nanosail.Ast.Definition.Type.t) list = [])
-    (functions : (string option * Nanosail.Ast.Definition.Function.t) list) : string option FileStructure.plan
+    (functions : (string option * Nanosail.Ast.Definition.Function.t) list) : (string option, Nanosail.Ast.Definition.Function.t) FileStructure.plan
   =
+  let function_names (function_ : Nanosail.Ast.Definition.Function.t) : Nanosail.Ast.Identifier.t * Nanosail.Ast.Identifier.t list =
+    let instance_name (instance : Nanosail.Ast.Definition.Function.t) : Nanosail.Ast.Identifier.t =
+      instance.function_name
+    in
+    (function_.function_name, List.map (Nanosail.Ast.Definition.Function.concrete_instances function_) ~f:instance_name)
+  in
   FileStructure.plan
     ~file_of_sail_definition:Fn.id
+    ~function_names
     ~library_directories:[ "/opt/sail/lib" ]
     ~current_directory:"/work"
     ~sail_files_directory:"Machine"
     ~root
     ~reserved_names:[ "machine" ]
-    types
+    (List.map types ~f:(fun (file, type_definition) -> (file, Nanosail.Ast.Definition.Type.identifier type_definition)))
     functions
 
 (* Machine.model.a(model/a.sail)=[f,g]; assembly=[h] *)
-let show_plan (plan : string option FileStructure.plan) : string =
+let show_plan (plan : (string option, Nanosail.Ast.Definition.Function.t) FileStructure.plan) : string =
   let names (items : (string option * Nanosail.Ast.Definition.Function.t) list) : string =
     String.concat ~sep:"," @@ List.map items ~f:(fun (_, (f : Nanosail.Ast.Definition.Function.t)) -> Nanosail.Ast.Identifier.to_string f.function_name)
   in
@@ -272,7 +279,7 @@ let show_plan (plan : string option FileStructure.plan) : string =
     (names plan.grouping.assembly)
 
 (* f=Machine.a g=Machine.a, in order of the names *)
-let show_libraries (plan : string option FileStructure.plan) : string =
+let show_libraries (plan : (string option, Nanosail.Ast.Definition.Function.t) FileStructure.plan) : string =
   String.concat ~sep:" " @@ List.map (Nanosail.Ast.Identifier.Map.to_alist plan.libraries) ~f:(fun (name, library) ->
       Nanosail.Ast.Identifier.to_string name ^ "=" ^ library)
 

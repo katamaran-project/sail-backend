@@ -8,9 +8,9 @@ module GC = GenerationContext
    its values are values of the built-in ty.sum.
    We only leave a comment explaining how its constructors are represented.
 *)
-let pp_sum_definition (sum_definition : Ast.Definition.Type.Sum.t) : PP.t GC.t =
+let pp_sum_definition (sum_definition : MuSailIR.TypeDef.Sum.t) : PP.t GC.t =
   GC.generation_block [%here] "Sum" begin
-    let { identifier; left; right; type_quantifier = _ } : Ast.Definition.Type.Sum.t = sum_definition
+    let { identifier; left; right; type_quantifier = _ } : MuSailIR.TypeDef.Sum.t = sum_definition
     in
     let comment =
       PP.vertical [

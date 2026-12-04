@@ -158,16 +158,3 @@ let rec pp_value_type (typ : MuSailIR.Ty.t) : PP.t GC.t =
     | Failure message  -> GC.fail [%here] message
   end
 
-
-(* A nanosail type, translated into the muSail IR (see MuSailIR.Translation.of_type) and printed: ty.bvec 8 *)
-let pp_type (typ : Ast.Type.t) : PP.t GC.t =
-  let* context = TranslationContext.get
-  in
-  pp_ty @@ MuSailIR.Translation.of_type ~context typ
-
-
-(* The Rocq type of the values of a nanosail type, translated into the muSail IR and printed: bv 8 *)
-let coq_type_of_nanotype (typ : Ast.Type.t) : PP.t GC.t =
-  let* context = TranslationContext.get
-  in
-  pp_value_type @@ MuSailIR.Translation.of_type ~context typ

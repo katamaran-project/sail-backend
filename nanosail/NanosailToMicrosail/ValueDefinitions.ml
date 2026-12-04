@@ -9,7 +9,7 @@ end
 
 
 (*
-   Rocq term for a value, of type Val σ where σ is the µSail type of the value.
+   Rocq term for a value (see MuSailIR.Val), of type Val σ where σ is the µSail type of the value.
 
    Records use Rocq's record syntax with the prefixed projection names (see Identifier.record_field_projection_name):
 
@@ -19,15 +19,15 @@ end
    Union values are the constructors of the union's inductive type, applied to the fields,
    and values of a union translated as a sum are injections (inl or inr).
 *)
-let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
+let rec pp_value (value : MuSailIR.Val.t) : PP.t GC.t =
   match value with
   | Unit         -> GC.return @@ PP.annotate [%here] @@ PP.(string "tt")
   | Int n        -> GC.return @@ PP.annotate [%here] @@ Coq.pp_scope ~scope:(PP.string "Z") PP.(string @@ Z.to_string n)
   | Bool b       -> GC.return @@ PP.annotate [%here] @@ PP.string @@ if b then "true" else "false"
   | String s     -> GC.return @@ PP.annotate [%here] @@ Coq.pp_string s
-  | Prod (_, _)  -> GC.not_yet_implemented [%here]
+  | Hole         -> GC.not_yet_implemented [%here]
   | Bit b        -> GC.return @@ PP.annotate [%here] @@ MuSail.Value.pp_bit b
-  | Bitvector bv -> GC.return @@ PP.annotate [%here] @@ MuSail.Value.pp_bitvector (List.length bv) (Util.convert_bits_to_z bv)
+  | Bitvector { size; value } -> GC.return @@ PP.annotate [%here] @@ MuSail.Value.pp_bitvector size value
   | Record { type_identifier; fields } -> begin
       let pp_field (field_identifier, field_value) : (PP.t * PP.t) GC.t =
         let* pp_field_value = pp_value field_value
@@ -41,19 +41,19 @@ let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
       in
       GC.return @@ PP.annotate [%here] @@ Coq.pp_record_value pp_fields
     end
-  | Enum { type_identifier = _; constructor_identifier } -> begin
-      GC.return @@ PP.annotate [%here] @@ Identifier.pp constructor_identifier
+  | Enum { constructor } -> begin
+      GC.return @@ PP.annotate [%here] @@ Identifier.pp constructor
     end
-  | Union { type_identifier = _; constructor_identifier; fields } -> begin
+  | Union { constructor; fields } -> begin
       let* pp_fields = GC.map ~f:pp_value fields
       in
-      let pp_constructor = Identifier.pp constructor_identifier
+      let pp_constructor = Identifier.pp constructor
       in
       match pp_fields with
       | [] -> GC.return @@ PP.annotate [%here] @@ pp_constructor
       | _  -> GC.return @@ PP.annotate [%here] @@ PP.separate_horizontally ~separator:PP.space (pp_constructor :: List.map ~f:PP.(surround parens) pp_fields)
     end
-  | Sum { side; left_type = _; right_type = _; value } -> begin
+  | Injection { side; value } -> begin
       let* pp_inner_value = pp_value value
       in
       let injection =
@@ -65,40 +65,26 @@ let rec pp_value (value : Ast.Value.t) : PP.t GC.t =
     end
 
 
-(* Name of the Rocq definition of a top-level value (a Sail let): width_value if a type is also named width (see Ast.ValueNames) *)
-let rocq_name_of_top_level_value (identifier : Ast.Identifier.t) : Ast.Identifier.t GC.t =
-  let* value_names = GC.get_value_names
-  in
-  match Ast.ValueNames.rocq_name value_names identifier with
-  | Ok rocq_name                -> GC.return rocq_name
-  | Error (AmbiguousName _)     -> GC.fail [%here] "expected exactly one matching definition"
-
-
-let pp_value_definition (value_definition : Ast.Definition.Value.t) : PP.t GC.t =
+(* Definition width_value : Z := 8%Z; the definition is an error if its Rocq name is ambiguous (see Ast.ValueNames) *)
+let pp_value_definition (value_definition : (MuSailIR.Val.definition, string) Result.t) : PP.t GC.t =
   GC.block begin
-      let { identifier; value } : Ast.Definition.Value.t = value_definition
-      in
-      let definition =
-        let* identifier = rocq_name_of_top_level_value identifier
-        in
-        let identifier = PP.annotate [%here] @@ Identifier.pp identifier
-        in
-        let* body = pp_value value
-        in
-        let* result_type =
-          GC.lift_option (Some (Type.coq_type_of_nanotype @@ Ast.Value.type_of_value value))
-        in
-        GC.return @@ PP.annotate [%here] @@ Coq.pp_definition ~identifier ~result_type body
-      in
-      definition
+      match value_definition with
+      | Error message -> GC.fail [%here] message
+      | Ok { identifier; typ; value } -> begin
+          let identifier = PP.annotate [%here] @@ Identifier.pp identifier
+          in
+          let* body = pp_value value
+          in
+          let* result_type =
+            GC.lift_option (Some (Type.pp_value_type typ))
+          in
+          GC.return @@ PP.annotate [%here] @@ Coq.pp_definition ~identifier ~result_type body
+        end
     end
 
 
-let generate (definitions : (Sail.sail_definition * Ast.Definition.t) list) : PP.t GC.t =
+let generate (value_definitions : (MuSailIR.Val.definition, string) Result.t list) : PP.t GC.t =
   let* coq_lines =
-    let value_definitions =
-      Ast.Definition.Select.(select (without_sail_definition value_definition) definitions)
-    in
     GC.map ~f:pp_value_definition value_definitions
   in
   GC.return @@ PP.annotate [%here] @@ PP.vertical coq_lines

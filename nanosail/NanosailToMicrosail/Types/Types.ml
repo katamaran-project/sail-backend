@@ -13,7 +13,7 @@ module Families          = Families
 
 let pp_type_definition
       (original        : Sail.sail_definition )
-      (type_definition : Ast.Definition.Type.t) : PP.t GC.t
+      (type_definition : MuSailIR.TypeDef.t) : PP.t GC.t
   =
   let* pp_type_def =
     match type_definition with

@@ -7,29 +7,24 @@ module GC = struct
 end
 
 
-class katamaran (intermediate_representation : Ast.Program.t) = object(self : 'self)
-  val all_definitions                          = intermediate_representation.definitions
-  val type_definitions                         = Ast.Definition.Select.(select (with_sail_definition @@ type_definition of_anything         ) intermediate_representation.definitions)
-  val enum_definitions                         = Ast.Definition.Select.(select (with_sail_definition @@ type_definition of_enum             ) intermediate_representation.definitions)
-  val record_definitions                       = Ast.Definition.Select.(select (with_sail_definition @@ type_definition of_record           ) intermediate_representation.definitions)
-  val variant_definitions                      = Ast.Definition.Select.(select (with_sail_definition @@ type_definition of_variant          ) intermediate_representation.definitions)
-  val register_definitions                     = Ast.Definition.Select.(select (with_sail_definition @@ register_definition                 ) intermediate_representation.definitions)
+(*
+   The printer of a whole program: the program is translated into the muSail IR once (see
+   MuSailIR.Translation.of_program), and each method prints a part of it.
+*)
+class katamaran (intermediate_representation : Ast.Program.t) =
+  let musail : MuSailIR.Program.t Lazy.t =
+    lazy (MuSailIR.Translation.of_program ~inline_abbreviations:Configuration.(get inline_definitions_in_notations) intermediate_representation)
+  in
+  object(self : 'self)
   val ignored_definitions                      = Ast.Definition.Select.(select (with_sail_definition @@ ignored_definition                  ) intermediate_representation.definitions)
   val untranslated_definitions                 = Ast.Definition.Select.(select (with_sail_definition @@ untranslated_definition             ) intermediate_representation.definitions)
-  val function_definitions                     = Ast.Definition.Select.(select (with_sail_definition @@ function_definition                 ) intermediate_representation.definitions)
-  val top_level_type_constraint_definitions    = Ast.Definition.Select.(select (with_sail_definition @@ top_level_type_constraint_definition) intermediate_representation.definitions)
 
   method program                               = intermediate_representation
-  method all_definitions                       = all_definitions
-  method type_definitions                      = type_definitions
-  method enum_definitions                      = enum_definitions
-  method record_definitions                    = record_definitions
-  method variant_definitions                   = variant_definitions
-  method register_definitions                  = register_definitions
   method ignored_definitions                   = ignored_definitions
   method untranslated_definitions              = untranslated_definitions
-  method function_definitions                  = function_definitions
-  method top_level_type_constraint_definitions = top_level_type_constraint_definitions
+
+  (* The program in the muSail IR *)
+  method musail : MuSailIR.Program.t           = Lazy.force musail
 
   method pp_base_prelude : PP.t GC.t =
     GC.block begin
@@ -48,7 +43,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
   method pp_register_definitions : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Register Definitions" @@ begin
-          Registers.pp_regname_inductive_type register_definitions
+          Registers.pp_regname_inductive_type self#musail.registers
         end
       end
 
@@ -56,7 +51,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
     GC.block begin
         GC.generation_block [%here] "Translated Type Definitions" @@ begin
           let* type_definitions' =
-            GC.map ~f:(Fn.uncurry Types.pp_type_definition) type_definitions
+            GC.map ~f:(Fn.uncurry Types.pp_type_definition) self#musail.type_definitions
           in
           GC.return @@ PP.paragraphs type_definitions'
         end
@@ -65,38 +60,33 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
   method pp_enum_tags : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Enum Tags" @@ begin
-          Types.Enums.generate_tags enum_definitions
+          Types.Enums.generate_tags @@ MuSailIR.Program.enums self#musail
         end
       end
 
   method pp_record_tags : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Record Tags" begin
-          Types.Records.generate_tags record_definitions
+          Types.Records.generate_tags @@ MuSailIR.Program.records self#musail
         end
       end
 
   method pp_variant_tags : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Variant Tags" begin
-            Types.Variants.generate_tags variant_definitions;
+            Types.Variants.generate_tags @@ MuSailIR.Program.variants self#musail;
           end
       end
 
   method pp_base_module : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Base Module" begin
-            BaseModule.pp_base_module all_definitions
+            BaseModule.pp_base_module ~registers:self#musail.registers self#musail.type_definitions
           end
       end
 
   method pp_program_module : PP.t GC.t =
-    let* program_module =
-      ProgramModule.pp_program_module
-        function_definitions
-        top_level_type_constraint_definitions
-    in
-    GC.return @@ program_module
+    ProgramModule.pp_program_module self#musail
 
   (* The program split over several files, for preserve-file-structure (see ProgramModule.generate_files) *)
   method pp_program_files
@@ -110,19 +100,17 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
       ~sail_files_directory:(FileStructure.directory ())
       ~root:(match Configuration.(get preserve_file_structure_root) with "" -> None | root -> Some root)
       ~reserved_names
-      type_definitions
-      function_definitions
-      top_level_type_constraint_definitions
+      self#musail
 
   method pp_finite : PP.t GC.t =
     let* finite_definitions =
       let finite_enums =
-        List.map ~f:(PP.annotate [%here]) @@ Types.Enums.generate_finiteness enum_definitions
+        List.map ~f:(PP.annotate [%here]) @@ Types.Enums.generate_finiteness @@ MuSailIR.Program.enums self#musail
       and finite_variants =
-        List.map ~f:(PP.annotate [%here]) @@ Types.Variants.generate_finiteness variant_definitions
+        List.map ~f:(PP.annotate [%here]) @@ Types.Variants.generate_finiteness @@ MuSailIR.Program.variants self#musail
       in
       let* finite_registers =
-        GC.pp_annotate [%here] @@ Registers.pp_register_finiteness register_definitions
+        GC.pp_annotate [%here] @@ Registers.pp_register_finiteness self#musail.registers
       in
       GC.return begin
         List.build_list @@ fun { addall; add; _ } -> begin
@@ -151,9 +139,9 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
   (* NoConfusion is only derived where Derive EqDec needs it (see EqDecPlan.needs_no_confusion) *)
   method pp_no_confusion : PP.t GC.t =
     let no_confusion_identifiers =
-      List.filter_map type_definitions ~f:(fun (_sail_definition, (type_definition : Ast.Definition.Type.t)) ->
-          if EqDecPlan.needs_no_confusion (EqDecPlan.of_type_definition type_definition)
-          then Some (Ast.Definition.Type.identifier type_definition)
+      List.filter_map self#musail.type_definitions ~f:(fun (_sail_definition, (type_definition : MuSailIR.TypeDef.t)) ->
+          if MuSailIR.EqDecPlan.needs_no_confusion (MuSailIR.EqDecPlan.of_type_definition type_definition)
+          then Some (MuSailIR.TypeDef.identifier type_definition)
           else None
         )
     in
@@ -182,7 +170,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
   *)
   method pp_eqdecs : PP.t GC.t =
     let* instances_from_definitions =
-      let instances_for_definition _sail_definition (type_definition : Ast.Definition.Type.t) : PP.t list GC.t =
+      let instances_for_definition _sail_definition (type_definition : MuSailIR.TypeDef.t) : PP.t list GC.t =
         match type_definition with
         | Abbreviation _                  -> GC.return []
         | Sum          _                  -> GC.return []
@@ -190,16 +178,16 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
         | Variant      variant_definition -> EqDec.pp_variant_definition_instances variant_definition
         | Record       record_definition  -> GC.return [ Coq.pp_derive_eqdec_for (Identifier.pp record_definition.identifier) ] (* EqDecPlan.Derived *)
       in
-      GC.map ~f:(Fn.uncurry instances_for_definition) type_definitions
+      GC.map ~f:(Fn.uncurry instances_for_definition) self#musail.type_definitions
     in
     let tag_type_instances =
-      let enum_definitions    = Ast.Definition.Select.drop_sail_definitions enum_definitions
-      and variant_definitions = Ast.Definition.Select.drop_sail_definitions variant_definitions
-      and record_definitions  = Ast.Definition.Select.drop_sail_definitions record_definitions
-      and register_identifiers = List.map ~f:(fun (_, (definition : Ast.Definition.Register.t)) -> definition.identifier) register_definitions
+      let enum_definitions    = List.map ~f:snd @@ MuSailIR.Program.enums self#musail
+      and variant_definitions = List.map ~f:snd @@ MuSailIR.Program.variants self#musail
+      and record_definitions  = List.map ~f:snd @@ MuSailIR.Program.records self#musail
+      and register_identifiers = List.map ~f:(fun (register : MuSailIR.Reg.t) -> register.identifier) self#musail.registers
       in
-      let union_tags  = EqDecPlan.Tags.of_variants variant_definitions
-      and record_tags = EqDecPlan.Tags.of_records record_definitions
+      let union_tags  = MuSailIR.EqDecPlan.Tags.of_variants variant_definitions
+      and record_tags = MuSailIR.EqDecPlan.Tags.of_records record_definitions
       in
       let instance (type_identifier : Ast.Identifier.t) (values : Ast.Identifier.t list) : PP.t =
         EqDec.pp_enum_instance ~type_name:(Identifier.pp type_identifier) ~values:(List.map ~f:Identifier.pp values)
@@ -207,30 +195,30 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
       [
         instance
           Types.Enums.enums_inductive_type_identifier
-          (Registers.regname_tag :: List.map enum_definitions ~f:(fun (definition : Ast.Definition.Type.Enum.t) -> Identifier.reified_enum_name definition.identifier));
+          (Registers.regname_tag :: List.map enum_definitions ~f:(fun (definition : MuSailIR.TypeDef.Enum.t) -> Identifier.reified_enum_name definition.identifier));
         begin
           match union_tags with
           | Indexed  ->
             EqDec.pp_indexed_tag_instance
               ~type_name:(Identifier.pp Types.Variants.variants_inductive_type_identifier)
-              ~values:(List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) ->
+              ~values:(List.map variant_definitions ~f:(fun (definition : MuSailIR.TypeDef.Variant.t) ->
                   (Identifier.pp @@ Identifier.reified_variant_name definition.identifier, Types.Variants.is_family definition)))
           | Numbered ->
             instance
               Types.Variants.variants_inductive_type_identifier
-              (List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) -> Identifier.reified_variant_name definition.identifier))
+              (List.map variant_definitions ~f:(fun (definition : MuSailIR.TypeDef.Variant.t) -> Identifier.reified_variant_name definition.identifier))
         end;
         begin
           match record_tags with
           | Indexed  ->
             EqDec.pp_indexed_tag_instance
               ~type_name:(Identifier.pp Types.Records.records_inductive_type_identifier)
-              ~values:(List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) ->
+              ~values:(List.map record_definitions ~f:(fun (definition : MuSailIR.TypeDef.Record.t) ->
                   (Identifier.pp @@ Identifier.reified_record_name definition.identifier, Types.Records.is_family definition)))
           | Numbered ->
             instance
               Types.Records.records_inductive_type_identifier
-              (List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) -> Identifier.reified_record_name definition.identifier))
+              (List.map record_definitions ~f:(fun (definition : MuSailIR.TypeDef.Record.t) -> Identifier.reified_record_name definition.identifier))
         end;
         instance
           Registers.regname_inductive_type_identifier
@@ -244,9 +232,9 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
             [ EqDec.pp_generic_definitions () ];
             (* the generic part of the instances of Unions and Records with width families *)
             if
-              EqDecPlan.Tags.needs_indexed_generic_definitions
-                ~unions:(EqDecPlan.Tags.of_variants (Ast.Definition.Select.drop_sail_definitions variant_definitions))
-                ~records:(EqDecPlan.Tags.of_records (Ast.Definition.Select.drop_sail_definitions record_definitions))
+              MuSailIR.EqDecPlan.Tags.needs_indexed_generic_definitions
+                ~unions:(MuSailIR.EqDecPlan.Tags.of_variants (List.map ~f:snd @@ MuSailIR.Program.variants self#musail))
+                ~records:(MuSailIR.EqDecPlan.Tags.of_records (List.map ~f:snd @@ MuSailIR.Program.records self#musail))
             then [ EqDec.pp_indexed_tag_generic_definitions () ]
             else [];
             List.concat instances_from_definitions;
@@ -257,7 +245,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
     end
 
   method pp_value_definitions : PP.t GC.t =
-    ValueDefinitions.generate all_definitions
+    ValueDefinitions.generate self#musail.value_definitions
 
   method pp_base : PP.t GC.t =
     let* sections = GC.sequence [
@@ -285,21 +273,18 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
     GC.return @@ PP.annotate [%here] @@ PP.(paragraphs sections)
 
   method pp_argument_types_of_polymorphic_function_calls : PP.t GC.t =
-    let pairs : (Ast.Identifier.t * Ast.Type.t list list) list =
-      Ast.Identifier.Map.to_alist intermediate_representation.polymorphic_argtypes
-    in
     let* entries =
       let build_entry
-          (function_identifier : Ast.Identifier.t    )
-          (argument_types_list : Ast.Type.t list list) : (PP.t * PP.t) GC.t
+          (function_identifier : Ast.Identifier.t       )
+          (argument_types_list : MuSailIR.Ty.t list list) : (PP.t * PP.t) GC.t
         =
         let pp_function_identifier =
           Identifier.pp function_identifier
         in
         let* pp_argument_types_list : PP.t =
-          let pp_argument_types (argument_types : Ast.Type.t list) : PP.t GC.t =
+          let pp_argument_types (argument_types : MuSailIR.Ty.t list) : PP.t GC.t =
             let* pp_argument_types =
-              GC.map ~f:Type.pp_type argument_types
+              GC.map ~f:Type.pp_ty argument_types
             in
             let index_formatter (index : int) : PP.t =
               PP.(horizontal [ string "arg #"; integer index; string ": " ])
@@ -323,7 +308,7 @@ class katamaran (intermediate_representation : Ast.Program.t) = object(self : 's
           pp_argument_types_list
         )
       in
-      GC.map ~f:(Fn.uncurry build_entry) pairs
+      GC.map ~f:(Fn.uncurry build_entry) self#musail.polymorphic_argument_types
     in
     GC.return @@ PP.description_list entries
 end

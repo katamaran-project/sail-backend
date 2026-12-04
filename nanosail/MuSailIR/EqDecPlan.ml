@@ -1,16 +1,16 @@
 (*
-   How the base module decides equality of each type: which EqDec instance it gets (see EqDec.ml for the
-   instances themselves), and whether it needs Derive NoConfusion. Katamaran.pp_no_confusion and
-   Katamaran.pp_eqdecs both follow this plan, so that NoConfusion is derived exactly for the types whose
-   instance is Derive EqDec.
+   How the base module decides equality of each type definition (see TypeDef): which EqDec instance it
+   gets (NanosailToMicrosail.EqDec prints the instances themselves), and whether it needs Derive NoConfusion.
+   NanosailToMicrosail.Katamaran.pp_no_confusion and pp_eqdecs both follow this plan, so that NoConfusion is
+   derived exactly for the types whose instance is Derive EqDec.
 *)
 open ExtBase
 
 
 type t =
   | NoInstance   (* abbreviations and sums: no instance of their own *)
-  | Numbered     (* enums: to_N maps each value to its position (EqDec.pp_enum_definition_instance) *)
-  | ViaTag       (* unions without type parameters: through their constructor tag and fields (EqDec.pp_variant_instance) *)
+  | Numbered     (* enums: to_N maps each value to its position (NanosailToMicrosail.EqDec.pp_enum_definition_instance) *)
+  | ViaTag       (* unions without type parameters: through their constructor tag and fields (NanosailToMicrosail.EqDec.pp_variant_instance) *)
   | Derived      (* records, and unions with type parameters: Derive EqDec, which needs Derive NoConfusion *)
 
 
@@ -39,7 +39,7 @@ let to_string (plan : t) : string =
    an EqDec instance for 'a, which Derive does for us. union ast = { ... } is ViaTag.
    A width family such as MemoryOpResult_bits('n) has type parameters too, so it is Derived.
 *)
-let of_variant (variant_definition : Ast.Definition.Type.Variant.t) : t =
+let of_variant (variant_definition : TypeDef.Variant.t) : t =
   let Ast.TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
   in
   if List.is_empty items
@@ -47,7 +47,7 @@ let of_variant (variant_definition : Ast.Definition.Type.Variant.t) : t =
   else Derived
 
 
-let of_type_definition (type_definition : Ast.Definition.Type.t) : t =
+let of_type_definition (type_definition : TypeDef.t) : t =
   match type_definition with
   | Abbreviation _                  -> NoInstance
   | Sum          _                  -> NoInstance
@@ -66,7 +66,7 @@ let needs_no_confusion (plan : t) : bool =
 (*
    The tag types Unions and Records (one value per union or record) are numbered like enums, unless one of
    their values is a width family (see Ast.TypeFamily), such as Rs (kid__m : nat) for struct S('m): then the tag takes the width
-   too, and its instance injects into N * nat (EqDec.pp_indexed_tag_instance).
+   too, and its instance injects into N * nat (NanosailToMicrosail.EqDec.pp_indexed_tag_instance).
 *)
 module Tags = struct
   type t =
@@ -90,13 +90,13 @@ module Tags = struct
     then Indexed
     else Numbered
 
-  let of_variants (variant_definitions : Ast.Definition.Type.Variant.t list) : t =
-    of_type_quantifiers @@ List.map variant_definitions ~f:(fun (definition : Ast.Definition.Type.Variant.t) -> definition.type_quantifier)
+  let of_variants (variant_definitions : TypeDef.Variant.t list) : t =
+    of_type_quantifiers @@ List.map variant_definitions ~f:(fun (definition : TypeDef.Variant.t) -> definition.type_quantifier)
 
-  let of_records (record_definitions : Ast.Definition.Type.Record.t list) : t =
-    of_type_quantifiers @@ List.map record_definitions ~f:(fun (definition : Ast.Definition.Type.Record.t) -> definition.type_quantifier)
+  let of_records (record_definitions : TypeDef.Record.t list) : t =
+    of_type_quantifiers @@ List.map record_definitions ~f:(fun (definition : TypeDef.Record.t) -> definition.type_quantifier)
 
-  (* the generic part of the indexed instances (EqDec.pp_indexed_tag_generic_definitions) is emitted once, if either needs it *)
+  (* the generic part of the indexed instances (NanosailToMicrosail.EqDec.pp_indexed_tag_generic_definitions) is emitted once, if either needs it *)
   let needs_indexed_generic_definitions ~(unions : t) ~(records : t) : bool =
     match unions, records with
     | Indexed , (Numbered | Indexed) -> true

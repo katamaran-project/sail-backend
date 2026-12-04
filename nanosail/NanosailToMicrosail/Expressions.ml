@@ -311,9 +311,3 @@ let rec pp_exp (expression : MuSailIR.Exp.t) : PP.t GC.t =
     | Failure message                 -> GC.fail [%here] message
   end
 
-
-(* An expression, translated into the muSail IR (see MuSailIR.Translation) and printed *)
-let pp_expression (expression : Ast.Expression.t) : PP.t GC.t =
-  let* context = TranslationContext.get
-  in
-  pp_exp @@ MuSailIR.Translation.of_expression ~context expression

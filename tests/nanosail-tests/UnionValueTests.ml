@@ -104,7 +104,7 @@ let describe (converted : (Value.t, string) Result.t) : string =
 let test_rocq (name : string) (type_source : string) (value : S.value) (expected : string) =
   name >:: fun _ ->
     match convert type_source value with
-    | Ok converted  -> assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ GC.generate Nanosail.Ast.Program.empty (Nanosail.NanosailToMicrosail.ValueDefinitions.pp_value converted))
+    | Ok converted  -> assert_equal ~printer:Fn.id expected (Nanosail.PP.to_string @@ GC.generate (Nanosail.NanosailToMicrosail.ValueDefinitions.pp_value @@ Nanosail.MuSailIR.Translation.val_of_value converted))
     | Error message -> assert_failure message
 
 let test_value (name : string) (type_source : string) (value : S.value) (expected : Value.t) =

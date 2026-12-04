@@ -11,20 +11,22 @@
      equality, ...), the call becomes that operation.
    * Otherwise, the extern is a foreign function: a constructor of FunX with the extern's
      signature, and the call a stm_foreign. Only the externs that are called this way get a
-     constructor (see used_by and Ast.ForeignCalls).
+     constructor (see MuSailIR.Translation.foreign_functions and Ast.ForeignCalls).
 
-   Externs are recognised by their binding (see binding_key), not by their Sail name:
-   models declare the same builtins under different names (sail-riscv's shiftl is Sail's
-   sail_shiftleft, for instance).
+   Externs are recognised by their binding (see Ast.Extern.binding_key), not by their Sail name:
+   models declare the same builtins under different names (a model may call Sail's sail_shiftleft
+   shiftl, for instance).
 
-   The semantics of a foreign function (ForeignCall, see pp_foreign_call) never fails and never
+   The semantics of a foreign function (ForeignCall, see pp_foreign_call_case) never fails and never
    changes the registers: Sail externs cannot write Sail registers. A pure extern leaves the
    memory unchanged; a monadic one may change it in any way. Its result is
 
    * given by a Rocq term (Semantics.Given): the configuration's (foreign-function-semantics),
-     or else the default for the extern's binding (see default_semantics);
+     or else the default for the extern's binding (see MuSailIR.Translation.default_semantics);
    * or else unconstrained: any value of the result type. A proof about a caller must then hold
      for every value the call may return, which is how undefined values are treated as well.
+
+   The translation decides all of this (see MuSailIR.Foreign); this module prints it.
 
    No foreign function reads the memory, so leaving the memory unchanged for pure externs that
    in reality write it (such as tag writes declared pure) cannot be observed.
@@ -37,11 +39,7 @@ module GC = struct
   include Monads.Util.Make(GenerationContext)
 end
 
-module Semantics = Configuration.ForeignFunctionSemantics
-
-
-(* An extern that can become a foreign function, and which ones a program has (see Ast.Extern) *)
-include Ast.Extern
+module Foreign = MuSailIR.Foreign
 
 
 (* The names of the parameters, in the signature (FunX) and in the semantics *)
@@ -49,87 +47,8 @@ let parameter_name (index : int) : string =
   Printf.sprintf "arg%d" (index + 1)
 
 
-(* The implicit arguments of the foreign function's FunX constructor (see Ast.TypeLevelParameters) *)
-let implicit_parameters (foreign_function : t) : (Ast.Identifier.t * Ast.Kind.t) list =
-  Ast.TypeLevelParameters.of_types (List.append foreign_function.parameter_types [ foreign_function.result_type ])
-
-
-(*
-   The default semantics of the externs of Sail's library with a well-known meaning, by binding key.
-   The terms refer to the arguments as arg1, arg2, ...; see Configuration's foreign-function-semantics.
-   Some of these externs become muSail operations when their arguments allow it
-   (MuSailIR.Translation.of_call); the semantics covers the other calls.
-*)
-let default_semantics (foreign_function : t) : Semantics.t =
-  let given (term : string) : Semantics.t = Semantics.Given term
-  in
-  match binding_key foreign_function with
-  (* Euclidean division and modulus: 0 <= emod_int a b < |b| *)
-  | "emod_int"             -> given "Z.modulo arg1 (Z.abs arg2)"
-  | "ediv_int"             -> given "(Z.sgn arg2 * Z.div arg1 (Z.abs arg2))%Z"
-  (* division and remainder rounding towards zero *)
-  | "tdiv_int"             -> given "Z.quot arg1 arg2"
-  | "tmod_int"             -> given "Z.rem arg1 arg2"
-  | "pow2"                 -> given "Z.pow 2 arg1"
-  | "min_int"              -> given "Z.min arg1 arg2"
-  | "max_int"              -> given "Z.max arg1 arg2"
-  | "abs_int"              -> given "Z.abs arg1"
-  | "length"               -> given "Z.of_nat (bv_width arg1)"
-  | "count_leading_zeros"  -> given "(Z.of_nat (bv_width arg1) - Z.log2_up (bv.unsigned arg1 + 1))%Z"
-  | "count_trailing_zeros" -> given "(if bv.unsigned arg1 =? 0 then Z.of_nat (bv_width arg1) else Z.log2 (Z.land (bv.unsigned arg1) (- bv.unsigned arg1)))%Z"
-  (* shifts by an integer amount *)
-  | "shiftl"               -> given "bv.of_Z (Z.shiftl (bv.unsigned arg1) arg2)"
-  | "shiftr"               -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg2)"
-  (* get_slice_int(len, n, start): bits start + len - 1 down to start of n *)
-  | "get_slice_int"        -> given "bv.of_Z (Z.shiftr arg2 arg3)"
-  (* truncate(v, n), truncateLSB(v, n): the n least, respectively most, significant bits of v *)
-  | "zeros"                -> given "bv.zero"
-  | "sail_truncate"        -> given "bv.of_Z (bv.unsigned arg1)"
-  | "sail_truncateLSB"     -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) (Z.of_nat (bv_width arg1) - arg2))"
-  | "zero_extend"          -> given "bv.of_Z (bv.unsigned arg1)"
-  | "sign_extend"          -> given "bv.of_Z (bv.signed arg1)"
-  (* vector_subrange(v, hi, lo): bits hi down to lo; vector_update_subrange(v, hi, lo, x): v with them replaced by x;
-     vector_update(v, i, b): v with bit i replaced by b. Calls with run-time indices only (FunctionCalls) *)
-  | "vector_subrange"        -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg3)"
-  | "vector_update_subrange" -> given "bv.of_Z (Z.lor (Z.land (bv.unsigned arg1) (Z.lnot (Z.shiftl (Z.ones (Z.of_nat (bv_width arg4))) arg3))) (Z.shiftl (bv.unsigned arg4) arg3))"
-  | "vector_update"          -> given "bv.of_Z (Z.lor (Z.land (bv.unsigned arg1) (Z.lnot (Z.shiftl 1 arg2))) (Z.shiftl (bv.unsigned arg3) arg2))"
-  | "vector_access"        -> begin
-      (* the result is a bit, i.e., a bitvector(1) *)
-      match foreign_function.parameter_types with
-      | Bitvector _ :: _ -> given "bv.of_Z (Z.shiftr (bv.unsigned arg1) arg2)"
-      | _                -> Semantics.Unconstrained
-    end
-  | _ -> Semantics.Unconstrained
-
-
-(* The semantics of the foreign function: the configuration's, or else the default *)
-let semantics (foreign_function : t) : Semantics.t =
-  match Configuration.foreign_function_semantics_for foreign_function.sail_name with
-  | Some semantics -> semantics
-  | None           -> default_semantics foreign_function
-
-
-(* The extern with the given name, if it can become a foreign function *)
-let find (identifier : Ast.Identifier.t) : t option GC.t =
-  let* externs = GC.get_externs
-  in
-  GC.return @@ Ast.Extern.find externs identifier
-
-
-(*
-   The foreign functions the bodies of the function definitions call, in the order of the Sail definitions
-   (see Ast.ForeignCalls): FunDeclKit gives each a FunX constructor and ForeignKit its semantics.
-*)
-let used_by (function_definitions : Ast.Definition.Function.t list) : t list GC.t =
-  let* externs            = GC.get_externs
-  and* top_level_integers = GC.get_top_level_integers
-  and* top_level_strings  = GC.get_top_level_strings
-  in
-  GC.return @@ Ast.ForeignCalls.of_function_definitions ~externs ~top_level_integers ~top_level_strings function_definitions
-
-
 (* Name of the Rocq definition that computes the result of a foreign function with given semantics *)
-let semantics_name (foreign_function : t) : PP.t =
+let semantics_name (foreign_function : Foreign.t) : PP.t =
   PP.string @@ "semantics_" ^ Ast.Identifier.to_string foreign_function.identifier
 
 
@@ -140,15 +59,15 @@ let semantics_name (foreign_function : t) : PP.t =
 
    as the pair of its name and of the rest, for GenerationContext.pp_inductive_type.
 *)
-let pp_constructor (foreign_function : t) : (PP.t * PP.t * PP.t) GC.t =
-  let* pp_parameter_types = GC.map ~f:Type.pp_type foreign_function.parameter_types
-  and* pp_result_type     = Type.pp_type foreign_function.result_type
+let pp_constructor (foreign_function : Foreign.t) : (PP.t * PP.t * PP.t) GC.t =
+  let* pp_parameter_types = GC.map ~f:Type.pp_ty foreign_function.parameter_types
+  and* pp_result_type     = Type.pp_ty foreign_function.result_type
   in
   let pp_parameters =
     Coq.pp_list @@ List.mapi pp_parameter_types ~f:(fun index pp_type -> MuSail.pp_bind (PP.string @@ parameter_name index) pp_type)
   in
   let pp_implicit_parameters =
-    TypeLevelParameterPrinting.pp_binders @@ implicit_parameters foreign_function
+    TypeLevelParameterPrinting.pp_binders foreign_function.implicit_parameters
   in
   let pp_type =
     PP.separate_horizontally ~separator:PP.space [ PP.string "FunX"; pp_parameters; PP.(surround parens) pp_result_type ]
@@ -162,15 +81,15 @@ let pp_constructor (foreign_function : t) : (PP.t * PP.t * PP.t) GC.t =
      Definition semantics_f {kid__n : nat} (arg1 : Val (ty.bvec kid__n)) (arg2 : Val ty.int) : Val ty.int :=
        <term>.
 *)
-let pp_semantics_definition (foreign_function : t) (term : string) : PP.t GC.t =
-  let* pp_parameter_types = GC.map ~f:Type.pp_type foreign_function.parameter_types
-  and* pp_result_type     = Type.pp_type foreign_function.result_type
+let pp_semantics_definition (foreign_function : Foreign.t) (term : string) : PP.t GC.t =
+  let* pp_parameter_types = GC.map ~f:Type.pp_ty foreign_function.parameter_types
+  and* pp_result_type     = Type.pp_ty foreign_function.result_type
   in
   let val_of (pp_type : PP.t) : PP.t =
     Coq.pp_application (PP.string "Val") [ PP.(surround parens) pp_type ]
   in
   let implicit_parameters =
-    TypeLevelParameterPrinting.as_definition_parameters @@ implicit_parameters foreign_function
+    TypeLevelParameterPrinting.as_definition_parameters foreign_function.implicit_parameters
   and parameters =
     List.mapi pp_parameter_types ~f:(fun index pp_type -> (PP.string @@ parameter_name index, Some (val_of pp_type)))
   in
@@ -188,7 +107,7 @@ let pp_semantics_definition (foreign_function : t) (term : string) : PP.t GC.t =
    The arguments of the foreign function, as values taken from the environment args:
    the last one is env.head args, the one before it env.head (env.tail args), and so on.
 *)
-let pp_arguments_from_environment (foreign_function : t) : PP.t list =
+let pp_arguments_from_environment (foreign_function : Foreign.t) : PP.t list =
   let count = List.length foreign_function.parameter_types
   in
   List.init count ~f:(fun index ->
@@ -206,15 +125,15 @@ let pp_arguments_from_environment (foreign_function : t) : PP.t list =
 
      | @f _ => fun args res => γ' = γ /\ μ' = μ /\ res = inr (semantics_f (env.head args))
 *)
-let pp_foreign_call_case (foreign_function : t) : PP.t =
+let pp_foreign_call_case (foreign_function : Foreign.t) : PP.t =
   let pattern =
-    String.concat ~sep:" " @@ ("@" ^ Ast.Identifier.to_string foreign_function.identifier) :: List.map ~f:(Fn.const "_") (implicit_parameters foreign_function)
+    String.concat ~sep:" " @@ ("@" ^ Ast.Identifier.to_string foreign_function.identifier) :: List.map ~f:(Fn.const "_") foreign_function.implicit_parameters
   in
   let memory =
     if foreign_function.pure then [ "μ' = μ" ] else []
   in
   let result =
-    match semantics foreign_function with
+    match foreign_function.semantics with
     | Given _       -> begin
         let arguments = List.map ~f:PP.to_string @@ pp_arguments_from_environment foreign_function
         in
@@ -226,7 +145,7 @@ let pp_foreign_call_case (foreign_function : t) : PP.t =
 
 
 (* The proof of ForeignProgress for the foreign function, after destruct f *)
-let pp_foreign_progress_case (foreign_function : t) : PP.t =
-  match semantics foreign_function with
+let pp_foreign_progress_case (foreign_function : Foreign.t) : PP.t =
+  match foreign_function.semantics with
   | Given _       -> PP.string "- exists γ, μ; eexists. cbn. repeat split; reflexivity."
   | Unconstrained -> PP.string "- exists γ, μ, (inr unconstrained_inhabitant). cbn. repeat split; eauto."

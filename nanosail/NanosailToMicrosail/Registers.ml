@@ -17,7 +17,7 @@ let regname_tag =
 
 
 (* todo improve name *)
-let pp_reg_inductive_type (register_definitions : Ast.Definition.Register.t list) : PP.t GC.t =
+let pp_reg_inductive_type (registers : MuSailIR.Reg.t list) : PP.t GC.t =
   let identifier =
     PP.annotate [%here] @@ PP.string "Reg"
   and typ =
@@ -27,12 +27,12 @@ let pp_reg_inductive_type (register_definitions : Ast.Definition.Register.t list
     GC.block begin
       GC.pp_annotate [%here] begin
         GC.pp_inductive_type identifier typ (fun add_constructor ->
-            let make_constructor (register_definition : Ast.Definition.Register.t) : unit GC.t =
+            let make_constructor (register : MuSailIR.Reg.t) : unit GC.t =
               let identifier =
-                PP.annotate [%here] @@ Identifier.pp register_definition.identifier
+                PP.annotate [%here] @@ Identifier.pp register.identifier
               in
               let* register_type =
-                GC.pp_annotate [%here] @@ Type.pp_type register_definition.typ
+                GC.pp_annotate [%here] @@ Type.pp_ty register.typ
               in
               let typ =
                 PP.annotate [%here] begin
@@ -43,7 +43,7 @@ let pp_reg_inductive_type (register_definitions : Ast.Definition.Register.t list
               in
               add_constructor ~typ:typ identifier
             in
-            GC.iter ~f:make_constructor register_definitions
+            GC.iter ~f:make_constructor registers
           )
       end
     end
@@ -84,9 +84,9 @@ let translate_regname (register_identifier : Ast.Identifier.t) : Ast.Identifier.
   .
 
 *)
-let pp_regname_inductive_type (register_definitions : (Sail.sail_definition * Ast.Definition.Register.t) list) : PP.t GC.t =
+let pp_regname_inductive_type (registers : MuSailIR.Reg.t list) : PP.t GC.t =
   let register_names =
-    List.map ~f:(fun (_, def) -> def.identifier) register_definitions
+    List.map ~f:(fun (register : MuSailIR.Reg.t) -> register.identifier) registers
   in
   let* inductive_type =
     let type_name =
@@ -105,23 +105,23 @@ let pp_regname_inductive_type (register_definitions : (Sail.sail_definition * As
       end
 
   and* initial_values =
-    let format_initial_value (initial_value : Ast.Definition.Register.initial_value) : PP.t GC.t =
+    let format_initial_value (initial_value : MuSailIR.Reg.initial_value) : PP.t GC.t =
       match initial_value with
       | NoneSpecified -> GC.return @@ PP.string "<no initial value specified>"
       | Specified value -> ValueDefinitions.pp_value value
       | RawSpecified raw_string -> GC.return @@ PP.horizontal [ PP.string "<raw> "; PP.string raw_string ]
     in
-    let format_register_definition (register_definition : Ast.Definition.Register.t) : (PP.t * PP.t) GC.t =
+    let format_register (register : MuSailIR.Reg.t) : (PP.t * PP.t) GC.t =
       let register_id =
-        Identifier.pp register_definition.identifier
+        Identifier.pp register.identifier
       in
       let* initial_value =
-        format_initial_value register_definition.initial_value
+        format_initial_value register.initial_value
       in
       GC.return @@ (register_id, initial_value)
     in
     let* description_pairs =
-      GC.map ~f:(format_register_definition <. snd) register_definitions
+      GC.map ~f:format_register registers
     in
     GC.return @@ PP.description_list description_pairs
 
@@ -198,16 +198,13 @@ let pp_obligation_tactic () : PP.t GC.t =
   end
 
 
-let pp_regdeclkit (register_definitions : (Sail.sail_definition * Ast.Definition.Register.t) list) : PP.t GC.t =
+let pp_regdeclkit (registers : MuSailIR.Reg.t list) : PP.t GC.t =
   let register_names =
-    let extract_identifier (pair : Sail.sail_definition * Ast.Definition.Register.t) : PP.t =
-      Identifier.pp (snd pair).identifier
-    in
-    List.map ~f:extract_identifier register_definitions
+    List.map registers ~f:(fun (register : MuSailIR.Reg.t) -> Identifier.pp register.identifier)
   in
   let* section_contents =
     let* items = GC.sequence [
-      pp_reg_inductive_type @@ Ast.Definition.Select.drop_sail_definitions register_definitions;
+      pp_reg_inductive_type registers;
       pp_reg_definition ();
       pp_instance_reg_eq_dec register_names;
       pp_obligation_tactic ();
@@ -225,15 +222,12 @@ let pp_regdeclkit (register_definitions : (Sail.sail_definition * Ast.Definition
   end
 
 
-let pp_register_finiteness (register_definitions : (Sail.sail_definition * Ast.Definition.Register.t) list) : PP.t GC.t =
-  let register_identifiers =
-    List.map ~f:(fun (_, def) -> def.identifier) register_definitions
-  in
+let pp_register_finiteness (registers : MuSailIR.Reg.t list) : PP.t GC.t =
   let translated_register_identifiers =
-    List.map ~f:translate_regname register_identifiers
+    List.map registers ~f:(fun (register : MuSailIR.Reg.t) -> translate_regname register.identifier)
   in
-  let identifier = PP.annotate [%here] @@ Identifier.pp @@ Ast.Identifier.mk "RegName"
-  and type_name  = PP.annotate [%here] @@ Identifier.pp @@ Ast.Identifier.mk "RegName"
+  let identifier = PP.annotate [%here] @@ Identifier.pp regname_inductive_type_identifier
+  and type_name  = PP.annotate [%here] @@ Identifier.pp regname_inductive_type_identifier
   and values     = List.map ~f:(fun id -> PP.annotate [%here] @@ Identifier.pp id) translated_register_identifiers
   in
   GC.block begin

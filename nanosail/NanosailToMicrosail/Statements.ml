@@ -644,9 +644,3 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | Failure message                                                        -> GC.fail [%here] message
   end
 
-
-(* A function body, translated into the muSail IR (see MuSailIR.Translation) and printed *)
-let pp_statement (statement : Ast.Statement.t) : PP.t GC.t =
-  let* context = TranslationContext.get
-  in
-  pp_stm @@ MuSailIR.Translation.of_statement ~context ~scope:Ast.Identifier.Map.empty statement

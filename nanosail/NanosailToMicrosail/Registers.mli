@@ -1,6 +1,6 @@
-val pp_regdeclkit                     : (Sail.sail_definition * Ast.Definition.Register.t) list -> PP.t GenerationContext.t
-val pp_regname_inductive_type         : (Sail.sail_definition * Ast.Definition.Register.t) list -> PP.t GenerationContext.t
+val pp_regdeclkit                     : MuSailIR.Reg.t list -> PP.t GenerationContext.t
+val pp_regname_inductive_type         : MuSailIR.Reg.t list -> PP.t GenerationContext.t
 val translate_regname                 : Ast.Identifier.t -> Ast.Identifier.t
 val regname_tag                       : Ast.Identifier.t
 val regname_inductive_type_identifier : Ast.Identifier.t
-val pp_register_finiteness            : (Sail.sail_definition * Ast.Definition.Register.t) list -> PP.t GenerationContext.t
+val pp_register_finiteness            : MuSailIR.Reg.t list -> PP.t GenerationContext.t

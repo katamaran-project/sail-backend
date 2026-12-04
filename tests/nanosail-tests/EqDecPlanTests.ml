@@ -1,12 +1,12 @@
 open Base
 open OUnit2
 
-module EqDecPlan      = Nanosail.NanosailToMicrosail.EqDecPlan
+module EqDecPlan      = Nanosail.MuSailIR.EqDecPlan
 module Ast            = Nanosail.Ast
 module Identifier     = Nanosail.Ast.Identifier
 module Kind           = Nanosail.Ast.Kind
 module TypeQuantifier = Nanosail.Ast.TypeQuantifier
-module TypeDefinition = Nanosail.Ast.Definition.Type
+module TypeDefinition = Nanosail.MuSailIR.TypeDef
 
 
 (*
@@ -24,7 +24,7 @@ let variant (name : string) (parameters : (string * Kind.t) list) : TypeDefiniti
   {
     identifier      = id name;
     type_quantifier = quantifier parameters;
-    constructors    = [ (id "A", [ Ast.Type.Unit ]); (id "B", [ Ast.Type.Bool ]) ];
+    constructors    = [ (id "A", [ Nanosail.MuSailIR.Ty.Unit ]); (id "B", [ Nanosail.MuSailIR.Ty.Bool ]) ];
   }
 
 (* struct name(parameters) = { field : bool } *)
@@ -32,7 +32,7 @@ let record (name : string) (parameters : (string * Kind.t) list) : TypeDefinitio
   {
     identifier      = id name;
     type_quantifier = quantifier parameters;
-    fields          = [ (id "field", Ast.Type.Bool) ];
+    fields          = [ (id "field", Nanosail.MuSailIR.Ty.Bool) ];
   }
 
 let enum (name : string) : TypeDefinition.Enum.t =

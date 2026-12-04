@@ -15,7 +15,6 @@ module ValueDefinitions     = ValueDefinitions
 module BaseModule           = BaseModule
 module ProgramModule        = ProgramModule
 module FileStructure        = FileStructure
-module EqDecPlan            = EqDecPlan
 module Kind                 = Kind
 module TypeQuantifier       = TypeQuantifier
 module MuSail               = MuSail

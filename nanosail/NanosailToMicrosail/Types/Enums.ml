@@ -12,7 +12,7 @@ end
 let enums_inductive_type_identifier = Ast.Identifier.mk "Enums"
 
 
-let pp_enum_definition (enum_definition : Ast.Definition.Type.Enum.t) : PP.t GC.t =
+let pp_enum_definition (enum_definition : MuSailIR.TypeDef.Enum.t) : PP.t GC.t =
   GC.generation_block [%here] "Enum Definition" begin
     let identifier = Identifier.pp enum_definition.identifier
     and typ = Identifier.pp @@ Ast.Identifier.mk "Set"
@@ -23,13 +23,13 @@ let pp_enum_definition (enum_definition : Ast.Definition.Type.Enum.t) : PP.t GC.
   end
 
 
-let generate_tags (enum_definitions : (Sail.sail_definition * Ast.Definition.Type.Enum.t) list) : PP.t GC.t =
+let generate_tags (enum_definitions : (Sail.sail_definition * MuSailIR.TypeDef.Enum.t) list) : PP.t GC.t =
   let enum_definitions =
     Ast.Definition.Select.drop_sail_definitions enum_definitions
   in
   let identifier = Identifier.pp enums_inductive_type_identifier
   and typ = PP.string "Set"
-  and tag_of_enum (enum_definition : Ast.Definition.Type.Enum.t) =
+  and tag_of_enum (enum_definition : MuSailIR.TypeDef.Enum.t) =
     let id = Identifier.reified_enum_name enum_definition.identifier
     in
     Identifier.pp id
@@ -52,7 +52,7 @@ let generate_tags (enum_definitions : (Sail.sail_definition * Ast.Definition.Typ
   end
 
 
-let generate_enum_finiteness (enum_definition  : Ast.Definition.Type.Enum.t) =
+let generate_enum_finiteness (enum_definition  : MuSailIR.TypeDef.Enum.t) =
   let identifier = Identifier.pp @@ enum_definition.identifier
   and type_name  = Identifier.pp @@ enum_definition.identifier
   and values     = List.map ~f:Identifier.pp enum_definition.cases
@@ -60,7 +60,7 @@ let generate_enum_finiteness (enum_definition  : Ast.Definition.Type.Enum.t) =
   Coq.pp_finite_instance ~identifier ~type_name ~values
 
 
-let generate_finiteness (enum_definitions : (Sail.sail_definition * Ast.Definition.Type.Enum.t) list) =
+let generate_finiteness (enum_definitions : (Sail.sail_definition * MuSailIR.TypeDef.Enum.t) list) =
   let definitions = Ast.Definition.Select.drop_sail_definitions enum_definitions
   in
   List.map ~f:generate_enum_finiteness definitions

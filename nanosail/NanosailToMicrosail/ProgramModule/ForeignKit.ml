@@ -28,11 +28,11 @@ end
        | @read_device => fun args res => γ' = γ /\ exists v, res = inr v
        end args res.
 *)
-let pp_foreign_kit ~(foreign_functions : ForeignFunctions.t list) : PP.t GC.t =
+let pp_foreign_kit ~(foreign_functions : MuSailIR.Foreign.t list) : PP.t GC.t =
   GC.generation_block [%here] "Foreign Kit" begin
     let* semantics_definitions =
-      GC.filter_map foreign_functions ~f:(fun (foreign_function : ForeignFunctions.t) ->
-          match ForeignFunctions.semantics foreign_function with
+      GC.filter_map foreign_functions ~f:(fun (foreign_function : MuSailIR.Foreign.t) ->
+          match foreign_function.semantics with
           | Given term    -> GC.lift ~f:Option.some @@ ForeignFunctions.pp_semantics_definition foreign_function term
           | Unconstrained -> GC.return None
         )

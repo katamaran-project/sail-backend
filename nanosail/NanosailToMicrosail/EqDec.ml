@@ -171,7 +171,7 @@ let pp_enum_instance
     end
 
 
-let pp_enum_definition_instance (enum_definition : Ast.Definition.Type.Enum.t) : PP.t =
+let pp_enum_definition_instance (enum_definition : MuSailIR.TypeDef.Enum.t) : PP.t =
   PP.annotate [%here] begin
     pp_enum_instance
       ~type_name:(Identifier.pp enum_definition.identifier)
@@ -223,7 +223,7 @@ let pp_enum_definition_instance (enum_definition : Ast.Definition.Type.Enum.t) :
    The EqDec instance of TConstructor must come before it.
 
 *)
-let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : PP.t GC.t =
+let pp_variant_instance (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t GC.t =
   let type_name      = Identifier.pp variant_definition.identifier
   and tag_type_name  = Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
   in
@@ -233,7 +233,7 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
   and build       = derived_name type_name "_eqdec_build"
   and fields_eq   = derived_name type_name "_eqdec_fields_EqDec"
   in
-  let constructors : (PP.t * PP.t * Ast.Type.t list) list =
+  let constructors : (PP.t * PP.t * MuSailIR.Ty.t list) list =
     List.map variant_definition.constructors ~f:(fun (constructor, field_types) ->
         (
           Identifier.pp constructor,
@@ -242,13 +242,13 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
         )
       )
   in
-  let variables (field_types : Ast.Type.t list) : PP.t list =
+  let variables (field_types : MuSailIR.Ty.t list) : PP.t list =
     List.mapi field_types ~f:(fun index _ -> PP.string @@ Printf.sprintf "v%d" index)
   in
   let pattern (constructor : PP.t) (arguments : PP.t list) : PP.t =
     PP.separate_horizontally ~separator:PP.space (constructor :: arguments)
   in
-  let wildcard_pattern (constructor : PP.t) (field_types : Ast.Type.t list) : PP.t =
+  let wildcard_pattern (constructor : PP.t) (field_types : MuSailIR.Ty.t list) : PP.t =
     pattern constructor @@ List.map field_types ~f:(fun _ -> PP.underscore)
   in
   (*
@@ -277,7 +277,7 @@ let pp_variant_instance (variant_definition : Ast.Definition.Type.Variant.t) : P
   let* fields_type_definition =
     let* cases =
       GC.map constructors ~f:(fun (_, tag, field_types) ->
-          let* coq_types = GC.map ~f:Type.coq_type_of_nanotype field_types
+          let* coq_types = GC.map ~f:Type.pp_value_type field_types
           in
           let fields_type =
             match Ast.ConstructorFields.of_fields coq_types with
@@ -454,13 +454,13 @@ let pp_register_instance (register_names : PP.t list) : PP.t =
    The EqDec instances for a union and its constructor tag enum, the latter first.
    A union with type parameters falls back on Derive EqDec (see EqDecPlan.of_variant).
 *)
-let pp_variant_definition_instances (variant_definition : Ast.Definition.Type.Variant.t) : PP.t list GC.t =
+let pp_variant_definition_instances (variant_definition : MuSailIR.TypeDef.Variant.t) : PP.t list GC.t =
   let tag_enum_instance =
     pp_enum_instance
       ~type_name:(Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier)
       ~values:(List.map variant_definition.constructors ~f:(fun (constructor, _) -> Identifier.pp @@ Identifier.reified_variant_constructor_name constructor))
   in
-  match EqDecPlan.of_variant variant_definition with
+  match MuSailIR.EqDecPlan.of_variant variant_definition with
   | Derived -> GC.return [ tag_enum_instance; Coq.pp_derive_eqdec_for (Identifier.pp variant_definition.identifier) ]
   | ViaTag  -> begin
       let* union_instance = pp_variant_instance variant_definition

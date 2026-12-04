@@ -48,9 +48,9 @@ let output
     (name        : string                                 ) : string option
   =
   let string_of (document : PP.t GC.t) : string =
-    string_of_document @@ GC.generate translation#program document
+    string_of_document @@ GC.generate document
   and html_of (document : PP.t GC.t) : string =
-    Html.to_string @@ html_of_document @@ GC.generate translation#program document
+    Html.to_string @@ html_of_document @@ GC.generate document
   in
   match name with
   | "base-translation"         -> begin
@@ -82,7 +82,7 @@ let output
           in
           GC.return @@ PP.paragraphs ignored_definitions'
         in
-        GC.generate translation#program result
+        GC.generate result
       in
       Some (string_of (GC.return formatted_ignored_definitions))
     end

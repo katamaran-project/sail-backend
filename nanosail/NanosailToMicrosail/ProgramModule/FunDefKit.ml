@@ -35,26 +35,50 @@ let augment_failure_with_sail_location
 
 
 (*
-   The body (Definition fun_f) of one concrete instance of a function (see Ast.Definition.Function.concrete_instances),
-   with the type constraint of that instance
+   The parameters and result type of a function, as the type of its body or of its Fun constructor:
+   ["x" ∷ ty.bvec (kid__n); "i" ∷ ty.int] and ty.bvec (kid__n)
 *)
-let pp_concrete_function_definition
-    (sail_function_definition : Sail.sail_definition                                              )
-    (function_definition      : Ast.Definition.Function.t                                         )
-    (type_constraint          : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : PP.t GC.t
-  =
-  begin
-    GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Ast.Identifier.to_string function_definition.function_name) begin
-      let* type_level_parameters = FunDeclKit.type_level_parameters function_definition
+let pp_parameters_and_result_type (declaration : MuSailIR.Fun.declaration) : (PP.t * PP.t) GC.t =
+  let* bindings =
+    let* parameters : (PP.t * PP.t) list =
+      let pp
+          (id  : Ast.Identifier.t)
+          (typ : MuSailIR.Ty.t   ) : (PP.t * PP.t) GC.t
+        =
+        let pp_id =
+          Identifier.pp id
+        in
+        let* pp_typ =
+          Type.pp_ty typ
+        in
+        GC.return (pp_id, pp_typ)
       in
-      GC.with_bound_type_level_identifiers (Ast.Identifier.Set.of_list @@ List.map ~f:fst type_level_parameters) begin
+      GC.map ~f:(Fn.uncurry pp) declaration.parameters
+    in
+    let docs =
+      List.map ~f:(Fn.uncurry MuSail.pp_bind) parameters
+    in
+    GC.return @@ PP.annotate [%here] @@ Coq.pp_list docs
+  in
+  let* pp_result_type =
+    Type.pp_ty declaration.result_type
+  in
+  GC.return (bindings, pp_result_type)
+
+
+(* The body (Definition fun_f) of one concrete instance of a function (see Ast.Definition.Function.concrete_instances) *)
+let pp_concrete_function_definition (definition : MuSailIR.Fun.definition) : PP.t GC.t =
+  let declaration = definition.declaration
+  in
+  begin
+    GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Ast.Identifier.to_string declaration.identifier) begin
       GC.block begin
         (* log that we're generating code for the current function. *)
         let* () =
           GC.log [%here] Logging.debug begin
             lazy begin
               let string_of_function_name =
-                Ast.Identifier.to_string function_definition.function_name
+                Ast.Identifier.to_string declaration.identifier
               in
               PP.string begin
                 Printf.sprintf
@@ -67,35 +91,13 @@ let pp_concrete_function_definition
         (* create the identifier by which the function will be known in
           the rocq code. *)
         let pp_identifier =
-          Identifier.pp @@ Ast.Identifier.add_prefix "fun_" function_definition.function_name
+          Identifier.pp @@ Ast.Identifier.add_prefix "fun_" declaration.identifier
         in
         let* coq_definition =
           (* a PP.t with the result type, as expressed in rocq, will be
            one of the arguments passed to Coq.pp_definition. *)
           let* pp_result_type =
-            let* bindings =
-              let* parameters : (PP.t * PP.t) list =
-                let pp
-                    (id  : Ast.Identifier.t)
-                    (typ : Ast.Type.t      ) : (PP.t * PP.t) GC.t
-                  =
-                  let pp_id =
-                    Identifier.pp id
-                  in
-                  let* pp_typ =
-                    Type.pp_type typ
-                  in
-                  GC.return (pp_id, pp_typ)
-                in
-                GC.map ~f:(Fn.uncurry pp) function_definition.function_type.parameters
-              in
-              let docs =
-                List.map ~f:(Fn.uncurry MuSail.pp_bind) parameters
-              in
-              GC.return @@ PP.annotate [%here] @@ Coq.pp_list docs
-            in
-            let* pp_result_type =
-              Type.pp_type function_definition.function_type.return_type
+            let* bindings, pp_result_type = pp_parameters_and_result_type declaration
             in
             GC.return begin
               Some begin
@@ -111,9 +113,9 @@ let pp_concrete_function_definition
           (* the body is a statement and is pretty-printed by the code
             for statements. it will be passed to Coq.pp_definition. *)
           let* pp_body =
-            GC.with_context (Printf.sprintf "body of function %s" @@ Ast.Identifier.to_string function_definition.function_name) begin
+            GC.with_context (Printf.sprintf "body of function %s" @@ Ast.Identifier.to_string declaration.identifier) begin
               GC.pp_annotate [%here] begin
-                Statements.pp_statement function_definition.function_body
+                Statements.pp_stm definition.body
               end
             end
           in
@@ -125,90 +127,56 @@ let pp_concrete_function_definition
             then
               GC.add_comment begin
                 PP.vertical begin
-                  ExtBase.List.build_list @@ fun { add; _ } -> begin
-                    match type_constraint with
-                    | Some (_sail_type_constraint, nanosail_type_constraint) -> begin
-                        add @@ PP.string "Top Level Type Constraint";
-                        add @@ PP.indent @@ PP.undecorate @@ FExpr.pp @@ Ast.Definition.TopLevelTypeConstraint.to_fexpr nanosail_type_constraint;
-                        add @@ PP.string "";
-                      end
-                    | None -> ()
-                    end;
-                    add @@ PP.string "AST";
-                    add @@ PP.indent @@ PP.undecorate @@ FExpr.pp @@ Ast.Definition.Function.to_fexpr function_definition
+                  List.intersperse ~sep:[ PP.string "" ] begin
+                    List.map (Lazy.force definition.ast_dump) ~f:(fun (title, fexpr) -> [
+                          PP.string title;
+                          PP.indent @@ PP.undecorate @@ FExpr.pp fexpr;
+                        ])
                   end
+                  |> List.concat
                 end
+              end
             else
               GC.return ()
           in
           (* in the end we print the definition simply by passing the
             identifier, result type and body (which are all PP.t) to
             Coq.definition. *)
-          let* signature = FunDeclKit.signature function_definition
-          in
           GC.return begin
             PP.annotate [%here] begin
               Coq.pp_definition
                 ~identifier:pp_identifier
-                ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters signature)
+                ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters declaration.signature)
                 ~result_type:pp_result_type
                 pp_body
             end
           end
         in
-        (* we have now defined the rocq definition. *)
-        (* we now turn the Sail.sail_definition that was passed to us into a
-          list of such definitions and add it to the GC. *)
-        let original_sail_code =
-          List.build_list (fun { add; _ } ->
-              (
-                match type_constraint with
-                | Some (sail_type_constraint, _) -> add sail_type_constraint
-                | None                           -> ()
-              );
-              add sail_function_definition;
-            )
-        in
-        let* () = GC.add_original_definitions original_sail_code
+        (* the Sail definitions the function comes from become comments *)
+        let* () = GC.add_original_definitions definition.originals
         in
         (* return the rocq definition  *)
         GC.return coq_definition
-      end
       end
     end
   end
 
 
-(*
-   The bodies of a function: its own, or those of its monomorphs, each with its type constraint
-   (see Ast.Definition.TopLevelTypeConstraint.for_concrete_instances)
-*)
-let pp_function_definition
-    ((sail_function_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t                       )
-    (type_constraint                                 : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : PP.t GC.t
-  =
-  augment_failure_with_sail_location sail_function_definition begin
+(* The bodies of a function: its own, or those of its monomorphs *)
+let pp_function_definition (function_ : MuSailIR.Fun.t) : PP.t GC.t =
+  augment_failure_with_sail_location function_.original begin
     let* pp_instances =
-      GC.map
-        (Ast.Definition.TopLevelTypeConstraint.for_concrete_instances function_definition type_constraint)
-        ~f:(fun (instance, instance_type_constraint) -> pp_concrete_function_definition sail_function_definition instance instance_type_constraint)
+      GC.map function_.instances ~f:pp_concrete_function_definition
     in
     GC.return @@ PP.paragraphs pp_instances
   end
 
 
-let pp_function_definitions
-    (function_definitions                  : (Sail.sail_definition * Ast.Definition.Function.t) list              )
-    (top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list) : PP.t list GC.t
-  =
+let pp_function_definitions (functions : MuSailIR.Fun.t list) : PP.t list GC.t =
   let* () =
     GC.log [%here] Logging.debug @@ lazy (PP.string "Generating translations for all functions")
   in
-  let type_and_function_pairs =
-    List.map function_definitions ~f:(fun ((_sail_definition, (function_definition : Ast.Definition.Function.t)) as definition) ->
-        (definition, Ast.Definition.TopLevelTypeConstraint.find_for_function function_definition.function_name top_level_type_constraint_definitions))
-  in
-  GC.map ~f:(Fn.uncurry pp_function_definition) type_and_function_pairs
+  GC.map ~f:pp_function_definition functions
 
 
 (*
@@ -217,15 +185,10 @@ let pp_function_definitions
    (see FileStructure, for preserve-file-structure).
 *)
 let pp_fundef_inductive_type
-    ?(qualifier           : Ast.Identifier.t -> string option = fun _ -> None)
-    (function_definitions : Ast.Definition.Function.t list                    ) : PP.t GC.t
+    ?(qualifier   : Ast.Identifier.t -> string option = fun _ -> None)
+    (declarations : MuSailIR.Fun.declaration list                     ) : PP.t GC.t
   =
-  let function_definitions : Ast.Definition.Function.t list =
-    List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances
-  in
   GC.generation_block [%here] "FunDef" begin
-    let* signatures = GC.map function_definitions ~f:FunDeclKit.signature
-    in
     let identifier =
       Identifier.pp @@ Ast.Identifier.mk "FunDef"
     and implicit_parameters = [
@@ -245,20 +208,20 @@ let pp_fundef_inductive_type
       let matched_expression =
         PP.string "f in Fun Δ τ return Stm Δ τ"
       and cases =
-        let case_of_function_definition ((function_definition : Ast.Definition.Function.t), (signature : Ast.TypeLevelParameters.signature)) =
+        let case_of_declaration (declaration : MuSailIR.Fun.declaration) =
           (
-            TypeLevelParameterPrinting.pp_signature_explicit_application (Identifier.pp function_definition.function_name) signature,
+            TypeLevelParameterPrinting.pp_signature_explicit_application (Identifier.pp declaration.identifier) declaration.signature,
             let pp_body_identifier =
-              let pp_identifier = Identifier.pp @@ Ast.Identifier.add_prefix "fun_" function_definition.function_name
+              let pp_identifier = Identifier.pp @@ Ast.Identifier.add_prefix "fun_" declaration.identifier
               in
-              match qualifier function_definition.function_name with
+              match qualifier declaration.identifier with
               | Some library -> PP.horizontal [ PP.string library; PP.string "."; pp_identifier ]
               | None         -> pp_identifier
             in
-            TypeLevelParameterPrinting.pp_signature_explicit_application pp_body_identifier signature
+            TypeLevelParameterPrinting.pp_signature_explicit_application pp_body_identifier declaration.signature
           )
         in
-        List.map ~f:case_of_function_definition (List.zip_exn function_definitions signatures)
+        List.map ~f:case_of_declaration declarations
       in
       Coq.pp_match matched_expression cases
     in
@@ -266,16 +229,20 @@ let pp_fundef_inductive_type
   end
 
 
+(*
+   The bodies of the functions and FunDef. declarations are those of the concrete instances of the
+   functions, in order (see Ast.Definition.Function.concrete_instances).
+*)
 let pp_function_definition_kit
-    (function_definitions                  : (Sail.sail_definition * Ast.Definition.Function.t) list              )
-    (top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list) : PP.t GC.t
+    ~(declarations : MuSailIR.Fun.declaration list)
+    (functions     : MuSailIR.Fun.t list          ) : PP.t GC.t
   =
   GC.generation_block [%here] "FunDefKit" begin
     let* contents =
       let* pp_function_definitions =
-        pp_function_definitions function_definitions top_level_type_constraint_definitions
+        pp_function_definitions functions
       and* pp_fundef =
-        pp_fundef_inductive_type @@ Ast.Definition.Select.drop_sail_definitions function_definitions
+        pp_fundef_inductive_type declarations
       in
       GC.return begin
         PP.paragraphs begin
