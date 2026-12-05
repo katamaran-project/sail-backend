@@ -6,7 +6,13 @@
   (name sail_plugin_katamaran)
   (modes
     (native plugin))
-  (libraries libsail base stdio nanosail)
+  (libraries libsail
+             base
+             stdio
+             sail_katamaran_backend.common
+             sail_katamaran_backend.sail_rewrites
+             sail_katamaran_backend.microsail
+             sail_katamaran_backend.nanosail)
   (embed_in_plugin_libraries            ; IMPORTANT: the order in which these libraries are mentioned matters
         ocaml_intrinsics_kernel
         sexplib0
@@ -16,7 +22,10 @@
         parsexp
         stdio
         monads
-        nanosail))
+        sail_katamaran_backend.common
+        sail_katamaran_backend.sail_rewrites
+        sail_katamaran_backend.microsail
+        sail_katamaran_backend.nanosail))
 
 (install
   (section

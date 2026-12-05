@@ -65,8 +65,7 @@
     rec {
       packages = rec {
         monads = ocamlPackages.callPackage ./monads.nix { };
-        nanosail = ocamlPackages.callPackage ./nanosail.nix { inherit monads; };
-        default = ocamlPackages.callPackage ./. { inherit nanosail; };
+        default = ocamlPackages.callPackage ./. { inherit monads; };
         sail = ocamlPackages.sail;
         wrapper = pkgs.writeShellScriptBin "sail" ''
           export PATH="${pkgs.lib.makeBinPath [ pkgs.z3 ]}:$PATH"
@@ -77,7 +76,7 @@
         # OCaml, dune, Sail and the libraries needed to build this checkout with dune build.
         # `sail` is plain Sail, not packages.wrapper: bin/sail-local and the test runner
         # add this checkout's plugin themselves, and the wrapper would load a second copy.
-        inputsFrom = [ packages.default packages.nanosail packages.monads ];
+        inputsFrom = [ packages.default packages.monads ];
         buildInputs = [
           pkgs.gcc # for cpp
           pkgs.z3

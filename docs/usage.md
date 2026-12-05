@@ -509,7 +509,7 @@ Two calls to an unconstrained foreign function can return different values, even
   The term refers to the arguments as `arg1`, `arg2`, …, to the type-level integers as `kid__n` (for `'n`), and can use `bv_width x`, the width of the bitvector `x`.
 - `unconstrained` makes the result unconstrained, also when the translator has a default term.
 
-Externs of Sail's library with a well-known meaning have a default term (by binding key; see `default_semantics` in `nanosail/NanosailToMicrosail/ForeignFunctions.ml`):
+Externs of Sail's library with a well-known meaning have a default term (by binding key; see `default_semantics` in `nanosail/NanosailToMicrosail/NanosailToMicrosail.ml`):
 `emod_int`, `ediv_int` (Euclidean), `tdiv_int`, `tmod_int` (rounding towards zero), `pow2`, `min_int`, `max_int`, `abs_int`, `length` (the width), `count_leading_zeros`, `count_trailing_zeros`,
 and, for the calls that do not become operations, `zeros` (`sail_zeros`), `shiftl`, `shiftr`, `get_slice_int`, `sail_truncate`, `sail_truncateLSB`, `zero_extend`, `sign_extend` and `vector_access`,
 and the slices and updates whose indices are known only at run time (`v[i + 7 .. i]`, `[v with i + 7 .. i = x]`, `[v with i = b]` in a loop): `vector_subrange`, `vector_update_subrange`, `vector_update`.
@@ -662,7 +662,7 @@ else { assert(false, "unreachable: in_page_bytes has no other value"); exit(()) 
 - A size with more values or without bounds, a variable that the copied statements bind again, or copies or helpers that do not type-check leave the whole function as it is (without helpers), with a warning;
   if the function is then not translated, the reason is added to its message in the list of untranslated definitions.
 
-See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed`, `tests/coq-tests/sizes-runtime-helpers`, `tests/coq-tests/sizes-runtime-helpers-nested` (a recursive function, and helpers split again) and `tests/nanosail-tests/RuntimeSizesTests.ml`.
+See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed`, `tests/coq-tests/sizes-runtime-helpers`, `tests/coq-tests/sizes-runtime-helpers-nested` (a recursive function, and helpers split again) and `tests/unit-tests/RuntimeSizesTests.ml`.
 
 ### Exceptions
 
@@ -746,7 +746,7 @@ function f(x : option(int)) -> int =
   becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
 - A function whose rewritten body does not type-check keeps its returns, with a warning.
 
-See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
+See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/unit-tests/EarlyReturnsTests.ml`.
 
 The returns that remain, most often a return inside a loop, are handled as [exceptions](#exceptions) of their own,
 one channel per function (`Early_Return_Loop_f` for the returns of `f`, the prefix of the names the translation generates for them):
@@ -775,7 +775,7 @@ Definition fun_first_index_of_loop : Stm [ "i" ∷ ty.int; "bound" ∷ ty.int; "
 ```
 
 A function whose remaining returns the pass cannot handle (for example the assignment of a returning call to a variable whose type it does not know) is not translated, with a message that names the channel.
-See the tests `tests/coq-tests/loops-return-*` and `tests/nanosail-tests/ExceptionsTests.ml`.
+See the tests `tests/coq-tests/loops-return-*` and `tests/unit-tests/ExceptionsTests.ml`.
 
 ### Loops
 
@@ -862,7 +862,7 @@ stm_assert (exp_var "ga#3328") (exp_string "sail-riscv/model/riscv_insts_zbkb.sa
 - A path counts only as a whole, not as part of a longer file name.
 - Sail's and the plugin's own messages (errors, warnings, logs) and the AST of [`annotate-functions-with-ast`](#annotate-functions-with-ast) keep the paths as given.
 
-See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/nanosail-tests/SourcePathsTests.ml`.
+See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/unit-tests/SourcePathsTests.ml`.
 
 ## Template Files
 

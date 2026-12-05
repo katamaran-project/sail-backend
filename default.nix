@@ -1,9 +1,13 @@
 { lib
 , buildDunePackage
-, nanosail
+, monads
+, parsexp
+, pprint
+, ppx_here
 , sail
 }:
 
+# The plugin and the libraries it embeds (common, sail_rewrites, nanosail, microsail), one dune package
 buildDunePackage {
   pname = "sail_katamaran_backend";
   version = "0.1";
@@ -11,7 +15,10 @@ buildDunePackage {
   src = ./.;
 
   buildInputs = [
-    nanosail
+    monads
+    parsexp
+    pprint
+    ppx_here
   ];
 
   propagatedBuildInputs = [

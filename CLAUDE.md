@@ -24,5 +24,5 @@ A Sail plugin (`sail --katamaran`) that translates Sail ISA models to µSail, th
 - E2E `coqc` verdicts are cached across checkouts, so a new worktree needs no cold run.
 - E2E tests that are expected to fail (unimplemented features) live in `tests/coq-tests/expected-failing`; `make e2e` succeeds only without `FAIL` or `XPASS`.
   An `XPASS` means: move the test out of `expected-failing` and update its `README.md`. CI runs all of this.
-- New dependency of `nanosail`: add it to `embed_in_plugin_libraries` in `sail_plugin/dune` too (order matters).
+- New library, or new dependency of `common`, `sail_rewrites`, `microsail` or `nanosail`: add it to `embed_in_plugin_libraries` in `sail_plugin/dune` too (order matters).
 - Logging level: `VERBOSE=0..4` (default 2).

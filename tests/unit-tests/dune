@@ -1,0 +1,17 @@
+(include_subdirs qualified)
+
+(env
+ (dev
+  (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
+                    -warn-error -A))))    ;; Turn off fatal warnings
+
+(test
+ (preprocess (pps ppx_here))
+ (flags (:standard -open Sail_katamaran_common))
+ (libraries base
+            ounit2
+            sail_katamaran_backend.common
+            sail_katamaran_backend.sail_rewrites
+            sail_katamaran_backend.nanosail
+            sail_katamaran_backend.microsail)
+ (name UnitTests))

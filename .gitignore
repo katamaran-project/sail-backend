@@ -10,7 +10,6 @@ intermediate_rewrite_*
 *.vok
 *.vos
 monads.opam
-nanosail.opam
 sail_katamaran_backend.opam
 out.v
 out_types.v

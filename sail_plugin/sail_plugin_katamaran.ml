@@ -54,21 +54,26 @@ let katamaran_target
   | Some s -> begin
       Stdio.print_endline "Starting translation from Sail to nanoSail";
       (* start by reading the configuration, as it impacts how the following phases act *)
-      Nanosail.Configuration.load_configuration s;
+      Sail_katamaran_common.Configuration.load_configuration s;
       (* Sail has run the rewrites in Rewrites.katamaran_rewrites; the plugin's own come after *)
       let _context, ast, _effect_info, env =
         Libsail.Rewrites.rewrite state.ctx state.effect_info state.env Rewrites.plugin_rewrites state.ast
       in
       (* the translation writes the paths of the model's files relative to the model *)
-      Nanosail.SourcePaths.set_model (Nanosail.SourcePaths.of_ast ast);
+      Sail_katamaran_common.SourcePaths.set_model (Sail_katamaran_common.SourcePaths.of_ast ast);
       (* translate the Sail code into nanosail *)
       let translation : Nanosail.Ast.Program.t =
         Nanosail.SailToNanosail.translate ast env
       in
       Stdio.print_endline "Done with translation from Sail to nanoSail";
       Stdio.print_endline "Starting translation from nanoSail to muSail";
-      (* process the templates, which will cause the nanosail program to be translated into muSail *)
-      Nanosail.Templates.process translation;
+      (* translate the nanosail program into microsail, which the templates print *)
+      let musail : Microsail.Ast.Program.t =
+        let inline_abbreviations = Sail_katamaran_common.Configuration.(get inline_definitions_in_notations)
+        in
+        Nanosail.NanosailToMicrosail.of_program ~inline_abbreviations translation
+      in
+      Microsail.Templates.process musail;
       Stdio.print_endline "Done with translation from nanoSail to muSail"
     end
   | None -> begin

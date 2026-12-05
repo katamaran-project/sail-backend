@@ -1,0 +1,20 @@
+(include_subdirs qualified)
+
+(env
+ (dev
+  (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
+                    -warn-error -A))))    ;; Turn off fatal warnings
+
+;; microsail: its AST (Ast), its printing as Rocq (Rocq), and the templates; nanosail translates
+;; into it (Nanosail.NanosailToMicrosail)
+(library
+ (name microsail)
+ (public_name sail_katamaran_backend.microsail)
+ (preprocess (pps ppx_here))
+ (flags (:standard -open Sail_katamaran_common))
+ (libraries sail_katamaran_backend.common
+            base
+            stdio
+            libsail
+            pprint
+            monads))

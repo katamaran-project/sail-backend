@@ -18,7 +18,23 @@
   To test this checkout's plugin without installing it, use `bin/sail-local`, a drop-in `sail` that loads `_build/default/sail_plugin/sail_plugin_katamaran.cmxs`.
   The test targets do this by default.
 - The plugin embeds its dependencies statically (`embed_in_plugin_libraries` in `sail_plugin/dune`), because Sail does not load them.
-  A new library dependency of `nanosail` goes there too; the order of the list matters.
+  A new library, or a new dependency of `common`, `sail_rewrites`, `microsail` or `nanosail`, goes there too, after the libraries it depends on: the order of the list matters.
+
+## Layout
+
+One dune library per top-level directory, each a public library of the package `sail_katamaran_backend` (layering in [code overview](docs/code-overview.md#project-structure)):
+
+| directory | library | what |
+|---|---|---|
+| `common/` | `sail_katamaran_backend.common` | shared by all: `ExtBase`, `PP`, configuration, logging, identifiers, Sail helpers |
+| `sail_rewrites/` | `sail_katamaran_backend.sail_rewrites` | the plugin's own Sail-to-Sail rewrites |
+| `microsail/` | `sail_katamaran_backend.microsail` | the microsail AST (`Ast`), its printing as Rocq (`Rocq`), the templates |
+| `nanosail/` | `sail_katamaran_backend.nanosail` | the nanosail AST (`Ast`), `SailToNanosail`, `NanosailToMicrosail` |
+| `sail_plugin/` | (the plugin) | registers with Sail, runs the translations and the templates |
+| `monads/` | `monads` (own package) | monads |
+
+- Dependencies point one way only: `microsail` must not use `nanosail`. A decision about the program belongs in a translation, not in the printer.
+- `sail_rewrites`, `microsail`, `nanosail` and the unit tests are compiled with `-open Sail_katamaran_common`, so `common`'s modules are used by their own names.
 
 ## Tests
 
@@ -26,13 +42,13 @@ Details in [tests](docs/tests.md).
 
 | command | what |
 |---|---|
-| `make test` | unit tests (OUnit2, `tests/nanosail-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
+| `make test` | unit tests (OUnit2, `tests/unit-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
 | `make e2e` | end-to-end tests: translate each `tests/coq-tests/*/model.sail` (and `tests/coq-tests/expected-failing/*/model.sail`), compile with `coqc` |
 | `make template-tests` | template tests |
 | `make cheriot-lib-tests` | unit tests of the CHERIoT loop's library |
 | `make msp430-tests` | MSP430 tests |
 
-- A new unit test suite is registered in the top-level list in `NanosailTests.ml`.
+- A new unit test suite is registered in the top-level list in `UnitTests.ml`.
 - E2E runner (`tests/coq-tests/run-tests.py`):
   - one test: `--test NAME`; also `--include REGEX`, `--exclude REGEX`, `--include-file FILE`, `--list`;
   - `--no-coq`: translation only; `--no-dump`: skip the rewrite dumps; `-j N`: jobs (default: one per CPU, each `coqc` needs about 650 MB);

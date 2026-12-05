@@ -2,69 +2,93 @@
 
 ## Project Structure
 
-This repository contains three projects:
+This repository contains six projects:
 
 * `monads`: a small library providing a number of monads used by the Sail backend.
-* `nanosail`: relies on `monads` and contains all of the actual translation logic.
-* `sail_plugin`: a very small project that imports `nanosail` and registers itself with Sail as a plugin.
+* `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. The other libraries and the unit tests open it, so its modules are used by their own names; the plugin names them in full (`Sail_katamaran_common.Configuration`).
+* `sail_rewrites`: relies on `common`; the plugin's own Sail-to-Sail rewrites.
+* `nanosail`: relies on `common`, `sail_rewrites`, `microsail` and `monads`; the nanosail AST, the translation of Sail into it (`SailToNanosail`) and its translation into microsail (`NanosailToMicrosail`). Inside it, `Ast` is nanosail's AST and microsail's is `Microsail.Ast`.
+* `microsail`: relies on `common` and `monads`, not on `nanosail`; the microsail AST (`Ast`), its printing as Rocq (`Rocq`), and the templates.
+* `sail_plugin`: a very small project that imports `nanosail`, `microsail` and `sail_rewrites` and registers itself with Sail as a plugin. It translates Sail into nanosail, nanosail into microsail, and gives the microsail program to the templates.
+
+They form two opam packages: `monads`, and `sail_katamaran_backend` with the plugin and the four libraries it embeds (`sail_katamaran_backend.common`, `.sail_rewrites`, `.microsail` and `.nanosail`).
+
+The libraries depend on each other in one direction only, and dune enforces it:
+
+```text
+sail_plugin ──▶ nanosail ──▶ microsail ──▶ common, monads
+                   │
+                   └──────▶ sail_rewrites ──▶ common
+```
+
+A library holds the translation that produces the next language: nanosail holds both the translation of Sail into nanosail and that of nanosail into microsail.
+microsail knows nothing of nanosail: its AST has its own vocabulary (kinds, numeric expressions, ...), and its printer and templates take a microsail program only.
 
 **Note regarding dependencies**
 When Sail loads the plugin, it does not automatically also load the dependencies needed by this plugin.
 It is therefore necessary to statically link nanosail's dependencies.
 See the `dune` file for the plugin project (`embed_in_plugin_libraries`).
 
-![Project structure](diagrams/projects.png)
-
 ## Translation Overview
 
-The translation takes place in two phases:
+The translation takes place in three phases:
 
-* Sail is translated into nanosail, an intermediate language bridging Sail and muSail.
-* Nanosail is translated into muSail: user-provided templates describe which translation belongs where in which file.
+* Sail is translated into nanosail, an intermediate language bridging Sail and muSail (`Nanosail.SailToNanosail`).
+* Nanosail is translated into microsail, which decides every muSail construct (`Nanosail.NanosailToMicrosail`).
+* Microsail is printed as Rocq (`Microsail.Rocq`): user-provided templates describe which part goes where in which file (`Microsail.Templates`).
 
-This top level logic resides in the `sail_plugin` project.
+```text
+Sail ──SailToNanosail──▶ nanosail ──NanosailToMicrosail──▶ microsail ──Rocq, Templates──▶ .v files
+```
+
+The plugin (`sail_plugin/sail_plugin_katamaran.ml`) runs the three phases in turn.
 
 Where things are:
 
 * `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation, and lists the plugin's own rewrites, which run after Sail's.
-* `nanosail/SailRewrites/`: the plugin's own Sail-to-Sail rewrites: `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
-* `nanosail/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
+* `sail_rewrites/`: the plugin's own Sail-to-Sail rewrites, a library of their own (`Sail_katamaran_rewrites`): `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
+* `common/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
 * `nanosail/SailToNanosail/Translate/`: one translator per Sail construct. The largest is `Function.ml`, which turns Sail expressions into muSail statements and carries the expected type along.
   A loop becomes a recursive helper function (`statement_of_loop`); the `TranslationContext` collects the helpers of the function being translated, and `Translation.translate_definition_and_loop_functions` emits them before it.
   A parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on (`ParameterPatterns.ml`).
   For every branch, `specialise_branch` asks Sail's solver whether the branch is dead and which size variables it fixes; `BranchConstraints.ml` limits these queries to what the branch's added constraints can change (each query starts `z3`).
-* `nanosail/Ast/`: the nanosail IR. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
-  `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `NanosailToMicrosail/TypeLevelParameterPrinting.ml` prints them.
-  `Signatures.ml` keeps each function's signature, computed once per program; `MuSailIR.Translation` reads it from its context (`Ast.Signatures.find`).
-  `NamedSizeArguments.ml` decides which size variables a call passes by name, such as `(read (kid__p := 16) (kid__n := 2))`, and at which sizes.
-  `Specialization.ml` decides what a branch that Sail's flow typing specialises decides in Rocq (`PeanoNat.Nat.eq_dec kid__n 8`, `sail_decide`) and which `sail_cast` steps its variables and result need; `MuSailIR.Translation` decides it for each branch (with the size variables the function binds) and builds it from IR nodes (`Stm.DecideEquality`, `Stm.DecideFacts`, `Exp.Cast`, lets and `stm_fail`).
-  `Extern.ml` decides which externs of the program can become foreign functions (a `FunX` constructor), computed once per program; which of them do depends on the calls (`NanosailToMicrosail/ForeignFunctions.ml`).
-  `Sizes.ml` decides what a size (a bitvector width, a vector length, a family index, a named size argument) becomes before it is printed: numeric type abbreviations inlined (with `inline-definitions-in-notations`) and, inside a function, which sizes are holes (an unbound size variable, a division of one).
-  `Bitvector.ml` decides how a bitvector expression `[b, 0b1, 0b0, c]` is built: one literal if every bit is known, otherwise runs of known bits (`0b10`) and the other elements, which `MuSailIR.Translation` concatenates with `bop.bvapp`.
-  `ValueNames.ml` decides the Rocq names of the top-level values (Sail lets), once per program: a value that shares its name with a type gets `_value` (`width_value` next to `type width`), because Rocq has one namespace; a name that two types have is an error.
-  `InlinedScrutinee.ml` decides when `let x = S in match x {…}` becomes `match S {…}` (the cases do not use `x`); `MuSailIR.Translation` makes the match.
-  `CompileTimeIntegers.ml` evaluates integer expressions and statements known at compile time (literals, `+ - *`, local variables bound to a known value, top-level values), and decides what each binder binds (`of_let_binder`, `bind_unknown`); `MuSailIR.Translation.of_statement` keeps the local variables in scope at each call.
-  `CompileTimeStrings.ml` gives the value of a string expression known at compile time (a literal or a top-level value), for the message of `sail_assert`.
-  `BuiltinCalls.ml` decides what a call to a Sail builtin becomes (an operation, a literal, a call, a foreign call or a hole): the builtins that make or change the width of a bitvector (`sail_zeros`, `sail_ones`, `sail_zero_extend`, `sail_sign_extend`, `truncate`), the builtins that are one muSail operator (`add_bits`, `not_bool`, ...), the shifts, `add_bits_int`/`sub_vec_int`, the slices (`subrange_bits`, `update_subrange_bits`, the externs bound to `vector_access`, `get_slice_int`, `sail_truncateLSB`), `bitvector_concat`, `make_the_value`/`size_itself_int` and `sail_assert`. `of_sail_name` and `of_extern_binding` say which builtins it covers; `MuSailIR.Translation` turns what it decides into muSail operators.
-  `ForeignCalls.ml` classifies a call to a builtin or an extern given what is known at compile time (`classify`, with `BuiltinCalls`): an extern becomes a foreign call unless it is bound to an operation it can be. `MuSailIR.Translation` classifies every call with it, and `Translation.foreign_functions` collects the foreign functions from the translated bodies (`Stm.foreign_functions`), which `FunDeclKit` and `ForeignKit` print.
-  `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`).
-* `nanosail/MuSailIR/`: the muSail IR, what the translation from nanosail decides before it is printed. `Translation.of_program` translates the whole program into a `Program.t` (purely, given the program-level facts in `context`, computed once by `Translation.context_of_program`):
+* `nanosail/Ast/`: the nanosail AST. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
+  `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `microsail/Rocq/TypeLevelParameterPrinting.ml` prints them.
+  `Extern.ml` decides which externs of the program can become foreign functions (a `FunX` constructor), computed once per program; which of them do depends on the calls (`microsail/Rocq/ForeignFunctions.ml`).
+  `TypeFamily.ml` decides which unions and records are width families (one size parameter, `Record S (kid__m : nat)`); the translation records the decision in microsail (`TypeDef.Variant.family_parameters`, `TypeDef.Record.family_parameters`).
+* `microsail/Ast/`: the microsail AST, what the translation from nanosail decides before it is printed. `NanosailToMicrosail.of_program` translates the whole program into a `Program.t` (purely, given the program-level facts in `context`, computed once by `NanosailToMicrosail.context_of_program`):
   types (`Ty.ml`, Katamaran's `Ty`), expressions (`Exp.ml`, its `Exp`) and statements (`Stm.ml`, its `Stm`);
   values (`Val.ml`); registers (`Reg.ml`); type definitions (`TypeDef.ml`), with the EqDec instance each gets (`EqDecPlan.ml`: numbered, via its tag, or `Derive EqDec` with `NoConfusion`, and how the tag types are compared);
-  functions (`Fun.ml`: a declaration per `Fun` constructor, a definition per body, one per monomorph of a polymorphic function) and the foreign functions their bodies call (`Foreign.ml`, with their semantics).
-  Every size is decided there (`Translation.decide_size`: simplified, abbreviations inlined, or a hole), inside a type or not (an operator's width, a record family's index, a named size argument); inside a function, the size variables its signature binds are known (`Translation.inside_function`).
+  functions (`Fun.ml`: a declaration per `Fun` constructor, a definition per body, one per monomorph of a polymorphic function, with the signature Rocq gets) and the foreign functions their bodies call (`Foreign.ml`, with their semantics);
+  the Sail definitions that the generated code only lists: ignored ones, and those nanosail could not translate (`Untranslated.ml`).
+  Microsail has its own kinds, type quantifiers, numeric expressions and constraints, sum sides and comparisons (`Kind.ml`, `TypeQuantifier.ml`, `Numeric.ml`, `SumSide.ml`, `Comparison.ml`, `Signedness.ml`), which `NanosailToMicrosail.Vocabulary` converts nanosail's into, so that the printer does not depend on nanosail.
+  `ConstructorFields.ml` packs the fields of a union constructor into one value (unit, the field, a pair or a tuple).
+  Every size is decided there (`NanosailToMicrosail.decide_size`: simplified, abbreviations inlined, or a hole), inside a type or not (an operator's width, a record family's index, a named size argument); inside a function, the size variables its signature binds are known (`NanosailToMicrosail.inside_function`).
   The translation classifies every call, with the compile-time integers in scope where it is: a call with its callee (`Stm.callee`, with its named size arguments), a foreign call, or a builtin, which becomes muSail's unary and binary operators (`Exp.unary_operator`, `Exp.binary_operator`), a literal, an assertion (`Stm.Assert`) or a hole.
-* `nanosail/NanosailToMicrosail/`: prints the IR as Rocq; it decides nothing about the program. `Katamaran.ml` translates the program once (`musail`) and every template block prints from it: `Type.pp_ty`, `Expressions.pp_exp`, `Statements.pp_stm`, `ValueDefinitions`, `Registers`, `Types/`, `EqDec.ml`, `BaseModule.ml` and `ProgramModule/` (`FunDeclKit`, `FunDefKit`, `ForeignKit`). `FunctionCalls` only prints calls. `GenerationContext` (GC) only collects what printing produces: annotations, comments, the holes and their numbers, and failures with their Sail locations.
+* `nanosail/NanosailToMicrosail/`: the translation of nanosail into microsail, `NanosailToMicrosail.ml`, and the modules that decide for it, each about one kind of construct; `NanosailToMicrosail.ml` exports them for the unit tests.
+  `Signatures.ml` keeps each function's signature, computed once per program; `NanosailToMicrosail` reads it from its context (`Signatures.find`).
+  `NamedSizeArguments.ml` decides which size variables a call passes by name, such as `(read (kid__p := 16) (kid__n := 2))`, and at which sizes.
+  `Specialization.ml` decides what a branch that Sail's flow typing specialises decides in Rocq (`PeanoNat.Nat.eq_dec kid__n 8`, `sail_decide`) and which `sail_cast` steps its variables and result need; `NanosailToMicrosail` decides it for each branch (with the size variables the function binds) and builds it from microsail nodes (`Stm.DecideEquality`, `Stm.DecideFacts`, `Exp.Cast`, lets and `stm_fail`).
+  `Sizes.ml` decides what a size (a bitvector width, a vector length, a family index, a named size argument) becomes before it is printed: numeric type abbreviations inlined (with `inline-definitions-in-notations`) and, inside a function, which sizes are holes (an unbound size variable, a division of one).
+  `Bitvector.ml` decides how a bitvector expression `[b, 0b1, 0b0, c]` is built: one literal if every bit is known, otherwise runs of known bits (`0b10`) and the other elements, which `NanosailToMicrosail` concatenates with `bop.bvapp`.
+  `ValueNames.ml` decides the Rocq names of the top-level values (Sail lets), once per program: a value that shares its name with a type gets `_value` (`width_value` next to `type width`), because Rocq has one namespace; a name that two types have is an error.
+  `InlinedScrutinee.ml` decides when `let x = S in match x {…}` becomes `match S {…}` (the cases do not use `x`); `NanosailToMicrosail` makes the match.
+  `CompileTimeIntegers.ml` evaluates integer expressions and statements known at compile time (literals, `+ - *`, local variables bound to a known value, top-level values), and decides what each binder binds (`of_let_binder`, `bind_unknown`); `NanosailToMicrosail.of_statement` keeps the local variables in scope at each call.
+  `CompileTimeStrings.ml` gives the value of a string expression known at compile time (a literal or a top-level value), for the message of `sail_assert`.
+  `BuiltinCalls.ml` decides what a call to a Sail builtin becomes (an operation, a literal, a call, a foreign call or a hole): the builtins that make or change the width of a bitvector (`sail_zeros`, `sail_ones`, `sail_zero_extend`, `sail_sign_extend`, `truncate`), the builtins that are one muSail operator (`add_bits`, `not_bool`, ...), the shifts, `add_bits_int`/`sub_vec_int`, the slices (`subrange_bits`, `update_subrange_bits`, the externs bound to `vector_access`, `get_slice_int`, `sail_truncateLSB`), `bitvector_concat`, `make_the_value`/`size_itself_int` and `sail_assert`. `of_sail_name` and `of_extern_binding` say which builtins it covers; `NanosailToMicrosail` turns what it decides into muSail operators.
+  `ForeignCalls.ml` classifies a call to a builtin or an extern given what is known at compile time (`classify`, with `BuiltinCalls`): an extern becomes a foreign call unless it is bound to an operation it can be. `NanosailToMicrosail` classifies every call with it, and `NanosailToMicrosail.foreign_functions` collects the foreign functions from the translated bodies (`Stm.foreign_functions`), which `FunDeclKit` and `ForeignKit` print.
+* `microsail/Rocq/`: prints microsail as Rocq; it decides nothing about the program. `Katamaran.ml` takes the microsail program, which the plugin translates (`NanosailToMicrosail.of_program`) before it processes the templates, and every template block prints from it: `Type.pp_ty`, `Expressions.pp_exp`, `Statements.pp_stm`, `ValueDefinitions`, `Registers`, `Types/`, `EqDec.ml`, `BaseModule.ml` and `ProgramModule/` (`FunDeclKit`, `FunDefKit`, `ForeignKit`). `FunctionCalls` only prints calls. `GenerationContext` (GC) only collects what printing produces: annotations, comments, the holes and their numbers, and failures with their Sail locations.
   With `preserve-file-structure`, `FileStructure.ml` decides which Sail file each function belongs to and which file in `Machine/` that becomes,
   and `ProgramModule.generate_files` splits the program into declarations, one file per Sail file, and the program module.
-* `nanosail/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).
-* `nanosail/Templates/`: replaces the `(*< ... >*)` blocks in templates; `Outputs.ml` defines what a block can generate (`base-translation`, `program-translation`, ...).
+* `common/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).
+* `microsail/Templates/`: replaces the `(*< ... >*)` blocks in templates; `Outputs.ml` defines what a block can generate (`base-translation`, `program-translation`, ...).
   `AdditionalFiles.ml` writes the files of `preserve-file-structure` that no template produces (`machine_decl.v`, `Machine/*.v`), once all templates are processed.
-* `nanosail/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
+* `common/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
 
-## `Ast` Module
+## nanosail's `Ast` Module
 
-The `Ast` module contains all definitions related to the nanosail intermediate language.
+The `Ast` module of the `nanosail` library contains all definitions related to the nanosail intermediate language.
+Microsail's is `Microsail.Ast` (see [Nanosail to muSail](#nanosail-to-musail)).
 When Sail and muSail disagree in their representations, nanosail tends to side with muSail.
 
 * Nanosail makes the distinction between expressions and statements the same way muSail does.
@@ -73,7 +97,27 @@ When Sail and muSail disagree in their representations, nanosail tends to side w
 * Similarly to Sail, a nanosail program (see `Ast.Program.t`) consists of a series of definitions.
   See `Ast.Definition` for which types of definitions exist.
 
-![Ast Module](diagrams/ast-module.png)
+```text
+Ast
+├── Program                   the definitions of a program, and the argument types of its polymorphic calls
+├── Definition
+│   ├── Type                  Variant, Sum, Enum, Record, Abbreviation
+│   ├── Function              name, type, body and monomorphs
+│   ├── FunctionType          the parameter and result types (more in the TopLevelTypeConstraint)
+│   ├── TopLevelTypeConstraint  Sail's val: the full type of a function
+│   ├── Register, Value
+│   ├── Untranslated          a Sail definition that could not be translated
+│   └── Select                selectors to look definitions up
+├── Statement ──▶ Expression ──▶ Value, UnaryOperator, BinaryOperator
+├── Type ◀──▶ TypeArgument ◀──▶ Numeric.Expression, Numeric.Constraint (refinement types)
+├── Kind                      the kind of a type-level variable: Int, Bool or Type
+├── TypeQuantifier            forall (x1 : kind) ... (xn : kind)
+├── SumSide                   inl or inr of muSail's ty.sum
+├── Extern                    which externs can become foreign functions
+├── TypeFamily                which unions and records are width families
+├── TypeLevelParameters       a function's implicit arguments and hypotheses in Rocq
+└── Renaming                  renaming variables in statements and expressions
+```
 
 ## Sail to Nanosail
 
@@ -95,23 +139,39 @@ It provides the following functionality:
     When a `NotYetImplemented` is signaled, the current definition being translated is given up on:
     a `Ast.Definition.UntranslatedDefinition` gets registered and the translation process moves on to the next definition.
 
-![SailToNanosail Module](diagrams/sail-to-nanosail-module.png)
+```text
+SailToNanosail
+├── TranslationContext        the monad: definitions, unique identifiers, failures
+├── Prelude                   pre-existing definitions
+├── UnionInstances            specialises unions with a type parameter
+└── Translate                 one translator per Sail construct
+    ├── Function              functions, expressions and statements
+    ├── Match                 matches: the pattern trees
+    ├── ParameterPatterns     parameters that are patterns
+    ├── BranchConstraints     what Sail's solver is asked about each branch
+    ├── Type, TypeQuantifier, Numeric, Literal, Identifier
+    ├── TypeDefinition        Enum, Variant, Record, TypeAbbreviation
+    └── Register, ValueDefinition, TopLevelTypeConstraint
+```
 
 ## Nanosail to muSail
 
-All nanosail to muSail functionality can be found in the `NanosailToMicrosail` module.
-Similarly to the first translation phase, we defined a monad, named `GenerationContext`, which provide us with some useful functionality:
+`Nanosail.NanosailToMicrosail.of_program` translates a nanosail program into microsail (`Microsail.Ast.Program.t`).
+It is a pure function: what it needs to know about the whole program is computed once, in its `context` (`context_of_program`).
+It decides everything: which muSail construct each part becomes, every size, and what cannot be translated,
+which becomes a hole (such as `Ty.Hole`, or a size `Hole { message }`) or a failure in microsail.
 
-* It holds a list of all definitions gathered during the first phase.
-  These can be looked up with helper functions such as `select_definitions` and `lookup_definition_opt`.
-* Translations can be annotated in multiple ways:
-  * First, generated code can be annotated with information about which functions
-    were involved in the generation of it (a bit like a stack trace).
-    This information is not inherent to `GenerationContext`, but is functionality provided by `Document`, see below.
-  * Generated code can be grouped in blocks. A block can be annotated with comments and annotations.
-    See section below.
+`Microsail.Rocq` prints microsail and decides nothing about the program.
+`Rocq.Katamaran` takes the microsail program, and each template block (see `Microsail.Templates`) prints a part of it.
+Printing runs in a monad, `GenerationContext`, which collects what printing produces:
 
-![NanosailToMicrosail Module](diagrams/nanosail-to-microsail-module.png)
+* the comments and annotations of the generated code, grouped in blocks (see below);
+* the holes, numbered, with the OCaml location that made them (`not_yet_implemented`);
+* failures, with the Sail location (`with_sail_location`) and the construct being printed (`with_context`);
+* the Sail definitions that generated code comes from, which it shows as comments (`add_original_definition`).
+
+Generated code can also be annotated with the functions involved in generating it (a bit like a stack trace).
+This is not part of `GenerationContext`, but of `PP` (`PP.annotate`), see below.
 
 ### Blocks
 

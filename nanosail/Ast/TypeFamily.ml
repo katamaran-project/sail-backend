@@ -6,7 +6,7 @@
 
    Their tags in Records and Unions take the size too (Rs (kid__m : nat)), and so do the patterns and types that
    mention them. Only one parameter, of kind Int: the EqDec instances of Records and Unions inject into
-   N * nat (see NanosailToMicrosail.EqDec.pp_indexed_tag_instance), and Katamaran's unions and records
+   N * nat (see Microsail.Rocq.EqDec.pp_indexed_tag_instance), and Katamaran's unions and records
    cannot be indexed by a Ty. A union with a type parameter is specialised before translation
    (SailToNanosail.UnionInstances), so no union or record reaches the translation with other parameters.
 *)

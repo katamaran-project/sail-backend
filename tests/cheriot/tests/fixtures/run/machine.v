@@ -6,7 +6,7 @@ Module Import CheriotProgram.
       stm_exp (exp_true).
 
     (*
-      [0] : Not yet implemented; see nanosail/NanosailToMicrosail/FunctionCalls.ml line 521 (only calls to sail_zero_extend supported where second argument's value is known at compile time; was given Var[Identifier["len"],
+      [0] : Not yet implemented; see microsail/Rocq/FunctionCalls.ml line 521 (only calls to sail_zero_extend supported where second argument's value is known at compile time; was given Var[Identifier["len"],
                 Type:Int[NumExpr:Var[Identifier["kid__len"]]]] instead)
     *)
     Definition fun_sail_mask : Stm [ "len" ∷ ty.int; "v" ∷ ty.bvec 8 ] (ty.bvec 8) :=
@@ -15,8 +15,8 @@ Module Import CheriotProgram.
              (stm_exp (exp_unop NYI[0] (exp_var "v"))).
 
     (*
-      [0] : Not yet implemented; see nanosail/NanosailToMicrosail/Statements.ml line 7 (first hole)
-      [1] : Not yet implemented; see nanosail/NanosailToMicrosail/Statements.ml line 9 (second hole)
+      [0] : Not yet implemented; see microsail/Rocq/Statements.ml line 7 (first hole)
+      [1] : Not yet implemented; see microsail/Rocq/Statements.ml line 9 (second hole)
     *)
     Definition fun_two_holes : Stm [ "x" ∷ ty.int ] (ty.int) :=
       stm_seq (stm_exp NYI[1])

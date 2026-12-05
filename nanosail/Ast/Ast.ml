@@ -10,7 +10,7 @@
    the translation in muSail.
 *)
 
-module Identifier           = Identifier
+module Identifier           = Identifier   (* outside the AST, since the configuration names identifiers too *)
 module Numeric              = Numeric
 module Kind                 = Kind
 module UnaryOperator        = UnaryOperator
@@ -27,16 +27,4 @@ module Renaming             = Renaming
 module Program              = Program
 module TypeLevelParameters  = TypeLevelParameters
 module TypeFamily           = TypeFamily
-module ConstructorFields    = ConstructorFields
-module NamedSizeArguments   = NamedSizeArguments
-module Signatures           = Signatures
-module Specialization       = Specialization
 module Extern               = Extern
-module Sizes                = Sizes
-module Bitvector            = Bitvector
-module ValueNames           = ValueNames
-module InlinedScrutinee     = InlinedScrutinee
-module CompileTimeIntegers  = CompileTimeIntegers
-module CompileTimeStrings   = CompileTimeStrings
-module BuiltinCalls         = BuiltinCalls
-module ForeignCalls         = ForeignCalls

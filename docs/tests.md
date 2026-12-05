@@ -5,7 +5,7 @@
 Unit tests can be found under
 
 * `tests/monad-tests`, which test the functionality provided by the monads library
-* `tests/nanosail-tests`
+* `tests/unit-tests`, which test the other libraries (`common`, `sail_rewrites`, `nanosail`, `microsail`) and the templates
 
 To run all these tests
 
