@@ -6,8 +6,8 @@ open ExtBase
 
      function rX_bits Regidx(i) : regidx = rX(Regno(unsigned(i)))
 
-   A parameter that is not a plain name becomes a fresh parameter arg#N, and the body starts by matching it
-   against the original pattern:
+   This Sail-to-Sail rewrite replaces each parameter that is not a plain name by a fresh parameter arg#N,
+   and makes the body start by matching it against the original pattern:
 
      function rX_bits arg#0 : regidx = match arg#0 { Regidx(i) => rX(Regno(unsigned(i))) }
 
@@ -170,3 +170,20 @@ let match_demoted_parameters
     S.E_aux (E_match (scrutinee, [ S.Pat_aux (Pat_exp (parameter.pattern, body), annotation) ]), annotation)
   in
   List.fold_right demoted ~init:body ~f:match_parameter
+
+
+let rewrite
+    (context     : Libsail.Initial_check.ctx         )
+    (effect_info : Libsail.Effects.side_effect_info  )
+    (env         : TypeCheck.Env.t                   )
+    (ast         : TypeCheck.typed_ast               ) : Libsail.Initial_check.ctx * TypeCheck.typed_ast * Libsail.Effects.side_effect_info * TypeCheck.Env.t
+  =
+  let rewrite_clause
+      (parameters : TypeCheck.tannot S.pat)
+      (body       : TypeCheck.tannot S.exp) : TypeCheck.tannot S.pat * TypeCheck.tannot S.exp
+    =
+    let parameters, demoted = demote_parameters parameters
+    in
+    (parameters, match_demoted_parameters demoted body)
+  in
+  (context, FunctionClauses.rewrite_unguarded_clauses rewrite_clause ast, effect_info, env)

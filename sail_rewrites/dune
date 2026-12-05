@@ -11,4 +11,5 @@
  (flags (:standard -open Sail_katamaran_common))
  (libraries sail_katamaran_backend.common
             base
-            libsail))
+            libsail
+            monads))

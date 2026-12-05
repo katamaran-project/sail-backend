@@ -6,7 +6,7 @@ This repository contains six projects:
 
 * `monads`: a small library providing a number of monads used by the Sail backend.
 * `common`: what every part of the translator shares: the extensions of `Base`, documents and their printing, the configuration, logging, identifiers and the helpers for Sail's AST. The other libraries and the unit tests open it, so its modules are used by their own names; the plugin names them in full (`Sail_katamaran_common.Configuration`).
-* `sail_rewrites`: relies on `common`; the plugin's own Sail-to-Sail rewrites.
+* `sail_rewrites`: relies on `common` and `monads`; the plugin's own Sail-to-Sail rewrites.
 * `nanosail`: relies on `common`, `sail_rewrites`, `microsail` and `monads`; the nanosail AST, the translation of Sail into it (`SailToNanosail`) and its translation into microsail (`NanosailToMicrosail`). Inside it, `Ast` is nanosail's AST and microsail's is `Microsail.Ast`.
 * `microsail`: relies on `common` and `monads`, not on `nanosail`; the microsail AST (`Ast`), its printing as Rocq (`Rocq`), and the templates.
 * `sail_plugin`: a very small project that imports `nanosail`, `microsail` and `sail_rewrites` and registers itself with Sail as a plugin. It translates Sail into nanosail, nanosail into microsail, and gives the microsail program to the templates.
@@ -18,7 +18,7 @@ The libraries depend on each other in one direction only, and dune enforces it:
 ```text
 sail_plugin ──▶ nanosail ──▶ microsail ──▶ common, monads
                    │
-                   └──────▶ sail_rewrites ──▶ common
+                   └──────▶ sail_rewrites ──▶ common, monads
 ```
 
 A library holds the translation that produces the next language: nanosail holds both the translation of Sail into nanosail and that of nanosail into microsail.
@@ -47,10 +47,11 @@ Where things are:
 
 * `sail_plugin/`: registers the `--katamaran` options with libsail; `Rewrites.ml` selects the Sail rewrites that run before translation, and lists the plugin's own rewrites, which run after Sail's.
 * `sail_rewrites/`: the plugin's own Sail-to-Sail rewrites, a library of their own (`Sail_katamaran_rewrites`): `ConstantTypeConditionals.ml` (folds `if 32 == 32 then 34 else 64` in types to `34`), `EarlyReturns.ml` (removes early returns by moving the code after a statement into its branches that do not return), `RelativeSourcePaths.ml` (writes the paths of the Sail files in string literals relative to the model) and `RuntimeSizes.ml` (with `enumerate-runtime-sizes`, copies the code that depends on a size known only at run time once per value of the size: a function per value for a parameter, in place for a size bound inside).
+  The rewrites that follow change only the functions that are translated (`FunctionClauses.ml`: not ignored functions, not top-level lets), and each type checks what it changes, so no `recheck_defs` follows them:
+  `AssertMessages.ml` (an assert message computed at run time becomes a literal), `ExcludedCalls.ml` (`exclude-functions-as-value`), `SolvedIndices.ml` (slice indices that Sail's solver knows become literals), `ConstantConditions.ml` (an `if` whose condition is known becomes its live branch), `RuntimeWidths.ml` (bitvectors of run-time width under a truncation or zero extension become shifts and masks) and `ParameterPatterns.ml` (a parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on). `SailExpressions.ml` holds their helpers.
 * `common/SourcePaths.ml`: the paths of the model's Sail files (root, Sail's library) and how the translation writes them (see [Source locations](usage.md#source-locations)).
 * `nanosail/SailToNanosail/Translate/`: one translator per Sail construct. The largest is `Function.ml`, which turns Sail expressions into muSail statements and carries the expected type along.
   A loop becomes a recursive helper function (`statement_of_loop`); the `TranslationContext` collects the helpers of the function being translated, and `Translation.translate_definition_and_loop_functions` emits them before it.
-  A parameter that is a pattern, such as `Regidx(i)`, becomes a fresh parameter that the body matches on (`ParameterPatterns.ml`).
   For every branch, `specialise_branch` asks Sail's solver whether the branch is dead and which size variables it fixes; `BranchConstraints.ml` limits these queries to what the branch's added constraints can change (each query starts `z3`).
 * `nanosail/Ast/`: the nanosail AST. Expressions and statements are separate, as in muSail; numeric expressions and constraints are kept.
   `TypeLevelParameters.ml` decides a function's implicit arguments in Rocq (its size and type variables), which of them Rocq infers at a call, and which constraints become a hypothesis; `microsail/Rocq/TypeLevelParameterPrinting.ml` prints them.
@@ -147,7 +148,6 @@ SailToNanosail
 └── Translate                 one translator per Sail construct
     ├── Function              functions, expressions and statements
     ├── Match                 matches: the pattern trees
-    ├── ParameterPatterns     parameters that are patterns
     ├── BranchConstraints     what Sail's solver is asked about each branch
     ├── Type, TypeQuantifier, Numeric, Literal, Identifier
     ├── TypeDefinition        Enum, Variant, Record, TypeAbbreviation

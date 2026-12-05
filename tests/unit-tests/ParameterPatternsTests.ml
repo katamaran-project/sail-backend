@@ -4,7 +4,7 @@ open OUnit2
 module S = Libsail.Ast
 module U = Libsail.Ast_util
 module TypeCheck = Libsail.Type_check
-module ParameterPatterns = Nanosail.SailToNanosail.Translate.ParameterPatterns
+module ParameterPatterns = Sail_katamaran_rewrites.ParameterPatterns
 
 
 (* A pattern of the given type; demote_parameters reads the type of each parameter it replaces *)

@@ -406,3 +406,27 @@ let plugin_rewrites : R.rewrite_sequence =
          ("recheck_defs", []);
          ("attach_effects", []);
        ]
+  (*
+    The rewrites below change only the bodies (and parameters) of the functions that are translated
+    (see Sail_katamaran_rewrites.FunctionClauses). Each type checks what it changes in the environment
+    of the original, so no recheck_defs follows them.
+
+    Replaces the assert messages computed at run time by a literal. It reads the effects that
+    attach_effects just attached, so it comes first (see Sail_katamaran_rewrites.AssertMessages).
+  *)
+  @ [
+      ("drop_run_time_assert_messages", Sail_katamaran_rewrites.AssertMessages.rewrite);
+      (* Replaces the calls that exclude-functions-as-value excludes by their value (see Sail_katamaran_rewrites.ExcludedCalls) *)
+      ("replace_excluded_calls", Sail_katamaran_rewrites.ExcludedCalls.rewrite);
+      (* Makes literals of the slice indices that Sail's solver knows (see Sail_katamaran_rewrites.SolvedIndices) *)
+      ("literal_solved_indices", Sail_katamaran_rewrites.SolvedIndices.rewrite);
+      (*
+        Replaces each if whose condition is known by its live branch (see Sail_katamaran_rewrites.ConstantConditions).
+        It comes after replace_excluded_calls, so that the conditions on excluded calls fold too.
+      *)
+      ("fold_constant_conditions", Sail_katamaran_rewrites.ConstantConditions.rewrite);
+      (* Removes bitvectors whose width is known only at run time with shifts and masks (see Sail_katamaran_rewrites.RuntimeWidths) *)
+      ("remove_runtime_widths", Sail_katamaran_rewrites.RuntimeWidths.rewrite);
+      (* Replaces each parameter that is a pattern by a fresh name that the body matches on (see Sail_katamaran_rewrites.ParameterPatterns) *)
+      ("demote_parameter_patterns", Sail_katamaran_rewrites.ParameterPatterns.rewrite);
+    ]
