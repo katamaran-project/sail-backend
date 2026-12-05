@@ -8,7 +8,7 @@
    ty.prod bool (bits 8), and of D as the tuple ty.tuple [bool; bool; bits 8]. muSail tells a pair, whose
    value is (a, b), from a longer tuple, whose value is Katamaran's EnvRec (tt, a, b, c).
    The base module, the EqDec instances and the union expressions all pack the fields this way
-   (Microsail.Rocq.BaseModule, EqDec, Expressions.pp_variant).
+   (Rocq.BaseModule, EqDec, Expressions.pp_variant), and TypeDef.packed_type gives the type of the packed fields.
 *)
 open ExtBase
 
@@ -26,15 +26,6 @@ let of_fields (fields : 'a list) : 'a t =
   | [ field ]                -> OneField field
   | [ first; second ]        -> Pair (first, second)
   | (_ :: _ :: _ :: _) as fields -> Tuple fields
-
-
-(* The type of the packed fields: unit, the field's type, or a tuple type (printed as ty.prod for two, ty.tuple for more) *)
-let packed_type (field_types : Type.t list) : Type.t =
-  match of_fields field_types with
-  | NoField               -> Unit
-  | OneField field_type   -> field_type
-  | Pair (first, second)  -> Tuple [ first; second ]
-  | Tuple field_types     -> Tuple field_types
 
 
 let to_string (to_string_field : 'a -> string) (packed : 'a t) : string =

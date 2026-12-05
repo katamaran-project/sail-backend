@@ -42,11 +42,11 @@ let pp_parameters_and_result_type (declaration : Ast.Fun.declaration) : (PP.t * 
   let* bindings =
     let* parameters : (PP.t * PP.t) list =
       let pp
-          (id  : Nanosail.Ast.Identifier.t)
+          (id  : Identifier.t)
           (typ : Ast.Ty.t   ) : (PP.t * PP.t) GC.t
         =
         let pp_id =
-          Identifier.pp id
+          RocqIdentifier.pp id
         in
         let* pp_typ =
           Type.pp_ty typ
@@ -71,14 +71,14 @@ let pp_concrete_function_definition (definition : Ast.Fun.definition) : PP.t GC.
   let declaration = definition.declaration
   in
   begin
-    GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Nanosail.Ast.Identifier.to_string declaration.identifier) begin
+    GC.generation_block [%here] (Printf.sprintf "Function Definition %s" @@ Identifier.to_string declaration.identifier) begin
       GC.block begin
         (* log that we're generating code for the current function. *)
         let* () =
           GC.log [%here] Logging.debug begin
             lazy begin
               let string_of_function_name =
-                Nanosail.Ast.Identifier.to_string declaration.identifier
+                Identifier.to_string declaration.identifier
               in
               PP.string begin
                 Printf.sprintf
@@ -91,7 +91,7 @@ let pp_concrete_function_definition (definition : Ast.Fun.definition) : PP.t GC.
         (* create the identifier by which the function will be known in
           the rocq code. *)
         let pp_identifier =
-          Identifier.pp @@ Nanosail.Ast.Identifier.add_prefix "fun_" declaration.identifier
+          RocqIdentifier.pp @@ Identifier.add_prefix "fun_" declaration.identifier
         in
         let* coq_definition =
           (* a PP.t with the result type, as expressed in rocq, will be
@@ -113,7 +113,7 @@ let pp_concrete_function_definition (definition : Ast.Fun.definition) : PP.t GC.
           (* the body is a statement and is pretty-printed by the code
             for statements. it will be passed to Coq.pp_definition. *)
           let* pp_body =
-            GC.with_context (Printf.sprintf "body of function %s" @@ Nanosail.Ast.Identifier.to_string declaration.identifier) begin
+            GC.with_context (Printf.sprintf "body of function %s" @@ Identifier.to_string declaration.identifier) begin
               GC.pp_annotate [%here] begin
                 Statements.pp_stm definition.body
               end
@@ -185,12 +185,12 @@ let pp_function_definitions (functions : Ast.Fun.t list) : PP.t list GC.t =
    (see FileStructure, for preserve-file-structure).
 *)
 let pp_fundef_inductive_type
-    ?(qualifier   : Nanosail.Ast.Identifier.t -> string option = fun _ -> None)
+    ?(qualifier   : Identifier.t -> string option = fun _ -> None)
     (declarations : Ast.Fun.declaration list                     ) : PP.t GC.t
   =
   GC.generation_block [%here] "FunDef" begin
     let identifier =
-      Identifier.pp @@ Nanosail.Ast.Identifier.mk "FunDef"
+      RocqIdentifier.pp @@ Identifier.mk "FunDef"
     and implicit_parameters = [
       PP.string "Δ", None;
       PP.string "τ", None;
@@ -210,9 +210,9 @@ let pp_fundef_inductive_type
       and cases =
         let case_of_declaration (declaration : Ast.Fun.declaration) =
           (
-            TypeLevelParameterPrinting.pp_signature_explicit_application (Identifier.pp declaration.identifier) declaration.signature,
+            TypeLevelParameterPrinting.pp_signature_explicit_application (RocqIdentifier.pp declaration.identifier) declaration.signature,
             let pp_body_identifier =
-              let pp_identifier = Identifier.pp @@ Nanosail.Ast.Identifier.add_prefix "fun_" declaration.identifier
+              let pp_identifier = RocqIdentifier.pp @@ Identifier.add_prefix "fun_" declaration.identifier
               in
               match qualifier declaration.identifier with
               | Some library -> PP.horizontal [ PP.string library; PP.string "."; pp_identifier ]

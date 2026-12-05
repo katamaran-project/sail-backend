@@ -8,8 +8,8 @@ module GC = GenerationContext
    Includes the Sail source code and its location in the Sail source files.
 *)
 let generate
-    (sail_definition         : Sail.sail_definition         )
-    (untranslated_definition : Nanosail.Ast.Definition.Untranslated.t) : PP.t
+    (sail_definition         : Sail.sail_definition)
+    (untranslated_definition : Ast.Untranslated.t  ) : PP.t
   =
   let pp_sail_location (location : Libsail.Parse_ast.l) =
     match location with
@@ -40,7 +40,7 @@ let generate
     line_number;
     sail_location;
     message
-  } : Nanosail.Ast.Definition.Untranslated.t = untranslated_definition
+  } : Ast.Untranslated.t = untranslated_definition
   in
   let ocaml_location_string = Printf.sprintf "OCaml location: %s line %d" filename line_number
   and sail_location_string  = Printf.sprintf "Sail location: %s" (SourcePaths.rewrite_text_of_model @@ pp_sail_location sail_location)

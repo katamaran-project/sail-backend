@@ -14,8 +14,8 @@ let parenthesize =
 
 
 (* The tag of a union or record type: Ures_bool, or (Ures_bits _) for a family (see Exp.tag) *)
-let pp_tag (reified_name : Nanosail.Ast.Identifier.t -> Nanosail.Ast.Identifier.t) (tag : Ast.Exp.tag) : PP.t =
-  Types.Families.tag_argument tag.parameters (Identifier.pp @@ reified_name tag.type_identifier)
+let pp_tag (reified_name : Identifier.t -> Identifier.t) (tag : Ast.Exp.tag) : PP.t =
+  Types.Families.tag_argument tag.parameters (RocqIdentifier.pp @@ reified_name tag.type_identifier)
 
 
 (*
@@ -31,16 +31,16 @@ let pp_tag (reified_name : Nanosail.Ast.Identifier.t -> Nanosail.Ast.Identifier.
 let rec pp_match_list
     ~(matched   : Stm.t           )
     ~(when_nil  : Stm.t           )
-    ~(head      : Nanosail.Ast.Identifier.t)
-    ~(tail      : Nanosail.Ast.Identifier.t)
+    ~(head      : Identifier.t)
+    ~(tail      : Identifier.t)
     ~(when_cons : Stm.t           ) : PP.t GC.t
   =
   let* pp_matched   = parenthesize @@ pp_stm matched
   and* pp_when_nil  = parenthesize @@ pp_stm when_nil
   and* pp_when_cons = parenthesize @@ pp_stm when_cons
   in
-  let pp_id_head = Identifier.pp head
-  and pp_id_tail = Identifier.pp tail
+  let pp_id_head = RocqIdentifier.pp head
+  and pp_id_tail = RocqIdentifier.pp tail
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -55,15 +55,15 @@ let rec pp_match_list
 
 and pp_match_product
     ~(matched : Stm.t           )
-    ~(first   : Nanosail.Ast.Identifier.t)
-    ~(second  : Nanosail.Ast.Identifier.t)
+    ~(first   : Identifier.t)
+    ~(second  : Identifier.t)
     ~(body    : Stm.t           ) : PP.t GC.t
   =
   let* pp_matched = parenthesize @@ pp_stm matched
   and* pp_body    = parenthesize @@ pp_stm body
   in
-  let pp_id_fst = PP.(surround dquotes) (Identifier.pp first)
-  and pp_id_snd = PP.(surround dquotes) (Identifier.pp second)
+  let pp_id_fst = PP.(surround dquotes) (RocqIdentifier.pp first)
+  and pp_id_snd = PP.(surround dquotes) (RocqIdentifier.pp second)
   in
   GC.return begin
       PP.annotate [%here] begin
@@ -77,14 +77,14 @@ and pp_match_product
 
 and pp_match_tuple
     ~(matched : Stm.t                )
-    ~(binders : Nanosail.Ast.Identifier.t list)
+    ~(binders : Identifier.t list)
     ~(body    : Stm.t                ) : PP.t GC.t
   =
   let* pp_matched = parenthesize @@ pp_stm matched
   and* pp_body    = parenthesize @@ pp_stm body
   in
   let pp_binders : PP.t list =
-    List.map binders ~f:(fun id -> PP.(surround dquotes) (Identifier.pp id))
+    List.map binders ~f:(fun id -> PP.(surround dquotes) (RocqIdentifier.pp id))
   in
   GC.return begin
     PP.annotate [%here] begin
@@ -123,14 +123,14 @@ and pp_if
 *)
 and pp_match_enum
     ~(matched         : Stm.t                          )
-    ~(enum_identifier : Nanosail.Ast.Identifier.t               )
-    ~(cases           : (Nanosail.Ast.Identifier.t * Stm.t) list) : PP.t GC.t
+    ~(enum_identifier : Identifier.t               )
+    ~(cases           : (Identifier.t * Stm.t) list) : PP.t GC.t
   =
   (*
      Reified enum type
   *)
   let pp_matched_type : PP.t =
-    PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_enum_name enum_identifier
+    PP.annotate [%here] @@ RocqIdentifier.pp @@ RocqIdentifier.reified_enum_name enum_identifier
   in
   (* Statement whose value is being matched, in parentheses *)
   let* pp_matched_statement = parenthesize @@ pp_stm matched
@@ -166,11 +166,11 @@ and pp_match_enum
            | Foo => statement
       *)
       let pp_case
-          (constructor_identifier : Nanosail.Ast.Identifier.t)
+          (constructor_identifier : Identifier.t)
           (clause_statement       : Stm.t           ) : PP.t GC.t
         =
         let pp_pattern =
-          Identifier.pp constructor_identifier
+          RocqIdentifier.pp constructor_identifier
         in
         let* pp_clause =
           pp_stm clause_statement
@@ -252,11 +252,11 @@ and pp_match_enum
          Translates a match into a pair of PP's
       *)
       let pp_case
-          (constructor_identifier : Nanosail.Ast.Identifier.t)
+          (constructor_identifier : Identifier.t)
           (clause_statement       : Stm.t           ) : (PP.t * PP.t) GC.t
         =
         let pp_constructor =
-          PP.annotate [%here] @@ Identifier.pp constructor_identifier
+          PP.annotate [%here] @@ RocqIdentifier.pp constructor_identifier
         in
         let* pp_clause =
           pp_stm clause_statement
@@ -316,24 +316,24 @@ and pp_match_enum
 and pp_match_union
     ~(matched : Stm.t                                                  )
     ~(tag     : Ast.Exp.tag                                       )
-    ~(cases   : (Nanosail.Ast.Identifier.t * Nanosail.Ast.Identifier.t list * Stm.t) list) : PP.t GC.t
+    ~(cases   : (Identifier.t * Identifier.t list * Stm.t) list) : PP.t GC.t
   =
   let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ parenthesize @@ pp_stm matched
   in
   (* Reified union type *)
-  let pp_matched_type = PP.annotate [%here] @@ pp_tag Identifier.reified_variant_name tag
+  let pp_matched_type = PP.annotate [%here] @@ pp_tag RocqIdentifier.reified_variant_name tag
   in
   (* List of match cases *)
   let* pp_cases : (PP.t * PP.t list * PP.t) list =
     let pp_case
-        ((constructor_id, bindings, body) : Nanosail.Ast.Identifier.t * Nanosail.Ast.Identifier.t list * Stm.t) : (PP.t * PP.t list * PP.t) GC.t
+        ((constructor_id, bindings, body) : Identifier.t * Identifier.t list * Stm.t) : (PP.t * PP.t list * PP.t) GC.t
       =
       let pp_constructor =
         PP.annotate [%here] begin
-          Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_id
+          RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_id
         end
       and pp_bindings =
-        List.map ~f:Identifier.pp bindings
+        List.map ~f:RocqIdentifier.pp bindings
       in
       let* pp_body = pp_stm body
       in
@@ -353,17 +353,17 @@ and pp_match_union
 
 and pp_match_sum
     ~(matched      : Stm.t           )
-    ~(left_binder  : Nanosail.Ast.Identifier.t)
+    ~(left_binder  : Identifier.t)
     ~(when_left    : Stm.t           )
-    ~(right_binder : Nanosail.Ast.Identifier.t)
+    ~(right_binder : Identifier.t)
     ~(when_right   : Stm.t           ) : PP.t GC.t
   =
   let* pp_matched_statement = GC.lift ~f:(PP.annotate [%here]) @@ parenthesize @@ pp_stm matched
   in
-  let pp_case (binder : Nanosail.Ast.Identifier.t) (clause : Stm.t) : (PP.t * PP.t) GC.t =
+  let pp_case (binder : Identifier.t) (clause : Stm.t) : (PP.t * PP.t) GC.t =
     let* pp_clause = parenthesize @@ pp_stm clause
     in
-    GC.return (Identifier.pp binder, pp_clause)
+    GC.return (RocqIdentifier.pp binder, pp_clause)
   in
   let* pp_left_identifier,  pp_when_left  = pp_case left_binder when_left
   and* pp_right_identifier, pp_when_right = pp_case right_binder when_right
@@ -381,9 +381,9 @@ and pp_match_sum
 
 
 (* A call, a foreign call or a builtin, in the context "call to <name>" for failures *)
-and pp_call_in_context (name : Nanosail.Ast.Identifier.t) (pp_call : PP.t GC.t) : PP.t GC.t =
+and pp_call_in_context (name : Identifier.t) (pp_call : PP.t GC.t) : PP.t GC.t =
   GC.pp_annotate [%here] begin
-      GC.with_context (Printf.sprintf "call to %s" @@ Nanosail.Ast.Identifier.to_string name) pp_call
+      GC.with_context (Printf.sprintf "call to %s" @@ Identifier.to_string name) pp_call
     end
 
 
@@ -398,12 +398,12 @@ and pp_assert
 
 
 and pp_let
-      ~(binder : Nanosail.Ast.Identifier.t)
+      ~(binder : Identifier.t)
       ~(typ    : Ast.Ty.t   )
       ~(bound  : Stm.t           )
       ~(body   : Stm.t           ) : PP.t GC.t
   =
-  let  pp_binder                 = PP.annotate [%here] @@ Identifier.pp binder
+  let  pp_binder                 = PP.annotate [%here] @@ RocqIdentifier.pp binder
   in
   let* pp_binding_statement      = pp_stm bound
   in
@@ -453,20 +453,20 @@ and pp_sequence
   | None -> GC.return @@ PP.annotate [%here] @@ MuSail.Statement.pp_sequence pp_left pp_right
 
 
-and pp_read_register (register_identifier : Nanosail.Ast.Identifier.t) : PP.t GC.t =
+and pp_read_register (register_identifier : Identifier.t) : PP.t GC.t =
   GC.return begin
       PP.annotate [%here] begin
-          MuSail.Statement.pp_read_register @@ Identifier.pp register_identifier
+          MuSail.Statement.pp_read_register @@ RocqIdentifier.pp register_identifier
         end
     end
 
 
 and pp_write_register_statement
-      ~(register_identifier : Nanosail.Ast.Identifier.t)
-      ~(written_value       : Nanosail.Ast.Identifier.t) : PP.t GC.t
+      ~(register_identifier : Identifier.t)
+      ~(written_value       : Identifier.t) : PP.t GC.t
   =
-  let pp_register_identifier = Identifier.pp register_identifier
-  and pp_written_value = Identifier.pp written_value
+  let pp_register_identifier = RocqIdentifier.pp register_identifier
+  and pp_written_value = RocqIdentifier.pp written_value
   in
   GC.return begin
       PP.annotate [%here] begin
@@ -483,7 +483,7 @@ and pp_write_register_statement
      stm_assign "x" (s)
 *)
 and pp_assign_variable
-      ~(variable_identifier : Nanosail.Ast.Identifier.t)
+      ~(variable_identifier : Identifier.t)
       ~(assigned_value      : Stm.t           ) : PP.t GC.t
   =
   let* pp_assigned_value = pp_stm assigned_value
@@ -491,7 +491,7 @@ and pp_assign_variable
   GC.return begin
       PP.annotate [%here] begin
           MuSail.Statement.pp_assign
-            ~variable_identifier:(Identifier.pp variable_identifier)
+            ~variable_identifier:(RocqIdentifier.pp variable_identifier)
             ~assigned_value:pp_assigned_value
         end
   end
@@ -500,18 +500,18 @@ and pp_assign_variable
 and pp_match_record
       ~(record   : Stm.t                                     )
       ~(tag      : Ast.Exp.tag                          )
-      ~(bindings : (Nanosail.Ast.Identifier.t * Nanosail.Ast.Identifier.t) list)
+      ~(bindings : (Identifier.t * Identifier.t) list)
       ~(body     : Stm.t                                     ) : PP.t GC.t
   =
   let pp_matched_type =
-    pp_tag Identifier.reified_record_name tag
+    pp_tag RocqIdentifier.reified_record_name tag
   in
   let* pp_matched_value =
     pp_stm record
   in
   let pp_bindings =
     List.map
-      ~f:(fun (field, binder) -> (Identifier.pp field, Identifier.pp binder))
+      ~f:(fun (field, binder) -> (RocqIdentifier.pp field, RocqIdentifier.pp binder))
       bindings
   in
   let* pp_body =
@@ -560,7 +560,7 @@ and pp_unconstrained (typ : Ast.Ty.t) : PP.t GC.t =
       end)
 *)
 and pp_decide_equality
-    ~(variable   : Nanosail.Ast.Identifier.t)
+    ~(variable   : Identifier.t)
     ~(value      : Z.t             )
     ~(when_equal : Stm.t           )
     ~(otherwise  : Stm.t           ) : PP.t GC.t
@@ -573,9 +573,9 @@ and pp_decide_equality
     PP.annotate [%here] begin
       PP.(surround parens) begin
         Coq.pp_match
-          (PP.separate_horizontally ~separator:PP.space [ PP.string "PeanoNat.Nat.eq_dec"; Identifier.pp variable; PP.string (Z.to_string value) ])
+          (PP.separate_horizontally ~separator:PP.space [ PP.string "PeanoNat.Nat.eq_dec"; RocqIdentifier.pp variable; PP.string (Z.to_string value) ])
           [
-            (PP.separate_horizontally ~separator:PP.space [ PP.string "left"; PP.string @@ "Heq_" ^ Nanosail.Ast.Identifier.to_string variable ], pp_when_equal);
+            (PP.separate_horizontally ~separator:PP.space [ PP.string "left"; PP.string @@ "Heq_" ^ Identifier.to_string variable ], pp_when_equal);
             (PP.string "right _", pp_otherwise);
           ]
       end
@@ -585,7 +585,7 @@ and pp_decide_equality
 
 (* The facts that Sail's flow typing knows, decided in Rocq as one conjunction: (match sail_decide (...)%Z with ... end) *)
 and pp_decide_facts
-    ~(facts     : Nanosail.Ast.Numeric.Constraint.t list)
+    ~(facts     : Ast.Numeric.Constraint.t list)
     ~(when_true : Stm.t                        )
     ~(otherwise : Stm.t                        ) : PP.t GC.t
   =

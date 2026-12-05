@@ -11,8 +11,6 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
-
 
 (*
    The callee of a call to a function of the program: its name and the size variables that the call passes
@@ -97,7 +95,7 @@ type t =
   *)
   | DecideEquality of { variable : Identifier.t; value : Z.t; when_equal : t; otherwise : t }
   (* match sail_decide (c1 && c2)%Z with left Hfact => <when_true> | right _ => <otherwise> end, for the facts *)
-  | DecideFacts    of { facts : Nanosail.Ast.Numeric.Constraint.t list; when_true : t; otherwise : t }
+  | DecideFacts    of { facts : Numeric.Constraint.t list; when_true : t; otherwise : t }
   | Located       of { location : Libsail.Parse_ast.l; statement : t }                   (* the Sail location of the statement *)
   (* a hole: a statement the translation cannot express, such as sail_zeros(n) with n not known *)
   | Hole          of { message : string }
@@ -179,7 +177,7 @@ let rec equal (statement : t) (statement' : t) : bool =
       Identifier.equal variable variable' && Z.equal value value' && equal when_equal when_equal' && equal otherwise otherwise'
     end
   | DecideFacts { facts; when_true; otherwise }, DecideFacts { facts = facts'; when_true = when_true'; otherwise = otherwise' } -> begin
-      List.equal Nanosail.Ast.Numeric.Constraint.equal facts facts' && equal when_true when_true' && equal otherwise otherwise'
+      List.equal Numeric.Constraint.equal facts facts' && equal when_true when_true' && equal otherwise otherwise'
     end
   | Failure message, Failure message' -> String.equal message message'
   | Expression _, _    -> false
@@ -279,7 +277,7 @@ let rec to_string (statement : t) : string =
     end
   | DecideFacts { facts; when_true; otherwise } -> begin
       Printf.sprintf "if %s then %s else %s"
-        (String.concat ~sep:" && " @@ List.map facts ~f:Nanosail.Ast.Numeric.Constraint.to_string)
+        (String.concat ~sep:" && " @@ List.map facts ~f:Numeric.Constraint.to_string)
         (to_string when_true)
         (to_string otherwise)
     end

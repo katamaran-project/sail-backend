@@ -7,7 +7,7 @@
    is declared as
 
      identifier  f
-     signature   {kid__n : nat} {H : IsTrue (0 <? Z.of_nat kid__n)%Z}     (see Nanosail.Ast.TypeLevelParameters)
+     signature   {kid__n : nat} {H : IsTrue (0 <? Z.of_nat kid__n)%Z}     (see signature)
      parameters  [ x : Bitvector (Size kid__n); i : Int ]
      result_type Bitvector (Size kid__n)
 
@@ -16,13 +16,23 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
+
+(*
+   The type-level parameters of a function, as Rocq gets them: the implicit parameters of its Fun constructor
+   and of its definition, in order, and the hypotheses over them (conjuncts), as Translation decides them
+   (see Nanosail.Ast.TypeLevelParameters.of_function)
+*)
+type signature =
+  {
+    parameters : (Identifier.t * Kind.t) list;
+    hypotheses : Numeric.Constraint.t list;
+  }
 
 
 type declaration =
   {
     identifier  : Identifier.t;
-    signature   : Nanosail.Ast.TypeLevelParameters.signature;
+    signature   : signature;
     parameters  : (Identifier.t * Ty.t) list;
     result_type : Ty.t;
   }
@@ -53,26 +63,12 @@ type t =
   }
 
 
-let equal_kind (kind : Nanosail.Ast.Kind.t) (kind' : Nanosail.Ast.Kind.t) : bool =
-  match kind, kind' with
-  | Type, Type -> true
-  | Int , Int  -> true
-  | Bool, Bool -> true
-  | Type, (Int | Bool)
-  | Int , (Type | Bool)
-  | Bool, (Type | Int) -> false
-
-
-let equal_signature
-    (signature  : Nanosail.Ast.TypeLevelParameters.signature)
-    (signature' : Nanosail.Ast.TypeLevelParameters.signature) : bool
-  =
-  let equal_parameter ((identifier, kind) : Identifier.t * Nanosail.Ast.Kind.t) ((identifier', kind') : Identifier.t * Nanosail.Ast.Kind.t) : bool =
-    Identifier.equal identifier identifier' && equal_kind kind kind'
+let equal_signature (signature : signature) (signature' : signature) : bool =
+  let equal_parameter ((identifier, kind) : Identifier.t * Kind.t) ((identifier', kind') : Identifier.t * Kind.t) : bool =
+    Identifier.equal identifier identifier' && Kind.equal kind kind'
   in
   List.equal equal_parameter signature.parameters signature'.parameters
-  && List.equal Identifier.equal signature.inferable signature'.inferable
-  && List.equal Nanosail.Ast.Numeric.Constraint.equal signature.hypotheses signature'.hypotheses
+  && List.equal Numeric.Constraint.equal signature.hypotheses signature'.hypotheses
 
 
 let equal_declaration (declaration : declaration) (declaration' : declaration) : bool =

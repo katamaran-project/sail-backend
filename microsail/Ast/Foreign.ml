@@ -19,14 +19,13 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
-module Semantics  = Configuration.ForeignFunctionSemantics
+module Semantics = Configuration.ForeignFunctionSemantics
 
 
 type t =
   {
     identifier          : Identifier.t;
-    implicit_parameters : (Identifier.t * Nanosail.Ast.Kind.t) list;    (* the widths and type variables of the signature (see Nanosail.Ast.TypeLevelParameters.of_types) *)
+    implicit_parameters : (Identifier.t * Kind.t) list;    (* the widths and type variables of the signature (see Nanosail.Ast.TypeLevelParameters.of_types) *)
     parameter_types     : Ty.t list;
     result_type         : Ty.t;
     pure                : bool;
@@ -35,8 +34,8 @@ type t =
 
 
 let equal (foreign_function : t) (foreign_function' : t) : bool =
-  let equal_parameter ((identifier, kind) : Identifier.t * Nanosail.Ast.Kind.t) ((identifier', kind') : Identifier.t * Nanosail.Ast.Kind.t) : bool =
-    Identifier.equal identifier identifier' && Fun.equal_kind kind kind'
+  let equal_parameter ((identifier, kind) : Identifier.t * Kind.t) ((identifier', kind') : Identifier.t * Kind.t) : bool =
+    Identifier.equal identifier identifier' && Kind.equal kind kind'
   in
   Identifier.equal foreign_function.identifier foreign_function'.identifier
   && List.equal equal_parameter foreign_function.implicit_parameters foreign_function'.implicit_parameters

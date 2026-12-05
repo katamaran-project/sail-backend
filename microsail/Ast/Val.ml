@@ -8,10 +8,6 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
-module SumSide    = Nanosail.Ast.SumSide
-
-
 type t =
   | Unit
   | Bool      of bool

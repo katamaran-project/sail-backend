@@ -8,23 +8,15 @@ end
 
 
 (*
-   The printer of a whole program: the program is translated into the muSail IR once (see
-   Translation.of_program), and each method prints a part of it.
+   The printer of a whole program in the muSail IR (see Translation.of_program): each method prints a part of it.
 *)
-class katamaran (intermediate_representation : Nanosail.Ast.Program.t) =
-  let musail : Ast.Program.t Lazy.t =
-    lazy (Translation.of_program ~inline_abbreviations:Configuration.(get inline_definitions_in_notations) intermediate_representation)
-  in
+class katamaran (program : Ast.Program.t) =
   object(self : 'self)
-  val ignored_definitions                      = Nanosail.Ast.Definition.Select.(select (with_sail_definition @@ ignored_definition                  ) intermediate_representation.definitions)
-  val untranslated_definitions                 = Nanosail.Ast.Definition.Select.(select (with_sail_definition @@ untranslated_definition             ) intermediate_representation.definitions)
-
-  method program                               = intermediate_representation
-  method ignored_definitions                   = ignored_definitions
-  method untranslated_definitions              = untranslated_definitions
+  method ignored_definitions                   = program.ignored_definitions
+  method untranslated_definitions              = program.untranslated_definitions
 
   (* The program in the muSail IR *)
-  method musail : Ast.Program.t           = Lazy.force musail
+  method musail : Ast.Program.t           = program
 
   method pp_base_prelude : PP.t GC.t =
     GC.block begin
@@ -152,7 +144,7 @@ class katamaran (intermediate_representation : Nanosail.Ast.Program.t) =
         let transparent_obligations =
           PP.annotate [%here] @@ PP.string "Local Set Transparent Obligations."
         and no_confusion_lines =
-          PP.annotate [%here] @@ PP.vertical @@ List.map ~f:Coq.pp_derive_no_confusion_for (List.map ~f:Identifier.pp no_confusion_identifiers)
+          PP.annotate [%here] @@ PP.vertical @@ List.map ~f:Coq.pp_derive_no_confusion_for (List.map ~f:RocqIdentifier.pp no_confusion_identifiers)
         in
         PP.annotate [%here] @@ PP.paragraphs [ transparent_obligations; no_confusion_lines ]
       in
@@ -176,7 +168,7 @@ class katamaran (intermediate_representation : Nanosail.Ast.Program.t) =
         | Sum          _                  -> GC.return []
         | Enum         enum_definition    -> GC.return [ EqDec.pp_enum_definition_instance enum_definition ]
         | Variant      variant_definition -> EqDec.pp_variant_definition_instances variant_definition
-        | Record       record_definition  -> GC.return [ Coq.pp_derive_eqdec_for (Identifier.pp record_definition.identifier) ] (* EqDecPlan.Derived *)
+        | Record       record_definition  -> GC.return [ Coq.pp_derive_eqdec_for (RocqIdentifier.pp record_definition.identifier) ] (* EqDecPlan.Derived *)
       in
       GC.map ~f:(Fn.uncurry instances_for_definition) self#musail.type_definitions
     in
@@ -189,36 +181,36 @@ class katamaran (intermediate_representation : Nanosail.Ast.Program.t) =
       let union_tags  = Ast.EqDecPlan.Tags.of_variants variant_definitions
       and record_tags = Ast.EqDecPlan.Tags.of_records record_definitions
       in
-      let instance (type_identifier : Nanosail.Ast.Identifier.t) (values : Nanosail.Ast.Identifier.t list) : PP.t =
-        EqDec.pp_enum_instance ~type_name:(Identifier.pp type_identifier) ~values:(List.map ~f:Identifier.pp values)
+      let instance (type_identifier : Identifier.t) (values : Identifier.t list) : PP.t =
+        EqDec.pp_enum_instance ~type_name:(RocqIdentifier.pp type_identifier) ~values:(List.map ~f:RocqIdentifier.pp values)
       in
       [
         instance
           Types.Enums.enums_inductive_type_identifier
-          (Registers.regname_tag :: List.map enum_definitions ~f:(fun (definition : Ast.TypeDef.Enum.t) -> Identifier.reified_enum_name definition.identifier));
+          (Registers.regname_tag :: List.map enum_definitions ~f:(fun (definition : Ast.TypeDef.Enum.t) -> RocqIdentifier.reified_enum_name definition.identifier));
         begin
           match union_tags with
           | Indexed  ->
             EqDec.pp_indexed_tag_instance
-              ~type_name:(Identifier.pp Types.Variants.variants_inductive_type_identifier)
+              ~type_name:(RocqIdentifier.pp Types.Variants.variants_inductive_type_identifier)
               ~values:(List.map variant_definitions ~f:(fun (definition : Ast.TypeDef.Variant.t) ->
-                  (Identifier.pp @@ Identifier.reified_variant_name definition.identifier, Types.Variants.is_family definition)))
+                  (RocqIdentifier.pp @@ RocqIdentifier.reified_variant_name definition.identifier, Types.Variants.is_family definition)))
           | Numbered ->
             instance
               Types.Variants.variants_inductive_type_identifier
-              (List.map variant_definitions ~f:(fun (definition : Ast.TypeDef.Variant.t) -> Identifier.reified_variant_name definition.identifier))
+              (List.map variant_definitions ~f:(fun (definition : Ast.TypeDef.Variant.t) -> RocqIdentifier.reified_variant_name definition.identifier))
         end;
         begin
           match record_tags with
           | Indexed  ->
             EqDec.pp_indexed_tag_instance
-              ~type_name:(Identifier.pp Types.Records.records_inductive_type_identifier)
+              ~type_name:(RocqIdentifier.pp Types.Records.records_inductive_type_identifier)
               ~values:(List.map record_definitions ~f:(fun (definition : Ast.TypeDef.Record.t) ->
-                  (Identifier.pp @@ Identifier.reified_record_name definition.identifier, Types.Records.is_family definition)))
+                  (RocqIdentifier.pp @@ RocqIdentifier.reified_record_name definition.identifier, Types.Records.is_family definition)))
           | Numbered ->
             instance
               Types.Records.records_inductive_type_identifier
-              (List.map record_definitions ~f:(fun (definition : Ast.TypeDef.Record.t) -> Identifier.reified_record_name definition.identifier))
+              (List.map record_definitions ~f:(fun (definition : Ast.TypeDef.Record.t) -> RocqIdentifier.reified_record_name definition.identifier))
         end;
         instance
           Registers.regname_inductive_type_identifier
@@ -275,11 +267,11 @@ class katamaran (intermediate_representation : Nanosail.Ast.Program.t) =
   method pp_argument_types_of_polymorphic_function_calls : PP.t GC.t =
     let* entries =
       let build_entry
-          (function_identifier : Nanosail.Ast.Identifier.t       )
+          (function_identifier : Identifier.t       )
           (argument_types_list : Ast.Ty.t list list) : (PP.t * PP.t) GC.t
         =
         let pp_function_identifier =
-          Identifier.pp function_identifier
+          RocqIdentifier.pp function_identifier
         in
         let* pp_argument_types_list : PP.t =
           let pp_argument_types (argument_types : Ast.Ty.t list) : PP.t GC.t =

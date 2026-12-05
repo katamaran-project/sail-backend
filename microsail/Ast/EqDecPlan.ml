@@ -40,7 +40,7 @@ let to_string (plan : t) : string =
    A width family such as MemoryOpResult_bits('n) has type parameters too, so it is Derived.
 *)
 let of_variant (variant_definition : TypeDef.Variant.t) : t =
-  let Nanosail.Ast.TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
+  let TypeQuantifier.TypeQuantifier items = variant_definition.type_quantifier
   in
   if List.is_empty items
   then ViaTag
@@ -65,7 +65,7 @@ let needs_no_confusion (plan : t) : bool =
 
 (*
    The tag types Unions and Records (one value per union or record) are numbered like enums, unless one of
-   their values is a width family (see Nanosail.Ast.TypeFamily), such as Rs (kid__m : nat) for struct S('m): then the tag takes the width
+   their values is a width family (see TypeDef.Record.family_parameters), such as Rs (kid__m : nat) for struct S('m): then the tag takes the width
    too, and its instance injects into N * nat (Rocq.EqDec.pp_indexed_tag_instance).
 *)
 module Tags = struct
@@ -85,16 +85,16 @@ module Tags = struct
     | Numbered -> "Numbered"
     | Indexed  -> "Indexed"
 
-  let of_type_quantifiers (type_quantifiers : Nanosail.Ast.TypeQuantifier.t list) : t =
-    if List.exists type_quantifiers ~f:Nanosail.Ast.TypeFamily.is_family
+  let of_family_parameters (family_parameters : Identifier.t list list) : t =
+    if List.exists family_parameters ~f:(Fn.non List.is_empty)
     then Indexed
     else Numbered
 
   let of_variants (variant_definitions : TypeDef.Variant.t list) : t =
-    of_type_quantifiers @@ List.map variant_definitions ~f:(fun (definition : TypeDef.Variant.t) -> definition.type_quantifier)
+    of_family_parameters @@ List.map variant_definitions ~f:(fun (definition : TypeDef.Variant.t) -> definition.family_parameters)
 
   let of_records (record_definitions : TypeDef.Record.t list) : t =
-    of_type_quantifiers @@ List.map record_definitions ~f:(fun (definition : TypeDef.Record.t) -> definition.type_quantifier)
+    of_family_parameters @@ List.map record_definitions ~f:(fun (definition : TypeDef.Record.t) -> definition.family_parameters)
 
   (* the generic part of the indexed instances (Rocq.EqDec.pp_indexed_tag_generic_definitions) is emitted once, if either needs it *)
   let needs_indexed_generic_definitions ~(unions : t) ~(records : t) : bool =

@@ -71,7 +71,7 @@ let output
   | "program-html-translation" -> Some (html_of translation#pp_program)
   | "ignored-definitions"      -> begin
       let ignored_definitions =
-        List.map ~f:fst translation#ignored_definitions
+        translation#ignored_definitions
       in
       let formatted_ignored_definitions =
         let open Monads.Notations.Star(GC)
@@ -89,8 +89,8 @@ let output
   | "untranslated-definitions" -> begin
       (* Each definition is escaped on its own, so that the listing is a valid Rocq comment *)
       let format_untranslated_definition
-          (sail_definition         : Sail.sail_definition         )
-          (untranslated_definition : Nanosail.Ast.Definition.Untranslated.t) : string
+          (sail_definition         : Sail.sail_definition)
+          (untranslated_definition : Ast.Untranslated.t  ) : string
         =
         Rocq.Coq.escape_for_rocq_comment @@
         string_of_document @@

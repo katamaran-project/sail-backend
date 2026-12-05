@@ -9,13 +9,21 @@
    the printer decides nothing about the program. See docs/logic-vs-printing.md, "Target architecture".
 *)
 
-module Ty          = Ty
-module Val         = Val
-module Exp         = Exp
-module Stm         = Stm
-module Fun         = Fun
-module Foreign     = Foreign
-module Reg         = Reg
-module TypeDef     = TypeDef
-module EqDecPlan   = EqDecPlan
-module Program     = Program
+module Kind              = Kind
+module TypeQuantifier    = TypeQuantifier
+module Numeric           = Numeric
+module SumSide           = SumSide
+module Comparison        = Comparison
+module Signedness        = Signedness
+module ConstructorFields = ConstructorFields
+module Untranslated      = Untranslated
+module Ty                = Ty
+module Val               = Val
+module Exp               = Exp
+module Stm               = Stm
+module Fun               = Fun
+module Foreign           = Foreign
+module Reg               = Reg
+module TypeDef           = TypeDef
+module EqDecPlan         = EqDecPlan
+module Program           = Program

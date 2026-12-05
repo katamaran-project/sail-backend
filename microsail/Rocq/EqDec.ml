@@ -174,8 +174,8 @@ let pp_enum_instance
 let pp_enum_definition_instance (enum_definition : Ast.TypeDef.Enum.t) : PP.t =
   PP.annotate [%here] begin
     pp_enum_instance
-      ~type_name:(Identifier.pp enum_definition.identifier)
-      ~values:(List.map ~f:Identifier.pp enum_definition.cases)
+      ~type_name:(RocqIdentifier.pp enum_definition.identifier)
+      ~values:(List.map ~f:RocqIdentifier.pp enum_definition.cases)
   end
 
 
@@ -224,8 +224,8 @@ let pp_enum_definition_instance (enum_definition : Ast.TypeDef.Enum.t) : PP.t =
 
 *)
 let pp_variant_instance (variant_definition : Ast.TypeDef.Variant.t) : PP.t GC.t =
-  let type_name      = Identifier.pp variant_definition.identifier
-  and tag_type_name  = Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
+  let type_name      = RocqIdentifier.pp variant_definition.identifier
+  and tag_type_name  = RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructors_collection_name variant_definition.identifier
   in
   let tag         = derived_name type_name "_eqdec_tag"
   and fields_type = derived_name type_name "_eqdec_fields_type"
@@ -236,8 +236,8 @@ let pp_variant_instance (variant_definition : Ast.TypeDef.Variant.t) : PP.t GC.t
   let constructors : (PP.t * PP.t * Ast.Ty.t list) list =
     List.map variant_definition.constructors ~f:(fun (constructor, field_types) ->
         (
-          Identifier.pp constructor,
-          Identifier.pp @@ Identifier.reified_variant_constructor_name constructor,
+          RocqIdentifier.pp constructor,
+          RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor,
           field_types
         )
       )
@@ -252,11 +252,11 @@ let pp_variant_instance (variant_definition : Ast.TypeDef.Variant.t) : PP.t GC.t
     pattern constructor @@ List.map field_types ~f:(fun _ -> PP.underscore)
   in
   (*
-     The fields as one value (see Nanosail.Ast.ConstructorFields): tt, v0, or (v0, v1, ...). These are Rocq values of the
+     The fields as one value (see Ast.ConstructorFields): tt, v0, or (v0, v1, ...). These are Rocq values of the
      Rocq types of fields_type_definition below, so a tuple of three is (v0, v1, v2), not Katamaran's EnvRec.
   *)
   let tuple (vs : PP.t list) : PP.t =
-    match Nanosail.Ast.ConstructorFields.of_fields vs with
+    match Ast.ConstructorFields.of_fields vs with
     | NoField                       -> PP.string "tt"
     | OneField v                    -> v
     | Pair (_, _) | Tuple _         -> PP.(surround parens @@ separate_horizontally ~separator:(string ", ") vs)
@@ -280,7 +280,7 @@ let pp_variant_instance (variant_definition : Ast.TypeDef.Variant.t) : PP.t GC.t
           let* coq_types = GC.map ~f:Type.pp_value_type field_types
           in
           let fields_type =
-            match Nanosail.Ast.ConstructorFields.of_fields coq_types with
+            match Ast.ConstructorFields.of_fields coq_types with
             | NoField               -> PP.string "unit"
             | OneField t            -> t
             | Pair (_, _) | Tuple _ -> Coq.pp_tuple_type coq_types
@@ -312,7 +312,7 @@ let pp_variant_instance (variant_definition : Ast.TypeDef.Variant.t) : PP.t GC.t
           let vs = variables field_types
           in
           let lambda =
-            match Nanosail.Ast.ConstructorFields.of_fields vs with
+            match Ast.ConstructorFields.of_fields vs with
             | NoField               -> PP.horizontal [ PP.string "fun _ => "; constructor ]
             | OneField v            -> PP.horizontal [ PP.string "fun "; v; PP.string " => "; pattern constructor vs ]
             | Pair (_, _) | Tuple _ -> PP.horizontal [ PP.string "fun '"; tuple vs; PP.string " => "; pattern constructor vs ]
@@ -457,11 +457,11 @@ let pp_register_instance (register_names : PP.t list) : PP.t =
 let pp_variant_definition_instances (variant_definition : Ast.TypeDef.Variant.t) : PP.t list GC.t =
   let tag_enum_instance =
     pp_enum_instance
-      ~type_name:(Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier)
-      ~values:(List.map variant_definition.constructors ~f:(fun (constructor, _) -> Identifier.pp @@ Identifier.reified_variant_constructor_name constructor))
+      ~type_name:(RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructors_collection_name variant_definition.identifier)
+      ~values:(List.map variant_definition.constructors ~f:(fun (constructor, _) -> RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor))
   in
   match Ast.EqDecPlan.of_variant variant_definition with
-  | Derived -> GC.return [ tag_enum_instance; Coq.pp_derive_eqdec_for (Identifier.pp variant_definition.identifier) ]
+  | Derived -> GC.return [ tag_enum_instance; Coq.pp_derive_eqdec_for (RocqIdentifier.pp variant_definition.identifier) ]
   | ViaTag  -> begin
       let* union_instance = pp_variant_instance variant_definition
       in

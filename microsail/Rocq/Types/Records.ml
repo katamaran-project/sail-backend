@@ -8,22 +8,22 @@ end
 
 
 (* Name for the inductive type listing all variant/union types *)
-let records_inductive_type_identifier = Nanosail.Ast.Identifier.mk "Records"
+let records_inductive_type_identifier = Identifier.mk "Records"
 
 let derive_constructor_from_identifier identifier =
-  Identifier.record_constructor_name identifier
+  RocqIdentifier.record_constructor_name identifier
 
 
 (*
-   A record family (see Nanosail.Ast.TypeFamily): struct S('m) = { value : bits(8 * 'm) } becomes Record S (kid__m : nat),
+   A record family (see Ast.TypeDef.Record.family_parameters): struct S('m) = { value : bits(8 * 'm) } becomes Record S (kid__m : nat),
    whose tag in Records takes the parameter too (Rs (kid__m : nat)).
 *)
 let is_family (record_definition : Ast.TypeDef.Record.t) : bool =
-  Nanosail.Ast.TypeFamily.is_family record_definition.type_quantifier
+  not (List.is_empty record_definition.family_parameters)
 
 
-let parameter_identifiers (record_definition : Ast.TypeDef.Record.t) : Nanosail.Ast.Identifier.t list =
-  Nanosail.Ast.TypeFamily.parameters record_definition.type_quantifier
+let parameter_identifiers (record_definition : Ast.TypeDef.Record.t) : Identifier.t list =
+  record_definition.family_parameters
 
 
 (* name applied to the parameters of the record: Rs kid__m, S kid__m *)
@@ -33,12 +33,12 @@ let applied_to_parameters (record_definition : Ast.TypeDef.Record.t) (name : PP.
 
 (* The tag of the record in Records, as a pattern binding its parameters *)
 let tag_pattern (record_definition : Ast.TypeDef.Record.t) : PP.t =
-  applied_to_parameters record_definition (Identifier.pp @@ Identifier.reified_record_name record_definition.identifier)
+  applied_to_parameters record_definition (RocqIdentifier.pp @@ RocqIdentifier.reified_record_name record_definition.identifier)
 
 
 (* The Rocq type of the record at the parameters bound by tag_pattern *)
 let denoted_type (record_definition : Ast.TypeDef.Record.t) : PP.t =
-  applied_to_parameters record_definition (Identifier.pp record_definition.identifier)
+  applied_to_parameters record_definition (RocqIdentifier.pp record_definition.identifier)
 
 
 let pp_record_definition (record_definition : Ast.TypeDef.Record.t) : PP.t GC.t =
@@ -47,17 +47,17 @@ let pp_record_definition (record_definition : Ast.TypeDef.Record.t) : PP.t GC.t 
       let* field_type' = Type.pp_value_type field_type
       in
       let projection_identifier =
-        Identifier.record_field_projection_name record_definition.identifier field_identifier
+        RocqIdentifier.record_field_projection_name record_definition.identifier field_identifier
       in
-      GC.return (Identifier.pp projection_identifier, field_type')
+      GC.return (RocqIdentifier.pp projection_identifier, field_type')
     in
-    let identifier  = Identifier.pp record_definition.identifier
-    and type_name   = Identifier.pp @@ Nanosail.Ast.Identifier.mk "Set"
+    let identifier  = RocqIdentifier.pp record_definition.identifier
+    and type_name   = RocqIdentifier.pp @@ Identifier.mk "Set"
     and constructor_identifier = derive_constructor_from_identifier record_definition.identifier
     and parameters  =
       Families.binders (parameter_identifiers record_definition)
     in
-    let constructor = Identifier.pp constructor_identifier
+    let constructor = RocqIdentifier.pp constructor_identifier
     in
     let* fields     = GC.map ~f:(Fn.uncurry generate_field) record_definition.fields
     in
@@ -66,7 +66,7 @@ let pp_record_definition (record_definition : Ast.TypeDef.Record.t) : PP.t GC.t 
     (* the constructor and projections of a family take its parameters implicitly: MkS v, S_value r *)
     let projection_identifiers =
       List.map record_definition.fields ~f:(fun (field_identifier, _) ->
-          Identifier.record_field_projection_name record_definition.identifier field_identifier)
+          RocqIdentifier.record_field_projection_name record_definition.identifier field_identifier)
     in
     match Families.implicit_arguments (parameter_identifiers record_definition) (constructor_identifier :: projection_identifiers) with
     | []                -> GC.return record
@@ -76,14 +76,14 @@ let pp_record_definition (record_definition : Ast.TypeDef.Record.t) : PP.t GC.t 
 
 let generate_tags (record_definitions : (Sail.sail_definition * Ast.TypeDef.Record.t) list) =
   let record_definitions =
-    Nanosail.Ast.Definition.Select.drop_sail_definitions record_definitions
+    List.map ~f:snd record_definitions
   in
-  let identifier = Identifier.pp records_inductive_type_identifier
+  let identifier = RocqIdentifier.pp records_inductive_type_identifier
   and typ = PP.string "Set"
   and tag_of_record (record_definition : Ast.TypeDef.Record.t) =
-    let id = Identifier.reified_record_name record_definition.identifier
+    let id = RocqIdentifier.reified_record_name record_definition.identifier
     in
-    Identifier.pp id
+    RocqIdentifier.pp id
   and tag_parameters (record_definition : Ast.TypeDef.Record.t) : PP.t =
     PP.separate_horizontally ~separator:PP.space @@ Families.binders (parameter_identifiers record_definition)
   in
@@ -103,7 +103,7 @@ let generate_tags (record_definitions : (Sail.sail_definition * Ast.TypeDef.Reco
 
 let generate_tag_match
     ?(scope               : string option                                      = None)
-    ~(matched_identifier  : Nanosail.Ast.Identifier.t                                         )
+    ~(matched_identifier  : Identifier.t                                         )
     ~(record_definitions  : Ast.TypeDef.Record.t list                        )
     ~(record_case_handler : Ast.TypeDef.Record.t -> (PP.t * PP.t) GC.t       ) () : PP.t GC.t
   =
@@ -111,6 +111,6 @@ let generate_tag_match
   in
   let* cases = GC.map ~f:record_case_handler record_definitions
   in
-  GC.return @@ Coq.pp_match ~scope (Identifier.pp matched_identifier) cases
+  GC.return @@ Coq.pp_match ~scope (RocqIdentifier.pp matched_identifier) cases
 
 

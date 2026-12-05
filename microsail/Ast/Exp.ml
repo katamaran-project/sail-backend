@@ -9,12 +9,6 @@
 *)
 open ExtBase
 
-module BinaryOperator = Nanosail.Ast.BinaryOperator
-module Identifier     = Nanosail.Ast.Identifier
-module Numeric        = Nanosail.Ast.Numeric
-module SumSide        = Nanosail.Ast.SumSide
-
-
 (*
    The width of a bitvector that an operator takes explicitly: 4, a size such as 'n (kid__n), decided as
    a size inside a type (see Ty.size), or not known, which is a hole with the message.
@@ -93,8 +87,8 @@ type binary_operator =
   | Or
   | EqualTo
   | NotEqualTo
-  | Comparison          of BinaryOperator.Comparison.t                               (* on integers *)
-  | BitvectorComparison of BinaryOperator.Signedness.t * BinaryOperator.Comparison.t
+  | Comparison          of Comparison.t                                              (* on integers *)
+  | BitvectorComparison of Signedness.t * Comparison.t
   | Pair                                                                             (* bop.pair *)
   | Cons                                                                             (* bop.cons *)
   | Append                                                                           (* bop.append, of lists *)
@@ -127,9 +121,9 @@ let equal_binary_operator (operator : binary_operator) (operator' : binary_opera
   | Or, Or                 -> true
   | EqualTo, EqualTo       -> true
   | NotEqualTo, NotEqualTo -> true
-  | Comparison comparison, Comparison comparison' -> BinaryOperator.Comparison.equal comparison comparison'
+  | Comparison comparison, Comparison comparison' -> Comparison.equal comparison comparison'
   | BitvectorComparison (signedness, comparison), BitvectorComparison (signedness', comparison') -> begin
-      BinaryOperator.Signedness.equal signedness signedness' && BinaryOperator.Comparison.equal comparison comparison'
+      Signedness.equal signedness signedness' && Comparison.equal comparison comparison'
     end
   | Pair, Pair             -> true
   | Cons, Cons             -> true
@@ -176,13 +170,6 @@ let equal_binary_operator (operator : binary_operator) (operator' : binary_opera
   | UpdateVectorSubrange _, _ -> false
 
 let binary_operator_to_string (operator : binary_operator) : string =
-  let comparison_to_string (comparison : BinaryOperator.Comparison.t) : string =
-    match comparison with
-    | LessThanOrEqualTo    -> "<="
-    | LessThan             -> "<"
-    | GreaterThanOrEqualTo -> ">="
-    | GreaterThan          -> ">"
-  in
   match operator with
   | Plus                                    -> "+"
   | Minus                                   -> "-"
@@ -191,9 +178,9 @@ let binary_operator_to_string (operator : binary_operator) : string =
   | Or                                      -> "||"
   | EqualTo                                 -> "=="
   | NotEqualTo                              -> "!="
-  | Comparison comparison                   -> comparison_to_string comparison
-  | BitvectorComparison (Signed, comparison)   -> "signed " ^ comparison_to_string comparison
-  | BitvectorComparison (Unsigned, comparison) -> "unsigned " ^ comparison_to_string comparison
+  | Comparison comparison                   -> Comparison.to_string comparison
+  | BitvectorComparison (Signed, comparison)   -> "signed " ^ Comparison.to_string comparison
+  | BitvectorComparison (Unsigned, comparison) -> "unsigned " ^ Comparison.to_string comparison
   | Pair                                    -> "pair"
   | Cons                                    -> "cons"
   | Append                                  -> "append"
@@ -262,7 +249,7 @@ type t =
   | Tuple            of t list                                       (* exp_tuple *)
   (* exp_record, with the indices of a record family (see Nanosail.Ast.TypeFamily) and the fields as variables *)
   | Record           of { type_identifier : Identifier.t; indices : Ty.size list; fields : Identifier.t list }
-  (* exp_union, with the constructor's fields as one value (see Nanosail.Ast.ConstructorFields) *)
+  (* exp_union, with the constructor's fields as one value (see ConstructorFields) *)
   | Union            of { tag : tag; constructor_identifier : Identifier.t; field : t }
   (* exp_unop uop.inl or uop.inr, with the type of the other side, which Rocq cannot always infer *)
   | Injection        of { side : SumSide.t; other_type : Ty.t; value : t }

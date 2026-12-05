@@ -367,7 +367,7 @@ let group
 type ('s, 'f) plan =
   {
     grouping  : ('s * 'f) grouping;
-    libraries : string Nanosail.Ast.Identifier.Map.t;
+    libraries : string Identifier.Map.t;
   }
 
 
@@ -382,24 +382,24 @@ type ('s, 'f) plan =
 *)
 let plan
     ~(file_of_sail_definition : 's -> string option                           )
-    ~(function_names          : 'f -> Nanosail.Ast.Identifier.t * Nanosail.Ast.Identifier.t list)
+    ~(function_names          : 'f -> Identifier.t * Identifier.t list)
     ~(library_directories     : string list                                   )
     ~(current_directory       : string                                        )
     ~(sail_files_directory    : string                                        )
     ~(root                    : string option                                 )
     ~(reserved_names          : string list                                   )
-    (type_names               : ('s * Nanosail.Ast.Identifier.t) list                  )
+    (type_names               : ('s * Identifier.t) list                  )
     (function_definitions     : ('s * 'f) list                                ) : ('s, 'f) plan
   =
   let grouping : ('s * 'f) grouping =
     let type_name_strings =
-      List.map type_names ~f:(fun (_, type_name) -> Nanosail.Ast.Identifier.to_string type_name)
+      List.map type_names ~f:(fun (_, type_name) -> Identifier.to_string type_name)
     in
     let file_of_generated_function (function_definition : 'f) : string option =
-      type_of_generated_function ~type_names:type_name_strings (Nanosail.Ast.Identifier.to_string @@ fst @@ function_names function_definition)
+      type_of_generated_function ~type_names:type_name_strings (Identifier.to_string @@ fst @@ function_names function_definition)
       |> Option.bind ~f:(fun type_name ->
           List.find_map type_names ~f:(fun (sail_definition, type_name') ->
-              if String.equal type_name (Nanosail.Ast.Identifier.to_string type_name')
+              if String.equal type_name (Identifier.to_string type_name')
               then file_of_sail_definition sail_definition
               else None
             )
@@ -423,7 +423,7 @@ let plan
     group ~directory:sail_files_directory ~destination_of ~reserved_names function_definitions
   in
   (* the bodies of a function and its monomorphs are in the file of the function *)
-  let libraries : string Nanosail.Ast.Identifier.Map.t =
+  let libraries : string Identifier.Map.t =
     let entries =
       List.concat_map grouping.sail_files ~f:(fun ({ module_path; items; path = _; relative_path = _ } : ('s * 'f) sail_file) ->
           List.concat_map items ~f:(fun (_, function_definition) ->
@@ -431,10 +431,10 @@ let plan
               in
               List.map
                 (name :: instance_names)
-                ~f:(fun (function_name : Nanosail.Ast.Identifier.t) -> (function_name, ModulePath.to_library ~directory:sail_files_directory module_path))
+                ~f:(fun (function_name : Identifier.t) -> (function_name, ModulePath.to_library ~directory:sail_files_directory module_path))
             )
         )
     in
-    List.fold entries ~init:Nanosail.Ast.Identifier.Map.empty ~f:(fun map (key, data) -> Nanosail.Ast.Identifier.Map.overwrite map ~key ~data)
+    List.fold entries ~init:Identifier.Map.empty ~f:(fun map (key, data) -> Identifier.Map.overwrite map ~key ~data)
   in
   { grouping; libraries }

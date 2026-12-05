@@ -1,6 +1,6 @@
 module GenerationContext    = GenerationContext
 module Coq                  = Coq
-module Identifier           = Identifier
+module RocqIdentifier       = RocqIdentifier
 module Sail                 = Sail
 module Numeric              = Numeric
 module Typ                  = Type

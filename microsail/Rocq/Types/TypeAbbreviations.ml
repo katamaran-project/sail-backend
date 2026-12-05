@@ -9,7 +9,7 @@ let pp_type_abbreviation (type_abbreviation : Ast.TypeDef.Abbreviation.t) : PP.t
     in
     match abbreviation with
     | NumericExpression (quantifier, size) -> begin
-        let  identifier  = Identifier.pp identifier
+        let  identifier  = RocqIdentifier.pp identifier
         in
         let* body        = Numeric.Expression.pp_size size
         and* parameters  = TypeQuantifier.pp_type_quantifier quantifier
@@ -18,7 +18,7 @@ let pp_type_abbreviation (type_abbreviation : Ast.TypeDef.Abbreviation.t) : PP.t
       end
 
     | NumericConstraint (quantifier, numconstraint) -> begin
-        let  identifier  = Identifier.pp identifier
+        let  identifier  = RocqIdentifier.pp identifier
         in
         let* body        = Numeric.Constraint.pp numconstraint
         and* parameters  = TypeQuantifier.pp_type_quantifier quantifier
@@ -28,7 +28,7 @@ let pp_type_abbreviation (type_abbreviation : Ast.TypeDef.Abbreviation.t) : PP.t
 
     | Alias (quantifier, typ) -> begin
         let* pp_alias =
-          let  identifier  = Identifier.pp identifier
+          let  identifier  = RocqIdentifier.pp identifier
           in
           let* body        = Type.pp_value_type typ
           and* parameters  = TypeQuantifier.pp_type_quantifier quantifier

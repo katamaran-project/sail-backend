@@ -11,14 +11,14 @@ end
 let pp_fun_inductive_type (declarations : Ast.Fun.declaration list) : PP.t GC.t =
   let pp_function_declaration (declaration : Ast.Fun.declaration) : (PP.t * PP.t * PP.t) GC.t =
     let name =
-      Identifier.pp declaration.identifier
+      RocqIdentifier.pp declaration.identifier
     in
     let* function_type =
       let* parameter_bindings =
         let* pp_parameter_bindings =
-          let pp (id : Nanosail.Ast.Identifier.t) (typ : Ast.Ty.t) =
+          let pp (id : Identifier.t) (typ : Ast.Ty.t) =
             let pp_id =
-              Identifier.pp id
+              RocqIdentifier.pp id
             in
             let* pp_typ =
               Type.pp_ty typ

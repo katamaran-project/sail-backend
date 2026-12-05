@@ -61,7 +61,7 @@ let process_template
 
 
 (* Processes all templates defined in the configuration *)
-let process (translation : Nanosail.Ast.Program.t) =
+let process (translation : Ast.Program.t) =
   let sanitized_translation =
     new Rocq.Katamaran.katamaran translation
   in

@@ -15,19 +15,6 @@
 *)
 open ExtBase
 
-module Identifier     = Nanosail.Ast.Identifier
-module TypeQuantifier = Nanosail.Ast.TypeQuantifier
-
-
-let equal_type_quantifier (type_quantifier : TypeQuantifier.t) (type_quantifier' : TypeQuantifier.t) : bool =
-  let TypeQuantifier.TypeQuantifier items  = type_quantifier
-  and TypeQuantifier.TypeQuantifier items' = type_quantifier'
-  in
-  let equal_item ((identifier, kind) : Identifier.t * Nanosail.Ast.Kind.t) ((identifier', kind') : Identifier.t * Nanosail.Ast.Kind.t) : bool =
-    Identifier.equal identifier identifier' && Fun.equal_kind kind kind'
-  in
-  List.equal equal_item items items'
-
 
 (* A union: one constructor per case, with the types of its fields (none for a constructor of unit) *)
 module Variant = struct
@@ -35,9 +22,10 @@ module Variant = struct
 
   type t =
     {
-      identifier      : Identifier.t    ;
-      type_quantifier : TypeQuantifier.t;   (* the parameter of a width family (see Nanosail.Ast.TypeFamily) *)
-      constructors    : constructor list;
+      identifier        : Identifier.t     ;
+      type_quantifier   : TypeQuantifier.t ;
+      family_parameters : Identifier.t list;   (* [ 'n ] for a width family U('n), [] for a union that is none (see Nanosail.Ast.TypeFamily) *)
+      constructors      : constructor list ;
     }
 
   let equal (variant : t) (variant' : t) : bool =
@@ -45,7 +33,8 @@ module Variant = struct
       Identifier.equal identifier identifier' && List.equal Ty.equal fields fields'
     in
     Identifier.equal variant.identifier variant'.identifier
-    && equal_type_quantifier variant.type_quantifier variant'.type_quantifier
+    && TypeQuantifier.equal variant.type_quantifier variant'.type_quantifier
+    && List.equal Identifier.equal variant.family_parameters variant'.family_parameters
     && List.equal equal_constructor variant.constructors variant'.constructors
 end
 
@@ -72,7 +61,7 @@ module Sum = struct
       && Ty.equal constructor.field_type constructor'.field_type
     in
     Identifier.equal sum.identifier sum'.identifier
-    && equal_type_quantifier sum.type_quantifier sum'.type_quantifier
+    && TypeQuantifier.equal sum.type_quantifier sum'.type_quantifier
     && equal_constructor sum.left sum'.left
     && equal_constructor sum.right sum'.right
 end
@@ -94,9 +83,10 @@ end
 module Record = struct
   type t =
     {
-      identifier      : Identifier.t              ;
-      type_quantifier : TypeQuantifier.t          ;   (* the parameter of a width family (see Nanosail.Ast.TypeFamily) *)
-      fields          : (Identifier.t * Ty.t) list;
+      identifier        : Identifier.t              ;
+      type_quantifier   : TypeQuantifier.t          ;
+      family_parameters : Identifier.t list         ;   (* [ 'm ] for a record family S('m), [] for a record that is none (see Nanosail.Ast.TypeFamily) *)
+      fields            : (Identifier.t * Ty.t) list;
     }
 
   let equal (record : t) (record' : t) : bool =
@@ -104,7 +94,8 @@ module Record = struct
       Identifier.equal identifier identifier' && Ty.equal typ typ'
     in
     Identifier.equal record.identifier record'.identifier
-    && equal_type_quantifier record.type_quantifier record'.type_quantifier
+    && TypeQuantifier.equal record.type_quantifier record'.type_quantifier
+    && List.equal Identifier.equal record.family_parameters record'.family_parameters
     && List.equal equal_field record.fields record'.fields
 end
 
@@ -117,7 +108,7 @@ end
 module Abbreviation = struct
   type type_abbreviation =
     | NumericExpression of TypeQuantifier.t * Ty.size
-    | NumericConstraint of TypeQuantifier.t * Nanosail.Ast.Numeric.Constraint.t
+    | NumericConstraint of TypeQuantifier.t * Numeric.Constraint.t
     | Alias             of TypeQuantifier.t * Ty.t
 
   type t =
@@ -129,13 +120,13 @@ module Abbreviation = struct
   let equal_type_abbreviation (abbreviation : type_abbreviation) (abbreviation' : type_abbreviation) : bool =
     match abbreviation, abbreviation' with
     | NumericExpression (quantifier, size), NumericExpression (quantifier', size') -> begin
-        equal_type_quantifier quantifier quantifier' && Ty.equal_size size size'
+        TypeQuantifier.equal quantifier quantifier' && Ty.equal_size size size'
       end
     | NumericConstraint (quantifier, constraint_), NumericConstraint (quantifier', constraint_') -> begin
-        equal_type_quantifier quantifier quantifier' && Nanosail.Ast.Numeric.Constraint.equal constraint_ constraint_'
+        TypeQuantifier.equal quantifier quantifier' && Numeric.Constraint.equal constraint_ constraint_'
       end
     | Alias (quantifier, typ), Alias (quantifier', typ') -> begin
-        equal_type_quantifier quantifier quantifier' && Ty.equal typ typ'
+        TypeQuantifier.equal quantifier quantifier' && Ty.equal typ typ'
       end
     | NumericExpression _, (NumericConstraint _ | Alias _)
     | NumericConstraint _, (NumericExpression _ | Alias _)
@@ -179,11 +170,11 @@ let equal (type_definition : t) (type_definition' : t) : bool =
 
 
 (*
-   The fields of a union constructor as one value (see Nanosail.Ast.ConstructorFields): unit, the field's type, a pair
+   The fields of a union constructor as one value (see ConstructorFields): unit, the field's type, a pair
    (ty.prod) or a tuple (ty.tuple)
 *)
 let packed_type (field_types : Ty.t list) : Ty.t =
-  match Nanosail.Ast.ConstructorFields.of_fields field_types with
+  match ConstructorFields.of_fields field_types with
   | NoField               -> Unit
   | OneField field_type   -> field_type
   | Pair (first, second)  -> Prod (first, second)

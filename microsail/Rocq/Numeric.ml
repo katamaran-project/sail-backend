@@ -1,4 +1,3 @@
-open ExtBase
 open Monads.Notations.Star(GenerationContext)
 
 
@@ -6,7 +5,7 @@ module GC = GenerationContext
 
 
 module rec Expression : sig
-  val to_pp            : level:int -> Nanosail.Ast.Numeric.Expression.t -> PP.t
+  val to_pp            : level:int -> Ast.Numeric.Expression.t -> PP.t
   val pp_size          : Ast.Ty.size -> PP.t GC.t
   val pp_size_argument : Ast.Ty.size -> PP.t GC.t
 end = struct
@@ -18,8 +17,8 @@ end = struct
   let argument_level : int = 4
 
   (* Prints the expression as it is, at the given level: 8 * (n / 8) at level 0, (8 * n) at level 4 *)
-  let to_pp ~(level : int) (numeric_expression : Nanosail.Ast.Numeric.Expression.t) : PP.t =
-    let rec pp level (numexp : Nanosail.Ast.Numeric.Expression.t) : PP.t =
+  let to_pp ~(level : int) (numeric_expression : Ast.Numeric.Expression.t) : PP.t =
+    let rec pp level (numexp : Ast.Numeric.Expression.t) : PP.t =
       let parens_if lvl doc =
         if level <= lvl
         then doc
@@ -53,8 +52,8 @@ end = struct
         end
       | Neg x      -> parens_if 2 @@ PP.(horizontal [ minus; pp 3 x])
       | PowerOf2 x -> parens_if 3 @@ PP.(horizontal [ PP.string "2^"; pp 4 x]) (* todo this notation probably needs fixing *)
-      | Id id      -> Identifier.pp id
-      | Var id     -> Identifier.pp id
+      | Id id      -> RocqIdentifier.pp id
+      | Var id     -> RocqIdentifier.pp id
     in
     pp level numeric_expression
 
@@ -77,9 +76,9 @@ end = struct
 end
 
 and Constraint : sig
-  val pp : Nanosail.Ast.Numeric.Constraint.t -> PP.t GC.t
+  val pp : Ast.Numeric.Constraint.t -> PP.t GC.t
 end = struct
- let pp (numeric_constraint : Nanosail.Ast.Numeric.Constraint.t) =
+ let pp (numeric_constraint : Ast.Numeric.Constraint.t) =
    match numeric_constraint with
    | True                          -> GC.return @@ PP.annotate [%here] @@ PP.string "true"
    | False                         -> GC.return @@ PP.annotate [%here] @@ PP.string "false"
@@ -92,6 +91,6 @@ end = struct
    | Set (_x, _y)                  -> GC.not_yet_implemented [%here]
    | Or (_x, _y)                   -> GC.not_yet_implemented [%here]
    | And (_x, _y)                  -> GC.not_yet_implemented [%here]
-   | App (_x, _y)                  -> GC.not_yet_implemented [%here]
+   | Unsupported _                 -> GC.not_yet_implemented [%here]
    | Var _                         -> GC.not_yet_implemented [%here]
 end

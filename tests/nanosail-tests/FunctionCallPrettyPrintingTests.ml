@@ -54,7 +54,7 @@ let in_generation_context (document : PP.t Microsail.Rocq.GenerationContext.t) :
   Microsail.Rocq.GenerationContext.generate document
 
 (* (kid__n := size), a size variable 'n passed by name *)
-let kid_n_is ?(divided_by : Z.t option = None) (size : Ast.Numeric.Expression.t) : Microsail.Ast.Stm.named_size_argument =
+let kid_n_is ?(divided_by : Z.t option = None) (size : Microsail.Ast.Numeric.Expression.t) : Microsail.Ast.Stm.named_size_argument =
   { parameter = Ast.Identifier.mk "kid__n"; size = Size size; divided_by }
 
 

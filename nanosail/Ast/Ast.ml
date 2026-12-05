@@ -27,5 +27,4 @@ module Renaming             = Renaming
 module Program              = Program
 module TypeLevelParameters  = TypeLevelParameters
 module TypeFamily           = TypeFamily
-module ConstructorFields    = ConstructorFields
 module Extern               = Extern

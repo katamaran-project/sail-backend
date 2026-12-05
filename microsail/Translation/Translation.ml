@@ -8,7 +8,6 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
 
 (* The muSail IR that the translation builds *)
 module Ty        = Ast.Ty
@@ -34,6 +33,7 @@ module Signatures          = Signatures
 module Sizes               = Sizes
 module Specialization      = Specialization
 module ValueNames          = ValueNames
+module Vocabulary          = Vocabulary
 
 
 (* What the translation needs to know about the program *)
@@ -189,7 +189,7 @@ let decide_size
   | Error message -> Failure message
   | Ok size       -> begin
       match Sizes.check ~bound size with
-      | Ok ()                   -> Size size
+      | Ok ()                   -> Size (Vocabulary.numeric_expression size)
       | Error DividesVariable   -> Hole { message = "the width divides a size variable, which needs Sail's constraints" }
       | Error (Unbound unbound) -> begin
           let message =
@@ -237,7 +237,7 @@ let rec of_type ~(context : context) (typ : Nanosail.Ast.Type.t) : Ty.t =
         match argument with
         | Type typ                     -> Type (translate typ)
         | NumericExpression expression -> Numeric (of_size ~context ~simplify:false expression)
-        | Bool constraint_             -> Constraint constraint_
+        | Bool constraint_             -> Constraint (Vocabulary.numeric_constraint constraint_)
       in
       Application { constructor = translate constructor; arguments = List.map arguments ~f:of_argument }
     end
@@ -263,8 +263,8 @@ let binary_operator (operator : Nanosail.Ast.BinaryOperator.t) : Exp.binary_oper
   | Or                                    -> Or
   | EqualTo                               -> EqualTo
   | NotEqualTo                            -> NotEqualTo
-  | StandardComparison comparison         -> Comparison comparison
-  | BitvectorComparison (signedness, comparison) -> BitvectorComparison (signedness, comparison)
+  | StandardComparison comparison         -> Comparison (Vocabulary.comparison comparison)
+  | BitvectorComparison (signedness, comparison) -> BitvectorComparison (Vocabulary.signedness signedness, Vocabulary.comparison comparison)
   | Pair                                  -> Pair
   | Cons                                  -> Cons
   | Append                                -> Append
@@ -283,7 +283,7 @@ let rec val_of_value (value : Nanosail.Ast.Value.t) : Val.t =
   | Record { type_identifier; fields }                         -> Record { type_identifier; fields = List.map fields ~f:(fun (field, value) -> (field, val_of_value value)) }
   | Enum { type_identifier = _; constructor_identifier }       -> Enum { constructor = constructor_identifier }
   | Union { type_identifier = _; constructor_identifier; fields } -> Union { constructor = constructor_identifier; fields = List.map ~f:val_of_value fields }
-  | Sum { side; left_type = _; right_type = _; value }         -> Injection { side; value = val_of_value value }
+  | Sum { side; left_type = _; right_type = _; value }         -> Injection { side = Vocabulary.sum_side side; value = val_of_value value }
 
 
 (*
@@ -334,7 +334,7 @@ let rec of_expression ~(context : context) (expression : Nanosail.Ast.Expression
       | Ok parameters   -> begin
           (* the fields as one value (see Nanosail.Ast.ConstructorFields): tt, x, the pair of x and y, or the tuple of x, y, ... *)
           let field : Exp.t =
-            match Nanosail.Ast.ConstructorFields.of_fields fields with
+            match Ast.ConstructorFields.of_fields fields with
             | NoField     -> Unit
             | OneField x  -> translate x
             | Pair (x, y) -> BinaryOperation { operator = Pair; left = translate x; right = translate y }
@@ -349,7 +349,7 @@ let rec of_expression ~(context : context) (expression : Nanosail.Ast.Expression
         | Left  -> right_type
         | Right -> left_type
       in
-      Injection { side; other_type = of_type ~context other_type; value = translate value }
+      Injection { side = Vocabulary.sum_side side; other_type = of_type ~context other_type; value = translate value }
     end
   | Bitvector elements -> of_bitvector ~context elements
 
@@ -618,7 +618,7 @@ let of_specialization
   let body : Stm.t =
     match specialization.facts with
     | []     -> body
-    | _ :: _ -> DecideFacts { facts = specialization.facts; when_true = body; otherwise }
+    | _ :: _ -> DecideFacts { facts = List.map ~f:Vocabulary.numeric_constraint specialization.facts; when_true = body; otherwise }
   in
   List.fold_right specialization.equalities ~init:body ~f:(fun (variable, value) when_equal : Stm.t ->
       DecideEquality { variable; value; when_equal; otherwise }
@@ -766,7 +766,7 @@ let of_function_declaration
   =
   {
     identifier  = function_definition.function_name;
-    signature   = Signatures.find context.signatures function_definition;
+    signature   = Vocabulary.signature @@ Signatures.find context.signatures function_definition;
     parameters  = List.map function_definition.function_type.parameters ~f:(fun (identifier, typ) -> (identifier, of_type ~context typ));
     result_type = of_type ~context function_definition.function_type.return_type;
   }
@@ -899,7 +899,7 @@ let of_extern
   =
   {
     identifier          = extern.identifier;
-    implicit_parameters = Nanosail.Ast.TypeLevelParameters.of_types (List.append extern.parameter_types [ extern.result_type ]);
+    implicit_parameters = List.map ~f:Vocabulary.parameter @@ Nanosail.Ast.TypeLevelParameters.of_types (List.append extern.parameter_types [ extern.result_type ]);
     parameter_types     = List.map ~f:(of_type ~context) extern.parameter_types;
     result_type         = of_type ~context extern.result_type;
     pure                = extern.pure;
@@ -970,33 +970,52 @@ let of_type_definition
   let translate (typ : Nanosail.Ast.Type.t) : Ty.t =
     of_type ~context typ
   in
+  let quantifier : Nanosail.Ast.TypeQuantifier.t -> Ast.TypeQuantifier.t =
+    Vocabulary.type_quantifier
+  in
   match type_definition with
   | Abbreviation { identifier; abbreviation } -> begin
       let abbreviation : TypeDef.Abbreviation.type_abbreviation =
         match abbreviation with
-        | NumericExpression (type_quantifier, expression) -> NumericExpression (type_quantifier, of_size ~context ~simplify:false expression)
-        | NumericConstraint (type_quantifier, constraint_) -> NumericConstraint (type_quantifier, constraint_)
-        | Alias (type_quantifier, typ)                     -> Alias (type_quantifier, translate typ)
+        | NumericExpression (type_quantifier, expression) -> NumericExpression (quantifier type_quantifier, of_size ~context ~simplify:false expression)
+        | NumericConstraint (type_quantifier, constraint_) -> NumericConstraint (quantifier type_quantifier, Vocabulary.numeric_constraint constraint_)
+        | Alias (type_quantifier, typ)                     -> Alias (quantifier type_quantifier, translate typ)
       in
       Abbreviation { identifier; abbreviation }
     end
   | Variant { identifier; type_quantifier; constructors } -> begin
       Variant {
         identifier;
-        type_quantifier;
-        constructors = List.map constructors ~f:(fun (constructor, field_types) -> (constructor, List.map ~f:translate field_types));
+        type_quantifier   = quantifier type_quantifier;
+        family_parameters = Nanosail.Ast.TypeFamily.parameters type_quantifier;
+        constructors      = List.map constructors ~f:(fun (constructor, field_types) -> (constructor, List.map ~f:translate field_types));
       }
     end
   | Sum { identifier; type_quantifier; left; right } -> begin
       let of_constructor (constructor : Nanosail.Ast.Definition.Type.Sum.constructor) : TypeDef.Sum.constructor =
         { constructor_identifier = constructor.constructor_identifier; field_type = translate constructor.field_type }
       in
-      Sum { identifier; type_quantifier; left = of_constructor left; right = of_constructor right }
+      Sum { identifier; type_quantifier = quantifier type_quantifier; left = of_constructor left; right = of_constructor right }
     end
   | Enum { identifier; cases } -> Enum { identifier; cases }
   | Record { identifier; type_quantifier; fields } -> begin
-      Record { identifier; type_quantifier; fields = List.map fields ~f:(fun (field, typ) -> (field, translate typ)) }
+      Record {
+        identifier;
+        type_quantifier   = quantifier type_quantifier;
+        family_parameters = Nanosail.Ast.TypeFamily.parameters type_quantifier;
+        fields            = List.map fields ~f:(fun (field, typ) -> (field, translate typ));
+      }
     end
+
+
+(* A definition nanosail could not translate, as the generated code lists it *)
+let untranslated_definition (untranslated : Nanosail.Ast.Definition.Untranslated.t) : Ast.Untranslated.t =
+  {
+    filename      = untranslated.filename;
+    line_number   = untranslated.line_number;
+    sail_location = untranslated.sail_location;
+    message       = untranslated.message;
+  }
 
 
 (*
@@ -1039,4 +1058,7 @@ let of_program
     specialised_functions      = Nanosail.Ast.TypeLevelParameters.specialised_functions ~signature_of:(Signatures.find context.signatures) nanosail_functions;
     polymorphic_argument_types = List.map (Identifier.Map.to_alist program.polymorphic_argtypes) ~f:(fun (identifier, argument_types_list) ->
         (identifier, List.map argument_types_list ~f:(List.map ~f:(of_type ~context))));
+    ignored_definitions        = List.map ~f:fst @@ select Nanosail.Ast.Definition.Select.(with_sail_definition ignored_definition);
+    untranslated_definitions   = List.map (select Nanosail.Ast.Definition.Select.(with_sail_definition untranslated_definition)) ~f:(fun (sail_definition, untranslated) ->
+        (sail_definition, untranslated_definition untranslated));
   }

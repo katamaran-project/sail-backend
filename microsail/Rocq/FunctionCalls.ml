@@ -9,7 +9,7 @@ end
 
 (* The callee of a call to a function of the program, as the translation decides it (see Ast.Stm.callee) *)
 type callee = Ast.Stm.callee = {
-  name                 : Nanosail.Ast.Identifier.t;
+  name                 : Identifier.t;
   named_size_arguments : Ast.Stm.named_size_argument list;
 }
 
@@ -19,7 +19,7 @@ type callee = Ast.Stm.callee = {
    A size is decided by the translation (see Ast.Ty.size), so it can be a hole.
 *)
 let pp_callee (callee : callee) : PP.t GC.t =
-  let pp_name = Identifier.pp callee.name
+  let pp_name = RocqIdentifier.pp callee.name
   in
   let pp_named_size_argument (named_size_argument : Ast.Stm.named_size_argument) : PP.t GC.t =
     let* pp_size = Numeric.Expression.pp_size named_size_argument.size
@@ -29,7 +29,7 @@ let pp_callee (callee : callee) : PP.t GC.t =
       | None         -> pp_size
       | Some divisor -> PP.horizontal [ PP.string "("; pp_size; PP.string " / "; PP.string (Z.to_string divisor); PP.string ")" ]
     in
-    GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ Identifier.pp named_size_argument.parameter; PP.string ":="; pp_size ]
+    GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [ RocqIdentifier.pp named_size_argument.parameter; PP.string ":="; pp_size ]
   in
   match callee.named_size_arguments with
   | []     -> GC.return pp_name
@@ -96,12 +96,12 @@ let pp_call
 
 (* A foreign call: stm_foreign f args, or (foreign f args)%exp (see pp_foreign_call_using_configured_syntax) *)
 let pp_foreign_call
-    (foreign_function : Nanosail.Ast.Identifier.t   )
+    (foreign_function : Identifier.t   )
     (arguments        : Ast.Exp.t list) : PP.t GC.t
   =
   let* pp_arguments = pp_arguments arguments
   in
-  GC.return @@ PP.annotate [%here] @@ pp_foreign_call_using_configured_syntax (Identifier.pp foreign_function) pp_arguments
+  GC.return @@ PP.annotate [%here] @@ pp_foreign_call_using_configured_syntax (RocqIdentifier.pp foreign_function) pp_arguments
 
 
 (*
@@ -118,7 +118,7 @@ let pp_call_with_wrong_argument_count
   let message =
     PP.string @@ Printf.sprintf
       "%s should receive %d argument(s) but instead received %d; falling back on default translation for function calls"
-      (Nanosail.Ast.Identifier.to_string callee.name)
+      (Identifier.to_string callee.name)
       expected
       (List.length arguments)
   in

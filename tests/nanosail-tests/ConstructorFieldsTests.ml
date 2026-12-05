@@ -1,11 +1,12 @@
 open Base
 open OUnit2
 
-module ConstructorFields = Nanosail.Ast.ConstructorFields
-module Type              = Nanosail.Ast.Type
+module ConstructorFields = Microsail.Ast.ConstructorFields
+module Ty                = Microsail.Ast.Ty
+module TypeDef           = Microsail.Ast.TypeDef
 
 
-(* Ast.ConstructorFields: the fields of a union constructor as one value *)
+(* Microsail.Ast.ConstructorFields: the fields of a union constructor as one value *)
 
 let test_of_fields =
   let test (description : string) (fields : string list) (expected : string ConstructorFields.t) =
@@ -27,20 +28,20 @@ let test_of_fields =
 
 
 let test_packed_type =
-  let test (description : string) (field_types : Type.t list) (expected : Type.t) =
+  let test (description : string) (field_types : Ty.t list) (expected : Ty.t) =
     description >:: fun _ -> begin
         assert_equal
-          ~printer:(fun typ -> FExpr.to_string @@ Type.to_fexpr typ)
-          ~cmp:Type.equal
+          ~printer:Ty.to_string
+          ~cmp:Ty.equal
           expected
-          (ConstructorFields.packed_type field_types)
+          (TypeDef.packed_type field_types)
       end
   in
   "packed_type" >::: [
     test "no field is unit"               []                                          Unit;
     test "one field is itself"            [ Bool ]                                    Bool;
     test "a unit field is unit"           [ Unit ]                                    Unit;
-    test "two fields are a pair"          [ Bool; String ]                            (Tuple [ Bool; String ]);
+    test "two fields are a pair"          [ Bool; String ]                            (Prod (Bool, String));
     test "three fields are a tuple"       [ Bool; String; Bit ]                       (Tuple [ Bool; String; Bit ]);
   ]
 

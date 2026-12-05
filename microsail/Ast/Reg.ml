@@ -7,8 +7,6 @@
 *)
 open ExtBase
 
-module Identifier = Nanosail.Ast.Identifier
-
 
 type initial_value =
   | NoneSpecified

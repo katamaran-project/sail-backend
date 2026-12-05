@@ -915,9 +915,6 @@ module Select = struct
     =
     List.filter_map ~f:(fun definition -> selector#select definition) definitions
 
-  let drop_sail_definitions (pairs : (Sail.sail_definition * 'a) list) : 'a list =
-    List.map ~f:snd pairs
-
   let without_sail_definition (subselector : ('a, 'b) selector) : (Sail.sail_definition * 'a, 'b) selector =
     new Selectors.without_sail_selector subselector
 

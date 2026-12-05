@@ -11,7 +11,7 @@ end
 (*
    Rocq term for a value (see Ast.Val), of type Val σ where σ is the µSail type of the value.
 
-   Records use Rocq's record syntax with the prefixed projection names (see Identifier.record_field_projection_name):
+   Records use Rocq's record syntax with the prefixed projection names (see RocqIdentifier.record_field_projection_name):
 
      {| Capability_tag := false; Capability_address := @bv.mk 32 0 I; ... |}
 
@@ -33,7 +33,7 @@ let rec pp_value (value : Ast.Val.t) : PP.t GC.t =
         let* pp_field_value = pp_value field_value
         in
         let pp_field_identifier =
-          Identifier.pp @@ Identifier.record_field_projection_name type_identifier field_identifier
+          RocqIdentifier.pp @@ RocqIdentifier.record_field_projection_name type_identifier field_identifier
         in
         GC.return (pp_field_identifier, PP.(surround parens) pp_field_value)
       in
@@ -42,12 +42,12 @@ let rec pp_value (value : Ast.Val.t) : PP.t GC.t =
       GC.return @@ PP.annotate [%here] @@ Coq.pp_record_value pp_fields
     end
   | Enum { constructor } -> begin
-      GC.return @@ PP.annotate [%here] @@ Identifier.pp constructor
+      GC.return @@ PP.annotate [%here] @@ RocqIdentifier.pp constructor
     end
   | Union { constructor; fields } -> begin
       let* pp_fields = GC.map ~f:pp_value fields
       in
-      let pp_constructor = Identifier.pp constructor
+      let pp_constructor = RocqIdentifier.pp constructor
       in
       match pp_fields with
       | [] -> GC.return @@ PP.annotate [%here] @@ pp_constructor
@@ -71,7 +71,7 @@ let pp_value_definition (value_definition : (Ast.Val.definition, string) Result.
       match value_definition with
       | Error message -> GC.fail [%here] message
       | Ok { identifier; typ; value } -> begin
-          let identifier = PP.annotate [%here] @@ Identifier.pp identifier
+          let identifier = PP.annotate [%here] @@ RocqIdentifier.pp identifier
           in
           let* body = pp_value value
           in

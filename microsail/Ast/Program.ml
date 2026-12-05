@@ -6,7 +6,6 @@
    Each part keeps the order of the Sail definitions; definitions come with their Sail definition
    (Sail.sail_definition) where the generated code shows it as a comment or places it by its file.
 *)
-module Identifier = Nanosail.Ast.Identifier
 
 
 type t =
@@ -26,6 +25,9 @@ type t =
     specialised_functions      : Identifier.t list;
     (* for each polymorphic function, the argument types of its calls (see Nanosail.Ast.Program.polymorphic_argtypes) *)
     polymorphic_argument_types : (Identifier.t * Ty.t list list) list;
+    (* the Sail definitions that have no counterpart in Rocq, and those that could not be translated, which the generated code lists *)
+    ignored_definitions        : Sail.sail_definition list;
+    untranslated_definitions   : (Sail.sail_definition * Untranslated.t) list;
   }
 
 

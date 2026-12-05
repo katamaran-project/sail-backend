@@ -49,7 +49,7 @@ let parameter_name (index : int) : string =
 
 (* Name of the Rocq definition that computes the result of a foreign function with given semantics *)
 let semantics_name (foreign_function : Foreign.t) : PP.t =
-  PP.string @@ "semantics_" ^ Nanosail.Ast.Identifier.to_string foreign_function.identifier
+  PP.string @@ "semantics_" ^ Identifier.to_string foreign_function.identifier
 
 
 (*
@@ -72,7 +72,7 @@ let pp_constructor (foreign_function : Foreign.t) : (PP.t * PP.t * PP.t) GC.t =
   let pp_type =
     PP.separate_horizontally ~separator:PP.space [ PP.string "FunX"; pp_parameters; PP.(surround parens) pp_result_type ]
   in
-  GC.return (Identifier.pp foreign_function.identifier, pp_implicit_parameters, pp_type)
+  GC.return (RocqIdentifier.pp foreign_function.identifier, pp_implicit_parameters, pp_type)
 
 
 (*
@@ -127,7 +127,7 @@ let pp_arguments_from_environment (foreign_function : Foreign.t) : PP.t list =
 *)
 let pp_foreign_call_case (foreign_function : Foreign.t) : PP.t =
   let pattern =
-    String.concat ~sep:" " @@ ("@" ^ Nanosail.Ast.Identifier.to_string foreign_function.identifier) :: List.map ~f:(Fn.const "_") foreign_function.implicit_parameters
+    String.concat ~sep:" " @@ ("@" ^ Identifier.to_string foreign_function.identifier) :: List.map ~f:(Fn.const "_") foreign_function.implicit_parameters
   in
   let memory =
     if foreign_function.pure then [ "μ' = μ" ] else []

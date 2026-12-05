@@ -189,6 +189,7 @@ let test_types =
   let kid_n = id "kid__n"
   in
   let constant (value : int) : Ast.Numeric.Expression.t = Constant (Z.of_int value)
+  and size_constant (value : int) : Microsail.Ast.Numeric.Expression.t = Constant (Z.of_int value)
   in
   let test ?(context : Translation.context = context) (description : string) (typ : Ast.Type.t) (expected : Ty.t) =
     description >:: fun _ -> begin
@@ -217,11 +218,11 @@ let test_types =
 
     test "U(8) of the width family U is ty.union (U 8)"
       (Application (Variant (id "U"), [ NumericExpression (constant 8) ]))
-      (Union { identifier = id "U"; index = Some (Size (constant 8)) });
+      (Union { identifier = id "U"; index = Some (Size (size_constant 8)) });
 
     test "a vector is a hole" (Vector (Bool, constant 4)) Hole;
 
-    test ~context:inlining "bits(xlen) with xlen inlined is ty.bvec 32" (Bitvector (Id (id "xlen"))) (Bitvector (Size (constant 32)));
+    test ~context:inlining "bits(xlen) with xlen inlined is ty.bvec 32" (Bitvector (Id (id "xlen"))) (Bitvector (Size (size_constant 32)));
 
     test ~context:binding_nothing "bits('n) where the function does not bind 'n has a hole for its width"
       (Bitvector (Var kid_n))
@@ -614,12 +615,14 @@ let test_module_layer =
   let kid_n = id "kid__n"
   in
   let constant (value : int) : Ast.Numeric.Expression.t = Constant (Z.of_int value)
+  and size_constant (value : int) : Microsail.Ast.Numeric.Expression.t = Constant (Z.of_int value)
   in
   (* bits(8 * 'n / 8): simplified to bits('n) in a type *)
   let eight_n_over_eight : Ast.Numeric.Expression.t =
     BinaryOperation (Div, BinaryOperation (Mul, constant 8, Var kid_n), constant 8)
   in
   let quantifier_n : Ast.TypeQuantifier.t = TypeQuantifier [ (kid_n, Int) ]
+  and ir_quantifier_n : Microsail.Ast.TypeQuantifier.t = TypeQuantifier [ (kid_n, Int) ]
   in
   let test_value_definition (description : string) (definition : Ast.Definition.Value.t) (expected : (Val.definition, string) Result.t) =
     description >:: fun _ -> begin
@@ -646,7 +649,7 @@ let test_module_layer =
   "module layer" >::: [
     test_value_definition "let limit = 0b1011 is a bitvector of size 4 and value 11"
       { identifier = id "limit"; value = Bitvector [ true; false; true; true ] }
-      (Ok { identifier = id "limit"; typ = Bitvector (Size (constant 4)); value = Bitvector { size = 4; value = Z.of_int 11 } });
+      (Ok { identifier = id "limit"; typ = Bitvector (Size (size_constant 4)); value = Bitvector { size = 4; value = Z.of_int 11 } });
 
     test_value_definition "let width = 64 is renamed, as the type width exists"
       { identifier = id "width"; value = Int (Z.of_int 64) }
@@ -666,19 +669,19 @@ let test_module_layer =
 
     test_type_definition "struct R('n) = { f : bits(8 * 'n / 8) }: the field's type is simplified"
       (Record { identifier = id "R"; type_quantifier = quantifier_n; fields = [ (id "f", Bitvector eight_n_over_eight) ] })
-      (Record { identifier = id "R"; type_quantifier = quantifier_n; fields = [ (id "f", Bitvector (Size (Var kid_n))) ] });
+      (Record { identifier = id "R"; type_quantifier = ir_quantifier_n; family_parameters = [ kid_n ]; fields = [ (id "f", Bitvector (Size (Var kid_n))) ] });
 
     test_type_definition "union U('n) = { A : bits('n), B : (int, bool) }"
       (Variant { identifier = id "U"; type_quantifier = quantifier_n; constructors = [ (id "A", [ Bitvector (Var kid_n) ]); (id "B", [ Int None; Bool ]) ] })
-      (Variant { identifier = id "U"; type_quantifier = quantifier_n; constructors = [ (id "A", [ Bitvector (Size (Var kid_n)) ]); (id "B", [ Int; Bool ]) ] });
+      (Variant { identifier = id "U"; type_quantifier = ir_quantifier_n; family_parameters = [ kid_n ]; constructors = [ (id "A", [ Bitvector (Size (Var kid_n)) ]); (id "B", [ Int; Bool ]) ] });
 
     test_type_definition "type double : Int = 8 * 4 is not simplified: Rocq defines it as written"
       (Abbreviation { identifier = id "double"; abbreviation = NumericExpression (TypeQuantifier [], BinaryOperation (Mul, constant 8, constant 4)) })
-      (Abbreviation { identifier = id "double"; abbreviation = NumericExpression (TypeQuantifier [], Size (BinaryOperation (Mul, constant 8, constant 4))) });
+      (Abbreviation { identifier = id "double"; abbreviation = NumericExpression (TypeQuantifier [], Size (BinaryOperation (Mul, size_constant 8, size_constant 4))) });
 
     test_type_definition "type word = bits(8 * 4 / 1) is an alias of ty.bvec 32"
       (Abbreviation { identifier = id "word"; abbreviation = Alias (TypeQuantifier [], Bitvector (BinaryOperation (Div, BinaryOperation (Mul, constant 8, constant 4), constant 1))) })
-      (Abbreviation { identifier = id "word"; abbreviation = Alias (TypeQuantifier [], Bitvector (Size (constant 32))) });
+      (Abbreviation { identifier = id "word"; abbreviation = Alias (TypeQuantifier [], Bitvector (Size (size_constant 32))) });
 
     "the extern access becomes a foreign function with muSail types" >:: (fun _ -> begin
         let extern = Identifier.Map.find_exn context.externs.by_name (id "access")
@@ -686,8 +689,8 @@ let test_module_layer =
         let foreign : Foreign.t = Translation.of_extern ~context extern
         in
         assert_equal ~printer:Fn.id "access" (Identifier.to_string foreign.identifier);
-        assert_equal ~printer:(fun types -> String.concat ~sep:", " @@ List.map ~f:Ty.to_string types) ~cmp:(List.equal Ty.equal) [ Bitvector (Size (constant 4)); Int ] foreign.parameter_types;
-        assert_equal ~printer:Ty.to_string ~cmp:Ty.equal (Bitvector (Size (constant 1))) foreign.result_type;
+        assert_equal ~printer:(fun types -> String.concat ~sep:", " @@ List.map ~f:Ty.to_string types) ~cmp:(List.equal Ty.equal) [ Bitvector (Size (size_constant 4)); Int ] foreign.parameter_types;
+        assert_equal ~printer:Ty.to_string ~cmp:Ty.equal (Bitvector (Size (size_constant 1))) foreign.result_type;
         assert_bool "pure" foreign.pure
       end);
 
@@ -708,7 +711,7 @@ let test_module_layer =
         and expected : Fun.declaration =
           {
             identifier  = id "f";
-            signature   = Translation.Signatures.find context.signatures f;
+            signature   = Translation.Vocabulary.signature @@ Translation.Signatures.find context.signatures f;
             parameters  = [ (id "x", Bitvector (Size (Var kid_n))) ];
             result_type = Bool;
           }

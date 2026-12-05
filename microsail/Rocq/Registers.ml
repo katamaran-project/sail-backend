@@ -9,11 +9,11 @@ end
 
 (* Name for the inductive type listing all registers *)
 let regname_inductive_type_identifier =
-  Nanosail.Ast.Identifier.mk "RegName" (* todo make configurable *)
+  Identifier.mk "RegName" (* todo make configurable *)
 
 
 let regname_tag =
-  Nanosail.Ast.Identifier.mk "regname" (* todo make configurable *)
+  Identifier.mk "regname" (* todo make configurable *)
 
 
 (* todo improve name *)
@@ -29,7 +29,7 @@ let pp_reg_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
         GC.pp_inductive_type identifier typ (fun add_constructor ->
             let make_constructor (register : Ast.Reg.t) : unit GC.t =
               let identifier =
-                PP.annotate [%here] @@ Identifier.pp register.identifier
+                PP.annotate [%here] @@ RocqIdentifier.pp register.identifier
               in
               let* register_type =
                 GC.pp_annotate [%here] @@ Type.pp_ty register.typ
@@ -56,10 +56,10 @@ let pp_reg_definition () : PP.t GC.t =
     end
 
 
-let translate_regname (register_identifier : Nanosail.Ast.Identifier.t) : Nanosail.Ast.Identifier.t =
+let translate_regname (register_identifier : Identifier.t) : Identifier.t =
   let prefix = "RegName_"
   in
-  Nanosail.Ast.Identifier.mk @@ Printf.sprintf "%s%s" prefix (Nanosail.Ast.Identifier.to_string register_identifier)
+  Identifier.mk @@ Printf.sprintf "%s%s" prefix (Identifier.to_string register_identifier)
 
 (*
   Defines RegName inductive type enumerating all registers
@@ -91,7 +91,7 @@ let pp_regname_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
   let* inductive_type =
     let type_name =
       PP.annotate [%here] begin
-          Identifier.pp regname_inductive_type_identifier
+          RocqIdentifier.pp regname_inductive_type_identifier
         end
     and typ =
       PP.annotate [%here] begin
@@ -100,7 +100,7 @@ let pp_regname_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
     in
     GC.block begin
       GC.pp_inductive_type type_name typ (fun add_constructor ->
-          GC.iter register_names ~f:(fun name -> add_constructor @@ Identifier.pp @@ translate_regname name)
+          GC.iter register_names ~f:(fun name -> add_constructor @@ RocqIdentifier.pp @@ translate_regname name)
         )
       end
 
@@ -113,7 +113,7 @@ let pp_regname_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
     in
     let format_register (register : Ast.Reg.t) : (PP.t * PP.t) GC.t =
       let register_id =
-        Identifier.pp register.identifier
+        RocqIdentifier.pp register.identifier
       in
       let* initial_value =
         format_initial_value register.initial_value
@@ -200,7 +200,7 @@ let pp_obligation_tactic () : PP.t GC.t =
 
 let pp_regdeclkit (registers : Ast.Reg.t list) : PP.t GC.t =
   let register_names =
-    List.map registers ~f:(fun (register : Ast.Reg.t) -> Identifier.pp register.identifier)
+    List.map registers ~f:(fun (register : Ast.Reg.t) -> RocqIdentifier.pp register.identifier)
   in
   let* section_contents =
     let* items = GC.sequence [
@@ -226,9 +226,9 @@ let pp_register_finiteness (registers : Ast.Reg.t list) : PP.t GC.t =
   let translated_register_identifiers =
     List.map registers ~f:(fun (register : Ast.Reg.t) -> translate_regname register.identifier)
   in
-  let identifier = PP.annotate [%here] @@ Identifier.pp regname_inductive_type_identifier
-  and type_name  = PP.annotate [%here] @@ Identifier.pp regname_inductive_type_identifier
-  and values     = List.map ~f:(fun id -> PP.annotate [%here] @@ Identifier.pp id) translated_register_identifiers
+  let identifier = PP.annotate [%here] @@ RocqIdentifier.pp regname_inductive_type_identifier
+  and type_name  = PP.annotate [%here] @@ RocqIdentifier.pp regname_inductive_type_identifier
+  and values     = List.map ~f:(fun id -> PP.annotate [%here] @@ RocqIdentifier.pp id) translated_register_identifiers
   in
   GC.block begin
       GC.return @@ PP.annotate [%here] @@ Coq.pp_finite_instance ~identifier ~type_name ~values

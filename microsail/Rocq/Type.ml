@@ -11,13 +11,13 @@ end
 let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
   (* ty.<name> *)
   let ty (name : string) : PP.t =
-    Identifier.pp @@ Nanosail.Ast.Identifier.mk @@ "ty." ^ name
+    RocqIdentifier.pp @@ Identifier.mk @@ "ty." ^ name
   in
   (* ty.record (Rs w) or ty.union (Us w): a family at the index *)
-  let pp_family (keyword : string) (tag : Nanosail.Ast.Identifier.t) (index : Ast.Ty.size) : PP.t GC.t =
+  let pp_family (keyword : string) (tag : Identifier.t) (index : Ast.Ty.size) : PP.t GC.t =
     let* pp_index = Numeric.Expression.pp_size_argument index
     in
-    GC.return @@ PP.horizontal [ PP.string keyword; PP.string " ("; Identifier.pp tag; PP.space; pp_index; PP.string ")" ]
+    GC.return @@ PP.horizontal [ PP.string keyword; PP.string " ("; RocqIdentifier.pp tag; PP.space; pp_index; PP.string ")" ]
   in
   let pp_argument (argument : Ast.Ty.argument) : PP.t GC.t =
     match argument with
@@ -39,16 +39,16 @@ let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
         GC.return @@ Coq.pp_application (ty "bvec") [ PP.(surround parens) pp_width ]
       end
     | Enum identifier -> begin
-        GC.return @@ PP.string @@ Printf.sprintf "ty.enum %s" @@ Nanosail.Ast.Identifier.to_string @@ Identifier.reified_enum_name identifier
+        GC.return @@ PP.string @@ Printf.sprintf "ty.enum %s" @@ Identifier.to_string @@ RocqIdentifier.reified_enum_name identifier
       end
     | Record { identifier; index = None } -> begin
-        GC.return @@ PP.string @@ Printf.sprintf "ty.record %s" @@ Nanosail.Ast.Identifier.to_string @@ Identifier.reified_record_name identifier
+        GC.return @@ PP.string @@ Printf.sprintf "ty.record %s" @@ Identifier.to_string @@ RocqIdentifier.reified_record_name identifier
       end
-    | Record { identifier; index = Some index } -> pp_family "ty.record" (Identifier.reified_record_name identifier) index
+    | Record { identifier; index = Some index } -> pp_family "ty.record" (RocqIdentifier.reified_record_name identifier) index
     | Union { identifier; index = None } -> begin
-        GC.return @@ PP.string @@ Printf.sprintf "ty.union %s" @@ Nanosail.Ast.Identifier.to_string @@ Identifier.reified_variant_name identifier
+        GC.return @@ PP.string @@ Printf.sprintf "ty.union %s" @@ Identifier.to_string @@ RocqIdentifier.reified_variant_name identifier
       end
-    | Union { identifier; index = Some index } -> pp_family "ty.union" (Identifier.reified_variant_name identifier) index
+    | Union { identifier; index = Some index } -> pp_family "ty.union" (RocqIdentifier.reified_variant_name identifier) index
     (* (<constructor> (<argument>) ...) *)
     | Application { constructor; arguments } -> begin
         let* pp_constructor = pp_ty constructor
@@ -78,8 +78,8 @@ let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
         in
         GC.return @@ PP.(surround parens) @@ Coq.pp_application (ty "sum") [ PP.(surround parens) pp_left; PP.(surround parens) pp_right ]
       end
-    | Alias identifier    -> GC.return @@ Identifier.pp @@ Nanosail.Ast.Identifier.add_prefix "ty." identifier
-    | Variable identifier -> GC.return @@ Identifier.pp identifier
+    | Alias identifier    -> GC.return @@ RocqIdentifier.pp @@ Identifier.add_prefix "ty." identifier
+    | Variable identifier -> GC.return @@ RocqIdentifier.pp identifier
     | Hole                -> GC.not_yet_implemented [%here]
     | Failure message     -> GC.fail [%here] message
   end
@@ -92,10 +92,10 @@ let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
 *)
 let rec pp_value_type (typ : Ast.Ty.t) : PP.t GC.t =
   (* <name> (<index>): a family at the index *)
-  let pp_family (identifier : Nanosail.Ast.Identifier.t) (index : Ast.Ty.size) : PP.t GC.t =
+  let pp_family (identifier : Identifier.t) (index : Ast.Ty.size) : PP.t GC.t =
     let* pp_index = Numeric.Expression.pp_size index
     in
-    GC.return @@ Coq.pp_application (Identifier.pp identifier) [ PP.(surround parens) pp_index ]
+    GC.return @@ Coq.pp_application (RocqIdentifier.pp identifier) [ PP.(surround parens) pp_index ]
   in
   let pp_argument (argument : Ast.Ty.argument) : PP.t GC.t =
     match argument with
@@ -115,10 +115,10 @@ let rec pp_value_type (typ : Ast.Ty.t) : PP.t GC.t =
         in
         GC.return @@ Coq.pp_application (PP.string "bv") [ pp_width ]
       end
-    | Enum identifier                           -> GC.return @@ Identifier.pp identifier
-    | Record { identifier; index = None }       -> GC.return @@ Identifier.pp identifier
+    | Enum identifier                           -> GC.return @@ RocqIdentifier.pp identifier
+    | Record { identifier; index = None }       -> GC.return @@ RocqIdentifier.pp identifier
     | Record { identifier; index = Some index } -> pp_family identifier index
-    | Union { identifier; index = None }        -> GC.return @@ Identifier.pp identifier
+    | Union { identifier; index = None }        -> GC.return @@ RocqIdentifier.pp identifier
     | Union { identifier; index = Some index }  -> pp_family identifier index
     | Application { constructor; arguments } -> begin
         let* pp_constructor = pp_value_type constructor
@@ -152,7 +152,7 @@ let rec pp_value_type (typ : Ast.Ty.t) : PP.t GC.t =
         in
         GC.return @@ Coq.pp_application (PP.string "Datatypes.sum") [ PP.(surround parens) pp_left; PP.(surround parens) pp_right ]
       end
-    | Alias identifier -> GC.return @@ Identifier.pp identifier
+    | Alias identifier -> GC.return @@ RocqIdentifier.pp identifier
     | Variable _       -> GC.not_yet_implemented [%here]
     | Hole             -> GC.not_yet_implemented [%here]
     | Failure message  -> GC.fail [%here] message

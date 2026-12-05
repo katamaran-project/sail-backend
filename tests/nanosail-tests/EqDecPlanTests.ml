@@ -2,10 +2,8 @@ open Base
 open OUnit2
 
 module EqDecPlan      = Microsail.Ast.EqDecPlan
-module Ast            = Nanosail.Ast
-module Identifier     = Nanosail.Ast.Identifier
-module Kind           = Nanosail.Ast.Kind
-module TypeQuantifier = Nanosail.Ast.TypeQuantifier
+module Kind           = Microsail.Ast.Kind
+module TypeQuantifier = Microsail.Ast.TypeQuantifier
 module TypeDefinition = Microsail.Ast.TypeDef
 
 
@@ -19,20 +17,30 @@ let id = Identifier.mk
 let quantifier (parameters : (string * Kind.t) list) : TypeQuantifier.t =
   TypeQuantifier.TypeQuantifier (List.map parameters ~f:(fun (name, kind) -> (id name, kind)))
 
+(* The size of a width family: n for a single parameter n of kind Int, as the translation decides it (see Nanosail.Ast.TypeFamily) *)
+let family_parameters (parameters : (string * Kind.t) list) : Identifier.t list =
+  match parameters with
+  | [ (name, Int) ]               -> [ id name ]
+  | [ (_, Type) ] | [ (_, Bool) ] -> []
+  | []                            -> []
+  | _ :: _ :: _                   -> []
+
 (* union name(parameters) = { A : unit, B : bool } *)
 let variant (name : string) (parameters : (string * Kind.t) list) : TypeDefinition.Variant.t =
   {
-    identifier      = id name;
-    type_quantifier = quantifier parameters;
-    constructors    = [ (id "A", [ Microsail.Ast.Ty.Unit ]); (id "B", [ Microsail.Ast.Ty.Bool ]) ];
+    identifier        = id name;
+    type_quantifier   = quantifier parameters;
+    family_parameters = family_parameters parameters;
+    constructors      = [ (id "A", [ Microsail.Ast.Ty.Unit ]); (id "B", [ Microsail.Ast.Ty.Bool ]) ];
   }
 
 (* struct name(parameters) = { field : bool } *)
 let record (name : string) (parameters : (string * Kind.t) list) : TypeDefinition.Record.t =
   {
-    identifier      = id name;
-    type_quantifier = quantifier parameters;
-    fields          = [ (id "field", Microsail.Ast.Ty.Bool) ];
+    identifier        = id name;
+    type_quantifier   = quantifier parameters;
+    family_parameters = family_parameters parameters;
+    fields            = [ (id "field", Microsail.Ast.Ty.Bool) ];
   }
 
 let enum (name : string) : TypeDefinition.Enum.t =

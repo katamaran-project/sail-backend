@@ -4,4 +4,4 @@ val pp_function_definition_kit : declarations:Ast.Fun.declaration list -> Ast.Fu
 val pp_function_definitions : Ast.Fun.t list -> PP.t list GenerationContext.t
 
 (* FunDef; qualifier gives the Rocq library that defines a body, if it is not the current one *)
-val pp_fundef_inductive_type : ?qualifier:(Nanosail.Ast.Identifier.t -> string option) -> Ast.Fun.declaration list -> PP.t GenerationContext.t
+val pp_fundef_inductive_type : ?qualifier:(Identifier.t -> string option) -> Ast.Fun.declaration list -> PP.t GenerationContext.t

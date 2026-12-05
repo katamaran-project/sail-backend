@@ -70,11 +70,11 @@ let pp_open_string_scope () : PP.t GC.t =
 
      Notation "'ty.ID' param1 param2" := expression.
 *)
-let pp_alias_notations (pairs : (Sail.sail_definition * (Nanosail.Ast.Identifier.t * (Nanosail.Ast.TypeQuantifier.t * Ast.Ty.t))) list) : PP.t GC.t =
+let pp_alias_notations (pairs : (Sail.sail_definition * (Identifier.t * (Ast.TypeQuantifier.t * Ast.Ty.t))) list) : PP.t GC.t =
   GC.generation_block [%here] "Alias Notations" begin
     let pp_alias_notation
         (sail_definition : Sail.sail_definition                                  )
-        (triple          : Nanosail.Ast.Identifier.t * (Nanosail.Ast.TypeQuantifier.t * Ast.Ty.t)) : PP.t GC.t
+        (triple          : Identifier.t * (Ast.TypeQuantifier.t * Ast.Ty.t)) : PP.t GC.t
       =
       let id, (type_quantifier, typ) = triple
       in
@@ -95,9 +95,9 @@ let pp_alias_notations (pairs : (Sail.sail_definition * (Nanosail.Ast.Identifier
         let notation =
           PP.annotate [%here] begin
             let head =
-              PP.(surround squotes) @@ Identifier.pp @@ Nanosail.Ast.Identifier.add_prefix "ty." id
+              PP.(surround squotes) @@ RocqIdentifier.pp @@ Identifier.add_prefix "ty." id
             and parameters =
-              List.map ~f:Identifier.pp quantifiers
+              List.map ~f:RocqIdentifier.pp quantifiers
             in
             PP.separate_horizontally ~separator:PP.space (head :: parameters)
           end
@@ -120,7 +120,7 @@ let pp_alias_notations (pairs : (Sail.sail_definition * (Nanosail.Ast.Identifier
           then []
           else begin
             let pp_parameter_level id =
-              PP.(separate_horizontally ~separator:space [ Identifier.pp id; string "at level 9" ])
+              PP.(separate_horizontally ~separator:space [ RocqIdentifier.pp id; string "at level 9" ])
             in
             PP.string "at level 10" :: List.map ~f:pp_parameter_level quantifiers
           end
@@ -211,8 +211,8 @@ let pp_enum_denote (enum_definitions : Ast.TypeDef.Enum.t list) : PP.t GC.t =
     let denotations =
       let regname_denotation =
         (
-          PP.annotate [%here] @@ Identifier.pp Registers.regname_tag,
-          PP.annotate [%here] @@ Identifier.pp Registers.regname_inductive_type_identifier
+          PP.annotate [%here] @@ RocqIdentifier.pp Registers.regname_tag,
+          PP.annotate [%here] @@ RocqIdentifier.pp Registers.regname_inductive_type_identifier
         )
       in
       let enum_identifiers =
@@ -220,8 +220,8 @@ let pp_enum_denote (enum_definitions : Ast.TypeDef.Enum.t list) : PP.t GC.t =
       in
       let denotation_pair_for enum_identifier =
         (
-          PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_enum_name enum_identifier,
-          PP.annotate [%here] @@ Identifier.pp enum_identifier
+          PP.annotate [%here] @@ RocqIdentifier.pp @@ RocqIdentifier.reified_enum_name enum_identifier,
+          PP.annotate [%here] @@ RocqIdentifier.pp enum_identifier
         )
       in
       regname_denotation :: List.map ~f:denotation_pair_for enum_identifiers
@@ -336,7 +336,7 @@ let pp_union_constructor (variant_definitions : Ast.TypeDef.Variant.t list) : PP
       let denotation_pair_for (variant_definition : Ast.TypeDef.Variant.t) =
         (
           Types.Variants.tag_pattern variant_definition,
-          Identifier.pp @@ Identifier.reified_variant_constructors_collection_name variant_definition.identifier
+          RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructors_collection_name variant_definition.identifier
         )
       in
       List.map ~f:denotation_pair_for variant_definitions
@@ -410,7 +410,7 @@ let pp_union_constructor_type (variant_definitions : Ast.TypeDef.Variant.t list)
                 let (constructor_identifier, constructor_field_types) = constructor
                 in
                 let pp_constructor_tag =
-                  PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier
+                  PP.annotate [%here] @@ RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_identifier
                 in
                 let* pp_constructor_field_types : PP.t =
                   GC.pp_annotate [%here] @@ Type.pp_ty @@ Ast.TypeDef.packed_type constructor_field_types
@@ -475,13 +475,13 @@ let pp_eqdec_and_finite_instances () : PP.t GC.t =
 
 (* Helper function for pp_union_fold and pp_union_unfold *)
 let pp_match_variant_constructors
-    ~(matched_identifier       : Nanosail.Ast.Identifier.t                                        )
+    ~(matched_identifier       : Identifier.t                                        )
     ~(variant_definitions      : Ast.TypeDef.Variant.t list                      )
     ~(constructor_case_handler : Ast.TypeDef.Variant.constructor -> (PP.t * PP.t) GC.t) : PP.t GC.t
   =
   GC.generation_block [%here] "pp_match_variant_constructors" begin
       let variant_case_handler (variant_definition : Ast.TypeDef.Variant.t) : (PP.t * PP.t) GC.t =
-        let parameter_identifier = Nanosail.Ast.Identifier.mk "Kv"
+        let parameter_identifier = Identifier.mk "Kv"
         in
         let pattern =
           Types.Variants.tag_pattern variant_definition
@@ -493,7 +493,7 @@ let pp_match_variant_constructors
               ~variant_definition
               ~constructor_case_handler
           in
-          GC.return @@ Coq.pp_lambda (Identifier.pp parameter_identifier) lambda_body
+          GC.return @@ Coq.pp_lambda (RocqIdentifier.pp parameter_identifier) lambda_body
         in
         GC.return (pattern, expression)
       in
@@ -551,14 +551,14 @@ let pp_union_fold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC.t
         Some (PP.annotate [%here] @@ PP.string "{ K & Val (union_constructor_type U K) } -> uniont U")
       in
       let* contents =
-        let matched_identifier = Nanosail.Ast.Identifier.mk "U"
+        let matched_identifier = Identifier.mk "U"
         in
         let constructor_case_handler (variant_constructor : Ast.TypeDef.Variant.constructor) : (PP.t * PP.t) GC.t =
           let (constructor_identifier, constructor_field_types) = variant_constructor
           in
           let field_variables =
             let generate_identifier index =
-              PP.annotate [%here] @@ Identifier.pp @@ Nanosail.Ast.Identifier.mk_generated @@ Int.to_string index
+              PP.annotate [%here] @@ RocqIdentifier.pp @@ Identifier.mk_generated @@ Int.to_string index
             and indices =
               let n_fields = List.length constructor_field_types
               in
@@ -570,7 +570,7 @@ let pp_union_fold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC.t
             let fields =
               let tt = PP.annotate [%here] @@ PP.string "tt"
               in
-              match Nanosail.Ast.ConstructorFields.of_fields field_variables with
+              match Ast.ConstructorFields.of_fields field_variables with
               | NoField              -> tt
               | OneField t           -> t
               | Pair (first, second) -> PP.(annotate [%here] @@ surround parens @@ separate_horizontally ~separator:(horizontal [comma; space]) [ first; second ])
@@ -578,13 +578,13 @@ let pp_union_fold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC.t
             in
             let parts = [
               PP.annotate [%here] @@ PP.string "existT";
-              PP.annotate [%here] @@ Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier;
+              PP.annotate [%here] @@ RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_identifier;
               fields
             ]
             in
             PP.(annotate [%here] @@ separate_horizontally ~separator:space parts)
           and expression =
-            PP.(annotate [%here] @@ separate_horizontally ~separator:space @@ Identifier.pp constructor_identifier :: field_variables)
+            PP.(annotate [%here] @@ separate_horizontally ~separator:space @@ RocqIdentifier.pp constructor_identifier :: field_variables)
           in
           GC.return (pattern, expression)
         in
@@ -648,12 +648,12 @@ let pp_union_unfold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC
         Some (PP.annotate [%here] @@ PP.string "uniont U -> { K & Val (union_constructor_type U K) }")
       in
       let* contents =
-        let matched_identifier = Nanosail.Ast.Identifier.mk "U"
+        let matched_identifier = Identifier.mk "U"
         in
         let constructor_case_handler (constructor_identifier, field_types) : (PP.t * PP.t) GC.t =
           let field_names =
             let generate_identifier index =
-              PP.annotate [%here] @@ Identifier.pp @@ Nanosail.Ast.Identifier.mk_generated @@ Int.to_string index
+              PP.annotate [%here] @@ RocqIdentifier.pp @@ Identifier.mk_generated @@ Int.to_string index
             and indices =
               let n_fields = List.length field_types
               in
@@ -662,14 +662,14 @@ let pp_union_unfold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC
             List.map ~f:generate_identifier indices
           in
           let pattern = PP.annotate [%here] @@ PP.separate_horizontally ~separator:PP.space @@ List.build_list @@ fun { add; addall; _ } -> begin
-              add    @@ Identifier.pp constructor_identifier;
+              add    @@ RocqIdentifier.pp constructor_identifier;
               addall @@ field_names
             end
           and expression =
             let tuple =
               let tt = PP.annotate [%here] @@ PP.string "tt"
               in
-              match Nanosail.Ast.ConstructorFields.of_fields field_names with
+              match Ast.ConstructorFields.of_fields field_names with
               | NoField              -> tt
               | OneField t           -> t
               | Pair (first, second) -> PP.annotate [%here] @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:(PP.string ", ") [ first; second ]
@@ -677,7 +677,7 @@ let pp_union_unfold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC
             in
             PP.(separate_horizontally ~separator:space [
                 string "existT";
-                Identifier.pp @@ Identifier.reified_variant_constructor_name constructor_identifier;
+                RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_identifier;
                 tuple
               ])
           in
@@ -708,13 +708,13 @@ let pp_union_unfold (variant_definitions : Ast.TypeDef.Variant.t list) : PP.t GC
 let pp_record_field_type (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Field Type" begin
     let result =
-      let matched_identifier = Nanosail.Ast.Identifier.mk "R"
+      let matched_identifier = Identifier.mk "R"
       in
       let identifier = PP.annotate [%here] @@ PP.string "record_field_type"
       and parameters =
         [
           (
-            PP.annotate [%here] @@ Identifier.pp matched_identifier,
+            PP.annotate [%here] @@ RocqIdentifier.pp matched_identifier,
             Some (PP.annotate [%here] @@ PP.string "recordi")
           )
         ]
@@ -727,7 +727,7 @@ let pp_record_field_type (record_definitions : Ast.TypeDef.Record.t list) : PP.t
           in
           let* expression =
             let pp_field (field_identifier, field_type) =
-              let id = PP.annotate [%here] @@ Identifier.pp field_identifier
+              let id = PP.annotate [%here] @@ RocqIdentifier.pp field_identifier
               in
               let* t = GC.pp_annotate [%here] @@ Type.pp_ty field_type
               in
@@ -770,24 +770,24 @@ let pp_record_fold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t 
       let scope =
         Some "exp"
       and matched_identifier =
-        Nanosail.Ast.Identifier.mk "R"
+        Identifier.mk "R"
       in
       let identifier =
         PP.annotate [%here] @@ PP.string "record_fold"
       and parameters =
         [
           (
-            PP.annotate [%here] @@ Identifier.pp matched_identifier,
+            PP.annotate [%here] @@ RocqIdentifier.pp matched_identifier,
             Some (PP.annotate [%here] @@ PP.string "recordi"))
         ]
       and result_type =
         let parameter_type =
           PP.annotate [%here] @@ Coq.pp_application (PP.string "NamedEnv") [
               PP.annotate [%here] @@ PP.string "Val";
-              PP.annotate [%here] @@ PP.(surround parens) @@ Coq.pp_application (PP.string "record_field_type") [ Identifier.pp matched_identifier ];
+              PP.annotate [%here] @@ PP.(surround parens) @@ Coq.pp_application (PP.string "record_field_type") [ RocqIdentifier.pp matched_identifier ];
             ]
         and result_type =
-          PP.annotate [%here] @@ Coq.pp_application (PP.string "recordt") [ Identifier.pp matched_identifier ]
+          PP.annotate [%here] @@ Coq.pp_application (PP.string "recordt") [ RocqIdentifier.pp matched_identifier ]
         in
         Some (PP.annotate [%here] @@ Coq.pp_function_type [ parameter_type ] result_type)
       in
@@ -796,7 +796,7 @@ let pp_record_fold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t 
           let pattern =
             PP.annotate [%here] @@ Types.Records.tag_pattern record_definition
           and expression =
-            let lambda_parameter = Nanosail.Ast.Identifier.mk "fields"
+            let lambda_parameter = Identifier.mk "fields"
             in
             let lambda_body =
               let constructor_identifier =
@@ -805,14 +805,14 @@ let pp_record_fold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t 
               let arguments =
                 let f (field_identifier, _field_type) =
                   PP.annotate [%here] @@ PP.string @@ Printf.sprintf "%s.[??\"%s\"]"
-                    (Nanosail.Ast.Identifier.to_string lambda_parameter)
-                    (Nanosail.Ast.Identifier.to_string field_identifier)
+                    (Identifier.to_string lambda_parameter)
+                    (Identifier.to_string field_identifier)
                 in
                 List.map ~f record_definition.fields
               in
-              PP.annotate [%here] @@ Coq.pp_application (Identifier.pp constructor_identifier) arguments
+              PP.annotate [%here] @@ Coq.pp_application (RocqIdentifier.pp constructor_identifier) arguments
             in
-            PP.annotate [%here] @@ Coq.pp_lambda (Identifier.pp lambda_parameter) lambda_body
+            PP.annotate [%here] @@ Coq.pp_lambda (RocqIdentifier.pp lambda_parameter) lambda_body
           in
           GC.return (pattern, expression)
         in
@@ -838,31 +838,31 @@ let pp_record_fold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t 
              ► ("cap_cursor"     ∷ ty.addr ↦ capability_cap_cursor c)
        end%env.
 
-   The projections are prefixed with the record name (see Identifier.record_field_projection_name).
+   The projections are prefixed with the record name (see RocqIdentifier.record_field_projection_name).
 
 *)
 let pp_record_unfold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.t =
   GC.generation_block [%here] "Record Unfold" begin
     let result =
       let scope = Some "env"
-      and matched_identifier = Nanosail.Ast.Identifier.mk "R"
+      and matched_identifier = Identifier.mk "R"
       in
       let identifier = PP.annotate [%here] @@ PP.string "record_unfold"
       and parameters =
         [
           (
-            PP.annotate [%here] @@ Identifier.pp matched_identifier,
+            PP.annotate [%here] @@ RocqIdentifier.pp matched_identifier,
             Some (PP.annotate [%here] @@ PP.string "recordi")
           )
         ]
       and result_type =
         (* recordt R -> NamedEnv Val (record_field_type R) *)
         let parameter_type =
-          PP.annotate [%here] @@ Coq.pp_application (PP.string "recordt") [ Identifier.pp matched_identifier ]
+          PP.annotate [%here] @@ Coq.pp_application (PP.string "recordt") [ RocqIdentifier.pp matched_identifier ]
         and return_type =
           PP.annotate [%here] @@ Coq.pp_application (PP.string "NamedEnv") [
               PP.string "Val";
-              PP.(surround parens) @@ Coq.pp_application (PP.string "record_field_type") [ Identifier.pp matched_identifier ]
+              PP.(surround parens) @@ Coq.pp_application (PP.string "record_field_type") [ RocqIdentifier.pp matched_identifier ]
             ]
         in
         Some (PP.annotate [%here] @@ Coq.pp_function_type [ parameter_type ] return_type)
@@ -873,7 +873,7 @@ let pp_record_unfold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.
             Types.Records.tag_pattern record_definition
           in
           let* expression =
-            let lambda_parameter = Nanosail.Ast.Identifier.mk "r"
+            let lambda_parameter = Identifier.mk "r"
             in
             let* lambda_body =
               let* bindings =
@@ -884,12 +884,12 @@ let pp_record_unfold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.
                   GC.return @@ PP.separate_horizontally ~separator:PP.space [
                       PP.string "►";
                       PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space [
-                      PP.(surround dquotes) @@ Identifier.pp field_identifier;
+                      PP.(surround dquotes) @@ RocqIdentifier.pp field_identifier;
                       PP.string "∷";
                       pp_field_type;
                       PP.string "↦";
-                      Identifier.pp @@ Identifier.record_field_projection_name record_definition.identifier field_identifier;
-                      Identifier.pp lambda_parameter
+                      RocqIdentifier.pp @@ RocqIdentifier.record_field_projection_name record_definition.identifier field_identifier;
+                      RocqIdentifier.pp lambda_parameter
                     ]
                   ]
                 in
@@ -899,7 +899,7 @@ let pp_record_unfold (record_definitions : Ast.TypeDef.Record.t list) : PP.t GC.
                                 string "env.nil";
                                 indent @@ vertical bindings ])
             in
-            GC.return @@ PP.annotate [%here] @@ Coq.pp_lambda (Identifier.pp lambda_parameter) lambda_body
+            GC.return @@ PP.annotate [%here] @@ Coq.pp_lambda (RocqIdentifier.pp lambda_parameter) lambda_body
           in
           GC.return (pattern, expression)
         in
@@ -979,10 +979,10 @@ let pp_typedefkit_instance () : PP.t GC.t =
 *)
 let pp_canonicals () : PP.t GC.t =
   let identifiers =
-    List.map ~f:Nanosail.Ast.Identifier.mk [ "typedeclkit"; "typedenotekit"; "typedefkit" ]
+    List.map ~f:Identifier.mk [ "typedeclkit"; "typedenotekit"; "typedefkit" ]
   in
   GC.generation_block [%here] "Canonicals" begin
-    GC.return @@ PP.vertical @@ List.map ~f:(Coq.pp_canonical <. Identifier.pp) identifiers
+    GC.return @@ PP.vertical @@ List.map ~f:(Coq.pp_canonical <. RocqIdentifier.pp) identifiers
   end
 
 
@@ -1081,7 +1081,7 @@ let pp_base_module
     List.map ~f:snd @@ Ast.TypeDef.variants type_definitions
   and record_definitions : Ast.TypeDef.Record.t list =
     List.map ~f:snd @@ Ast.TypeDef.records type_definitions
-  and alias_definitions : (Sail.sail_definition * (Nanosail.Ast.Identifier.t * (Nanosail.Ast.TypeQuantifier.t * Ast.Ty.t))) list =
+  and alias_definitions : (Sail.sail_definition * (Identifier.t * (Ast.TypeQuantifier.t * Ast.Ty.t))) list =
     Ast.TypeDef.aliases type_definitions
   in
   begin

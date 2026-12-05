@@ -14,11 +14,11 @@ let pp_sum_definition (sum_definition : Ast.TypeDef.Sum.t) : PP.t GC.t =
     in
     let comment =
       PP.vertical [
-        PP.format "union %s is represented by ty.sum:" (Nanosail.Ast.Identifier.to_string identifier);
+        PP.format "union %s is represented by ty.sum:" (Identifier.to_string identifier);
         PP.indent begin
           PP.vertical [
-            PP.format "%s corresponds to inl" (Nanosail.Ast.Identifier.to_string left.constructor_identifier);
-            PP.format "%s corresponds to inr" (Nanosail.Ast.Identifier.to_string right.constructor_identifier);
+            PP.format "%s corresponds to inl" (Identifier.to_string left.constructor_identifier);
+            PP.format "%s corresponds to inr" (Identifier.to_string right.constructor_identifier);
           ]
         end
       ]

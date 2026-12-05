@@ -70,13 +70,13 @@ let generate_program_prelude () : PP.t GC.t =
    (see Nanosail.Ast.TypeLevelParameters.specialised_functions) are unfolded and the decisions case-split first.
 *)
 let fundef_bindfree
-    ?(qualifier            : Nanosail.Ast.Identifier.t -> string option = fun _ -> None)
-    (specialised_functions : Nanosail.Ast.Identifier.t list                             ) : string
+    ?(qualifier            : Identifier.t -> string option = fun _ -> None)
+    (specialised_functions : Identifier.t list                             ) : string
   =
   let specialised =
     specialised_functions
-    |> List.map ~f:(fun (function_name : Nanosail.Ast.Identifier.t) ->
-        let identifier = Nanosail.Ast.Identifier.to_string @@ Nanosail.Ast.Identifier.add_prefix "fun_" function_name
+    |> List.map ~f:(fun (function_name : Identifier.t) ->
+        let identifier = Identifier.to_string @@ Identifier.add_prefix "fun_" function_name
         in
         match qualifier function_name with
         | Some library -> library ^ "." ^ identifier
@@ -107,8 +107,8 @@ let fundef_bindfree
    functions whose bodies decide a branch in Rocq (see Ast.Program).
 *)
 let pp_program_mixin_and_call_graph
-    ?(qualifier            : Nanosail.Ast.Identifier.t -> string option = fun _ -> None)
-    (specialised_functions : Nanosail.Ast.Identifier.t list                             ) : PP.t
+    ?(qualifier            : Identifier.t -> string option = fun _ -> None)
+    (specialised_functions : Identifier.t list                             ) : PP.t
   =
   let base_identifier = Configuration.(get base_name)
   in
@@ -239,7 +239,7 @@ let generate_files
       let describe (file : string) (definitions : (Sail.sail_definition * Ast.Fun.t) list) : PP.t =
         PP.vertical [
           PP.string file;
-          PP.indent @@ PP.vertical @@ List.map definitions ~f:(fun (_, (definition : Ast.Fun.t)) -> Identifier.pp definition.identifier)
+          PP.indent @@ PP.vertical @@ List.map definitions ~f:(fun (_, (definition : Ast.Fun.t)) -> RocqIdentifier.pp definition.identifier)
         ]
       in
       PP.vertical begin
@@ -253,8 +253,8 @@ let generate_files
     in
     GC.log [%here] Logging.info message
   in
-  let qualifier : Nanosail.Ast.Identifier.t -> string option =
-    Nanosail.Ast.Identifier.Map.find plan.libraries
+  let qualifier : Identifier.t -> string option =
+    Identifier.Map.find plan.libraries
   in
   let base_identifier         = Configuration.(get base_name)
   and declarations_identifier = declarations_module_name ()
