@@ -21,6 +21,12 @@ let tests =
     ConfigurationTests.test_suite;
     ConstantTypeConditionalsTests.test_suite;
     ParameterPatternsTests.test_suite;
+    AssertMessagesTests.test_suite;
+    ExcludedCallsTests.test_suite;
+    SolvedIndicesTests.test_suite;
+    ConstantConditionsTests.test_suite;
+    RuntimeWidthsTests.test_suite;
+    FunctionClausesTests.test_suite;
     BranchConstraintsTests.test_suite;
     UnionValueTests.test_suite;
     TopLevelValueScopeTests.test_suite;

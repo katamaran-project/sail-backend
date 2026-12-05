@@ -103,9 +103,57 @@ let test_demoted_parameter_type =
     end
 
 
+(*
+   The whole rewrite: the function f defined by source becomes one with the expected parameters and body,
+   as Sail prints them (the fresh names arg#N cannot be written in Sail source).
+*)
+let test_rewrite =
+  let prelude = [
+    {| default Order dec |};
+    {| union regidx = { Regidx : int } |};
+    {| struct pair = { first : int, second : int } |};
+  ]
+  in
+  let test (name : string) ~(signature : string) ~(source : string) ~(parameters : string) ~(body : string) =
+    name >:: fun _ -> Libsail.Parmap.toplevel_handler @@ fun () ->
+      let ast, env = RewriteTesting.type_check (prelude @ [ signature; source ])
+      in
+      let ast, _ = RewriteTesting.run_rewrites [ ("demote_parameter_patterns", ParameterPatterns.rewrite) ] ast env
+      in
+      assert_equal ~printer:Fn.id ~msg:"parameters" parameters (RewriteTesting.one_line @@ U.string_of_pat (RewriteTesting.parameters_of "f" ast));
+      assert_equal ~printer:Fn.id ~msg:"body" body (RewriteTesting.to_string (RewriteTesting.body_of "f" ast))
+  in
+  "rewrite" >::: [
+    test "plain parameters stay"
+      ~signature:{| val f : (int, int) -> int |}
+      ~source:   {| function f(x, y) = x |}
+      ~parameters:"(x, y)"
+      ~body:"x";
+
+    test "constructor pattern"
+      ~signature:{| val f : regidx -> int |}
+      ~source:   {| function f(Regidx(i)) = i |}
+      ~parameters:"arg#0"
+      ~body:"match arg#0 { Regidx(i) => i }";
+
+    test "struct pattern next to a plain parameter"
+      ~signature:{| val f : (pair, int) -> int |}
+      ~source:   {| function f(struct { first = a, second = _ }, y) = a |}
+      ~parameters:"(arg#0, y)"
+      ~body:"match arg#0 { struct pair { first = a, second = _ } => a }";
+
+    test "several patterns: the first is matched outermost"
+      ~signature:{| val f : (regidx, (int, int)) -> int |}
+      ~source:   {| function f(Regidx(i), (a, b)) = i |}
+      ~parameters:"(arg#0, arg#1)"
+      ~body:"match arg#0 { Regidx(i) => match arg#1 { (a, b) => i } }";
+  ]
+
+
 let test_suite =
   "parameter patterns" >::: [
     test_is_plain_parameter;
     test_demote_parameters;
     test_demoted_parameter_type;
+    test_rewrite;
   ]

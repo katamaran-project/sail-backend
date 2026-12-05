@@ -30,31 +30,11 @@ let prelude : string list = [
   {| enum color = { red, green, blue } |};
 ]
 
-(* Parses and type-checks the definitions, each given as source; the result is the AST and its environment *)
+(* The definitions with the prelude, type-checked (also used by other tests) *)
 let type_check (sources : string list) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t =
-  let definitions, _ =
-    List.fold (prelude @ sources) ~init:([], Libsail.Initial_check.initial_ctx) ~f:(fun (definitions, context) source ->
-        let definitions', context' = Libsail.Initial_check.defs_of_string Stdlib.__POS__ context source
-        in
-        (definitions @ definitions', context'))
-  in
-  let typed_definitions, env =
-    try Libsail.Type_check.check_defs Libsail.Type_check.initial_env definitions with
-    | Libsail.Type_error.Type_error (location, error) ->
-       assert_failure (Printf.sprintf "%s: %s" (Libsail.Reporting.loc_to_string location) (fst (Libsail.Type_error.string_of_type_error error)))
-  in
-  ({ Libsail.Ast_defs.defs = typed_definitions; comments = [] }, env)
+  RewriteTesting.type_check (prelude @ sources)
 
-let run_rewrites
-    (rewrites : R.rewrite_sequence           )
-    (ast      : Libsail.Type_check.typed_ast )
-    (env      : Libsail.Type_check.Env.t     ) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t
-  =
-  let effect_info = Libsail.Effects.infer_side_effects true ast
-  in
-  let _, ast, _, env = R.rewrite Libsail.Initial_check.initial_ctx effect_info env rewrites ast
-  in
-  (ast, env)
+let run_rewrites = RewriteTesting.run_rewrites
 
 (* The definitions after Sail's early_return rewrite, and optionally EarlyReturns.rewrite *)
 let rewritten ~(fold : bool) (sources : string list) : Libsail.Type_check.typed_ast =
@@ -69,58 +49,10 @@ let rewritten ~(fold : bool) (sources : string list) : Libsail.Type_check.typed_
   else
     ast
 
-let body_of (name : string) (ast : Libsail.Type_check.typed_ast) : Libsail.Type_check.tannot S.exp =
-  let bodies =
-    List.filter_map ast.defs ~f:(fun (S.DEF_aux (definition, _)) ->
-        match definition with
-        | DEF_fundef (FD_aux (FD_function (_, _, clauses), _)) -> begin
-            match clauses with
-            | [ FCL_aux (FCL_funcl (identifier, Pat_aux (Pat_exp (_, body), _)), _) ] when String.equal (U.string_of_id identifier) name -> Some body
-            | [ FCL_aux (FCL_funcl (_, Pat_aux (Pat_exp (_, _), _)), _) ]  -> None
-            | [ FCL_aux (FCL_funcl (_, Pat_aux (Pat_when (_, _, _), _)), _) ] -> None
-            | []                                                           -> None
-            | _ :: _ :: _                                                  -> None
-          end
-        | DEF_type _               -> None
-        | DEF_constraint _         -> None
-        | DEF_val _                -> None
-        | DEF_register _           -> None
-        | DEF_internal_mutrec _    -> None
-        | DEF_let (_, _)           -> None
-        | DEF_impl _               -> None
-        | DEF_mapdef _             -> None
-        | DEF_outcome (_, _)       -> None
-        | DEF_scattered _          -> None
-        | DEF_measure (_, _, _)    -> None
-        | DEF_loop_measures (_, _) -> None
-        | DEF_instantiation (_, _) -> None
-        | DEF_overload (_, _)      -> None
-        | DEF_fixity (_, _, _)     -> None
-        | DEF_default _            -> None
-        | DEF_pragma (_, _)        -> None)
-  in
-  match bodies with
-  | [ body ] -> body
-  | _        -> assert_failure (Printf.sprintf "no single function %s" name)
+let body_of = RewriteTesting.body_of
 
 (* The body as Sail prints it, without casts *)
-let to_string (body : 'a S.exp) : string =
-  let without_casts =
-    Rewriter.fold_exp
-      {
-        Rewriter.id_exp_alg with
-        e_typ   = (fun (_, S.E_aux (inner, _)) -> inner);
-        e_block = (fun statements ->
-                     match statements with
-                     | [ S.E_aux (single, _) ] -> single
-                     | []                      -> S.E_block statements
-                     | _ :: _ :: _             -> S.E_block statements);
-      }
-      body
-  in
-  String.split_on_chars ~on:[ ' '; '\n'; '\t' ] (U.string_of_exp without_casts)
-  |> List.filter ~f:(Fn.non String.is_empty)
-  |> String.concat ~sep:" "
+let to_string = RewriteTesting.to_string
 
 let calls_early_return (body : 'a S.exp) : bool =
   String.is_substring (U.string_of_exp body) ~substring:"early_return"

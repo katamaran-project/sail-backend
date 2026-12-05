@@ -16,6 +16,11 @@ $ make test
 * When running the tests, the verbosity level is set to quiet, thereby suppressing all logging.
   It is, however, possible to override this by setting the verbosity level explicitly using `VERBOSE`.
 * Some tests ask Sail's SMT solver (`BranchConstraintsTests.ml`, and the tests that type-check Sail code, such as `EarlyReturnsTests.ml`), so `z3` must be on `PATH`, as it is for Sail itself.
+* Each Sail-to-Sail rewrite in `sail_rewrites` has a test file of its own (`ConstantConditionsTests.ml`, `ExcludedCallsTests.ml`, ...).
+  `RewriteTesting.ml` holds what they share: a test gives Sail definitions as source, which are type-checked and rewritten,
+  and compares the body of a function `f`, as Sail prints it, with that of an expected function (`test_rewrite`) or with the original (`test_unchanged`).
+  Test both: what a rewrite changes, and what it must leave as it is.
+  A test that needs a configuration setting changes it with `RewriteTesting.with_setting`, which restores it afterwards.
 
 ## CHERIoT Loop
 
