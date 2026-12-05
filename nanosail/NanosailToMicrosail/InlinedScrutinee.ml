@@ -11,12 +11,12 @@
    A decoder written as a chain of such matches, one per encoding, each nested in the previous one's
    last case, puts every earlier let in the context of every later match, and coqc slows down a lot.
 
-   This module decides; Translation.of_statement makes the match with S as its scrutinee.
+   This module decides; NanosailToMicrosail.of_statement makes the match with S as its scrutinee.
 *)
 open ExtBase
 
-module Statement = Nanosail.Ast.Statement
-module Type      = Nanosail.Ast.Type
+module Statement = Ast.Statement
+module Type      = Ast.Type
 
 
 (* The variable a match matches on: x in match x { ... } *)

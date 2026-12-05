@@ -1,14 +1,14 @@
 open Base
 open OUnit2
 
-module Sizes      = Microsail.Translation.Sizes
+module Sizes      = Nanosail.NanosailToMicrosail.Sizes
 module Ast        = Nanosail.Ast
 module Identifier = Nanosail.Ast.Identifier
 module Numeric    = Nanosail.Ast.Numeric
 
 
 (*
-   Microsail.Translation.Sizes: what a size (a bitvector width, a vector length, ...) becomes before it is printed. inline
+   Nanosail.NanosailToMicrosail.Sizes: what a size (a bitvector width, a vector length, ...) becomes before it is printed. inline
    replaces numeric type abbreviations (type xlen : Int = 32) by their definitions; check decides which
    sizes Rocq cannot express inside a function definition. The pure printer Microsail.Rocq.Numeric.Expression.to_pp prints the result.
 *)
@@ -133,7 +133,7 @@ let test_check =
 let test_to_pp =
   let test (input : Numeric.Expression.t) ~(level : int) (expected : string) =
     expected >:: fun _ -> begin
-        assert_equal ~printer:Fn.id expected (PP.to_string @@ Microsail.Rocq.Numeric.Expression.to_pp ~level @@ Microsail.Translation.Vocabulary.numeric_expression input)
+        assert_equal ~printer:Fn.id expected (PP.to_string @@ Microsail.Rocq.Numeric.Expression.to_pp ~level @@ Nanosail.NanosailToMicrosail.Vocabulary.numeric_expression input)
       end
   in
   "to_pp" >::: [

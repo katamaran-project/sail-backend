@@ -1,11 +1,11 @@
 (*
    The muSail IR: what the translation from nanosail decides, before it is printed as Rocq.
 
-     nanosail ──Translation──▶ muSail IR ──Rocq──▶ .v files
+     nanosail ──NanosailToMicrosail──▶ muSail IR ──Rocq──▶ .v files
 
    It holds Katamaran's constructs: types (Ty), values (Val), expressions (Exp) and statements (Stm), and
    the module layer: functions (Fun), foreign functions (Foreign), registers (Reg), type definitions
-   (TypeDef, with their EqDec instances in EqDecPlan), all in one Program. Translation.of_program makes it;
+   (TypeDef, with their EqDec instances in EqDecPlan), all in one Program. NanosailToMicrosail.of_program makes it;
    the printer decides nothing about the program. See docs/logic-vs-printing.md, "Target architecture".
 *)
 

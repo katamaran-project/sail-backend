@@ -11,8 +11,8 @@
              stdio
              sail_katamaran_backend.common
              sail_katamaran_backend.sail_rewrites
-             sail_katamaran_backend.nanosail
-             sail_katamaran_backend.microsail)
+             sail_katamaran_backend.microsail
+             sail_katamaran_backend.nanosail)
   (embed_in_plugin_libraries            ; IMPORTANT: the order in which these libraries are mentioned matters
         ocaml_intrinsics_kernel
         sexplib0
@@ -24,8 +24,8 @@
         monads
         sail_katamaran_backend.common
         sail_katamaran_backend.sail_rewrites
-        sail_katamaran_backend.nanosail
-        sail_katamaran_backend.microsail))
+        sail_katamaran_backend.microsail
+        sail_katamaran_backend.nanosail))
 
 (install
   (section

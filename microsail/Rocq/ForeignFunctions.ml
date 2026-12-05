@@ -5,13 +5,13 @@
 
      val emod_int = pure {ocaml: "modulus", ..., _: "emod_int"} : (int, int) -> int
 
-   A call to an extern is translated in one of two ways (see Translation.of_call):
+   A call to an extern is translated in one of two ways (see NanosailToMicrosail.of_call):
 
    * If the extern corresponds to a muSail operation (a shift, a slice, bitvector subtraction,
      equality, ...), the call becomes that operation.
    * Otherwise, the extern is a foreign function: a constructor of FunX with the extern's
      signature, and the call a stm_foreign. Only the externs that are called this way get a
-     constructor (see Translation.foreign_functions and Translation.ForeignCalls).
+     constructor (see NanosailToMicrosail.foreign_functions and NanosailToMicrosail.ForeignCalls).
 
    Externs are recognised by their binding (see Nanosail.Ast.Extern.binding_key), not by their Sail name:
    models declare the same builtins under different names (a model may call Sail's sail_shiftleft
@@ -22,7 +22,7 @@
    memory unchanged; a monadic one may change it in any way. Its result is
 
    * given by a Rocq term (Semantics.Given): the configuration's (foreign-function-semantics),
-     or else the default for the extern's binding (see Translation.default_semantics);
+     or else the default for the extern's binding (see NanosailToMicrosail.default_semantics);
    * or else unconstrained: any value of the result type. A proof about a caller must then hold
      for every value the call may return, which is how undefined values are treated as well.
 

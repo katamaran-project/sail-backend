@@ -80,7 +80,7 @@ let pp_fun_inductive_type (declarations : Ast.Fun.declaration list) : PP.t GC.t 
    (ForeignProgress needs one); see pp_unconstrained_inhabitant.
 
    Then one constructor for each extern that a call was translated into a foreign call to
-   (foreign_functions, see Translation.foreign_functions), with the extern's signature; for example
+   (foreign_functions, see NanosailToMicrosail.foreign_functions), with the extern's signature; for example
 
      | popcount {kid__n : nat} : FunX [ "arg1" ∷ ty.bvec (kid__n) ] (ty.int)
 
@@ -157,7 +157,7 @@ let pp_hypothesis_support () : PP.t =
 (*
    The function declarations: declarations are those of the concrete instances of the functions (see
    Nanosail.Ast.Definition.Function.concrete_instances), foreign_functions the externs that the function bodies
-   call as foreign functions (see Translation.foreign_functions). needs_hypothesis_support says whether a
+   call as foreign functions (see NanosailToMicrosail.foreign_functions). needs_hypothesis_support says whether a
    function has a hypothesis or a specialised branch (see Nanosail.Ast.TypeLevelParameters.needs_hypothesis_support).
 *)
 let generate

@@ -1,31 +1,31 @@
 (*
    nanosail's kinds, type quantifiers, numeric expressions and constraints, sum sides and comparisons
-   as the muSail IR's own (see Ast.Kind, Ast.Numeric, ...). They mean the same; the IR keeps its own copy so
+   as the muSail IR's own (see Microsail.Ast.Kind, Microsail.Ast.Numeric, ...). They mean the same; the IR keeps its own copy so
    that the printer does not depend on nanosail. A constraint Rocq cannot express, such as a comparison
    of two types, becomes Unsupported.
 *)
 open ExtBase
 
 
-let kind (kind : Nanosail.Ast.Kind.t) : Ast.Kind.t =
+let kind (kind : Ast.Kind.t) : Microsail.Ast.Kind.t =
   match kind with
   | Type -> Type
   | Int  -> Int
   | Bool -> Bool
 
 
-let parameter ((identifier, parameter_kind) : Identifier.t * Nanosail.Ast.Kind.t) : Identifier.t * Ast.Kind.t =
+let parameter ((identifier, parameter_kind) : Identifier.t * Ast.Kind.t) : Identifier.t * Microsail.Ast.Kind.t =
   (identifier, kind parameter_kind)
 
 
-let type_quantifier (type_quantifier : Nanosail.Ast.TypeQuantifier.t) : Ast.TypeQuantifier.t =
-  let Nanosail.Ast.TypeQuantifier.TypeQuantifier items = type_quantifier
+let type_quantifier (type_quantifier : Ast.TypeQuantifier.t) : Microsail.Ast.TypeQuantifier.t =
+  let Ast.TypeQuantifier.TypeQuantifier items = type_quantifier
   in
   TypeQuantifier (List.map ~f:parameter items)
 
 
-let rec numeric_expression (expression : Nanosail.Ast.Numeric.Expression.t) : Ast.Numeric.Expression.t =
-  let binop (operator : Nanosail.Ast.Numeric.Expression.binop) : Ast.Numeric.Expression.binop =
+let rec numeric_expression (expression : Ast.Numeric.Expression.t) : Microsail.Ast.Numeric.Expression.t =
+  let binop (operator : Ast.Numeric.Expression.binop) : Microsail.Ast.Numeric.Expression.binop =
     match operator with
     | Add -> Add
     | Sub -> Sub
@@ -42,7 +42,7 @@ let rec numeric_expression (expression : Nanosail.Ast.Numeric.Expression.t) : As
   | Var identifier                          -> Var identifier
 
 
-let rec numeric_constraint (numeric_constraint' : Nanosail.Ast.Numeric.Constraint.t) : Ast.Numeric.Constraint.t =
+let rec numeric_constraint (numeric_constraint' : Ast.Numeric.Constraint.t) : Microsail.Ast.Numeric.Constraint.t =
   let expression = numeric_expression
   in
   match numeric_constraint' with
@@ -63,13 +63,13 @@ let rec numeric_constraint (numeric_constraint' : Nanosail.Ast.Numeric.Constrain
   | False                                                      -> False
 
 
-let sum_side (side : Nanosail.Ast.SumSide.t) : Ast.SumSide.t =
+let sum_side (side : Ast.SumSide.t) : Microsail.Ast.SumSide.t =
   match side with
   | Left  -> Left
   | Right -> Right
 
 
-let comparison (comparison : Nanosail.Ast.BinaryOperator.Comparison.t) : Ast.Comparison.t =
+let comparison (comparison : Ast.BinaryOperator.Comparison.t) : Microsail.Ast.Comparison.t =
   match comparison with
   | LessThanOrEqualTo    -> LessThanOrEqualTo
   | LessThan             -> LessThan
@@ -77,14 +77,14 @@ let comparison (comparison : Nanosail.Ast.BinaryOperator.Comparison.t) : Ast.Com
   | GreaterThan          -> GreaterThan
 
 
-let signedness (signedness : Nanosail.Ast.BinaryOperator.Signedness.t) : Ast.Signedness.t =
+let signedness (signedness : Ast.BinaryOperator.Signedness.t) : Microsail.Ast.Signedness.t =
   match signedness with
   | Signed   -> Signed
   | Unsigned -> Unsigned
 
 
 (* The signature as Rocq gets it: its parameters and hypotheses (which parameters Rocq infers is the translation's concern) *)
-let signature (signature : Nanosail.Ast.TypeLevelParameters.signature) : Ast.Fun.signature =
+let signature (signature : Ast.TypeLevelParameters.signature) : Microsail.Ast.Fun.signature =
   {
     parameters = List.map ~f:parameter signature.parameters;
     hypotheses = List.map ~f:numeric_constraint signature.hypotheses;

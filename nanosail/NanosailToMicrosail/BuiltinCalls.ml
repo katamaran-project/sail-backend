@@ -21,10 +21,10 @@
 *)
 open ExtBase
 
-module Expression          = Nanosail.Ast.Expression
-module Numeric             = Nanosail.Ast.Numeric
-module Type                = Nanosail.Ast.Type
-module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
+module Expression          = Ast.Expression
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
 
 
 (* muSail's unary operators that builtins become: exp_unop uop.not e *)

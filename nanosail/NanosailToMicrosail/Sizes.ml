@@ -5,15 +5,15 @@
 
    With inline-definitions-in-notations, the numeric type abbreviations it names are replaced by their
    definitions (inline); inside a function definition, a size Rocq cannot express is a hole (check).
-   Translation.decide_size decides with these; Rocq.Numeric prints the result.
+   NanosailToMicrosail.decide_size decides with these; Microsail.Rocq.Numeric prints the result.
 *)
 open ExtBase
 
-module Definition          = Nanosail.Ast.Definition
-module Numeric             = Nanosail.Ast.Numeric
-module Program             = Nanosail.Ast.Program
-module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
-module TypeQuantifier      = Nanosail.Ast.TypeQuantifier
+module Definition          = Ast.Definition
+module Numeric             = Ast.Numeric
+module Program             = Ast.Program
+module TypeLevelParameters = Ast.TypeLevelParameters
+module TypeQuantifier      = Ast.TypeQuantifier
 
 
 (*
@@ -107,7 +107,7 @@ let equal_problem (problem : problem) (problem' : problem) : bool =
    Whether Rocq can print the size, given the size variables in scope (bound: those of the enclosing
    function's signature; None outside function definitions, where every size can be printed).
 
-   - A size variable (kid__n) that the signature does not bind is unknown to Rocq. This happens when a size
+   - A size variable (kid__n) that the signature does not bind is unknown to Microsail.Rocq. This happens when a size
      depends on the value of a parameter (val f : forall 'n. (int('n), ...) with bits('n) in the body), which
      muSail types cannot express, and for Sail's existential variables. The first such variable is the problem.
    - A division or modulus of a size variable, as in Sail's bits(8 * ('p / 8)) for a 'p that its constraints

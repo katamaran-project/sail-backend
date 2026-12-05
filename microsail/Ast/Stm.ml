@@ -14,7 +14,7 @@ open ExtBase
 
 (*
    The callee of a call to a function of the program: its name and the size variables that the call passes
-   by name (see Translation.NamedSizeArguments):
+   by name (see NanosailToMicrosail.NamedSizeArguments):
 
      read                                  no named size arguments
      (read (kid__p := 16) (kid__n := 2))   two named size arguments
@@ -54,7 +54,7 @@ let equal_callee (callee : callee) (callee' : callee) : bool =
 
 (*
    A match matches on a statement, matched: a variable, stm_exp (exp_var "x"), or the statement that computes
-   the matched value (see Translation.InlinedScrutinee).
+   the matched value (see NanosailToMicrosail.InlinedScrutinee).
 *)
 type t =
   | Expression    of Exp.t                                                                 (* stm_exp e *)
@@ -62,7 +62,7 @@ type t =
   (* stm_foreign, of an extern that becomes a foreign function (see Nanosail.Ast.Extern) *)
   | ForeignCall   of { foreign_function : Identifier.t; arguments : Exp.t list }
   (*
-     An operator builtin called with the wrong number of arguments (see Translation.BuiltinCalls.WrongArgumentCount):
+     An operator builtin called with the wrong number of arguments (see NanosailToMicrosail.BuiltinCalls.WrongArgumentCount):
      a call to the builtin, with an annotation that it expects the given number of arguments
   *)
   | CallWithWrongArgumentCount of { callee : callee; arguments : Exp.t list; expected : int }
@@ -90,7 +90,7 @@ type t =
   | Unconstrained of Ty.t                                     (* stm_foreign (unconstrained σ) env.nil *)
   (*
      match PeanoNat.Nat.eq_dec kid__n 8 with left Heq_kid__n => <when_equal> | right _ => <otherwise> end:
-     Rocq decides an equality that Sail's flow typing knows (see Translation.Specialization); when_equal may cast
+     Rocq decides an equality that Sail's flow typing knows (see NanosailToMicrosail.Specialization); when_equal may cast
      with the proof Heq_kid__n (see Exp.Cast)
   *)
   | DecideEquality of { variable : Identifier.t; value : Z.t; when_equal : t; otherwise : t }

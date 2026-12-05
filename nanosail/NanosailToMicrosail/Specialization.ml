@@ -1,6 +1,6 @@
 (*
-   What a branch that Sail's flow typing specialises (Statement.Specialize) decides and casts in Rocq.
-   This module decides; Translation.of_specialization builds the decisions, lets and casts.
+   What a branch that Sail's flow typing specialises (Statement.Specialize) decides and casts in Microsail.Rocq.
+   This module decides; NanosailToMicrosail.of_specialization builds the decisions, lets and casts.
 
    In f(n : int('n), v : bits('n)) -> bits('n), the then-branch of if n == 8 is translated with 'n
    replaced by 8 (the body has type bits(8)). In Rocq, kid__n is a parameter of f, so the branch decides
@@ -15,9 +15,9 @@
 *)
 open ExtBase
 
-module Numeric             = Nanosail.Ast.Numeric
-module Type                = Nanosail.Ast.Type
-module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
 
 
 (*

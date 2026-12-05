@@ -284,7 +284,7 @@ let uninferable_parameters
    The uninferable parameters (see uninferable_parameters) that the result type mentions: 'p for read above,
    and 'a for internal_error : forall ('a : Type). (string, int, string) -> 'a.
    Rocq can only infer them from the type the context of a call expects. A call whose value is discarded
-   fixes no such type (Microsail.Translation.discards_ambiguous_type).
+   fixes no such type (NanosailToMicrosail.discards_ambiguous_type).
 *)
 let result_only_parameters
     (function_definition : Definition.Function.t)
@@ -316,7 +316,7 @@ let decided_in_rocq
 (*
    Whether the function's body decides a branch fact or equality in Rocq: a branch that Sail's flow typing
    specialises (Statement.Specialize) on a type-level parameter, such as 'n == 8 in the then-branch of
-   if n == 8 for a function f(n : int('n)) with 'n a parameter. Microsail.Translation
+   if n == 8 for a function f(n : int('n)) with 'n a parameter. NanosailToMicrosail
    makes it a match on PeanoNat.Nat.eq_dec (an equality) or sail_decide (a fact).
 *)
 let decides_in_rocq

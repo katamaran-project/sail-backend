@@ -1,16 +1,16 @@
 open Base
 open OUnit2
 
-module BuiltinCalls        = Microsail.Translation.BuiltinCalls
-module CompileTimeIntegers = Microsail.Translation.CompileTimeIntegers
-module CompileTimeStrings  = Microsail.Translation.CompileTimeStrings
+module BuiltinCalls        = Nanosail.NanosailToMicrosail.BuiltinCalls
+module CompileTimeIntegers = Nanosail.NanosailToMicrosail.CompileTimeIntegers
+module CompileTimeStrings  = Nanosail.NanosailToMicrosail.CompileTimeStrings
 module Expression          = Nanosail.Ast.Expression
 module Identifier          = Nanosail.Ast.Identifier
 module Type                = Nanosail.Ast.Type
 
 
 (*
-   Microsail.Translation.BuiltinCalls: what calls to Sail builtins become: sail_zeros, sail_ones, the extensions and truncate,
+   Nanosail.NanosailToMicrosail.BuiltinCalls: what calls to Sail builtins become: sail_zeros, sail_ones, the extensions and truncate,
    the operators (add_bits, not_bool, ...), the shifts, add_bits_int and sub_vec_int, the slices,
    bitvector_concat, make_the_value and sail_assert. In these tests,
 

@@ -1,7 +1,7 @@
 open Base
 open OUnit2
 
-module InlinedScrutinee = Microsail.Translation.InlinedScrutinee
+module InlinedScrutinee = Nanosail.NanosailToMicrosail.InlinedScrutinee
 module Statement        = Nanosail.Ast.Statement
 module Expression       = Nanosail.Ast.Expression
 module Type             = Nanosail.Ast.Type
@@ -9,7 +9,7 @@ module Identifier       = Nanosail.Ast.Identifier
 
 
 (*
-   Microsail.Translation.InlinedScrutinee.of_let: whether let x = S in match x { ... } is printed as match S { ... }.
+   Nanosail.NanosailToMicrosail.InlinedScrutinee.of_let: whether let x = S in match x { ... } is printed as match S { ... }.
    The tests use an enum
 
      enum color = { Red, Green }

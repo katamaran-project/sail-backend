@@ -1,15 +1,15 @@
 (*
    The signatures (see TypeLevelParameters.of_function) of a program's functions, computed at most once each.
    Computing a signature walks the function's whole body, and the printer needs it for the function's
-   declaration and definition, and for every call to it (Translation.named_size_arguments_of_program).
+   declaration and definition, and for every call to it (NanosailToMicrosail.named_size_arguments_of_program).
 
    A signature is computed when it is first needed: an output that prints no functions computes none.
 *)
 open ExtBase
 
-module Definition          = Nanosail.Ast.Definition
-module Program             = Nanosail.Ast.Program
-module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
+module Definition          = Ast.Definition
+module Program             = Ast.Program
+module TypeLevelParameters = Ast.TypeLevelParameters
 
 
 (*

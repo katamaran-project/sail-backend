@@ -49,7 +49,7 @@ let tests =
     CompileTimeStringsTests.test_suite;
     LinearNormalisationTests.test_suite;
     BuiltinCallsTests.test_suite;
-    MicrosailTranslationTests.test_suite;
+    NanosailToMicrosailTests.test_suite;
     RocqPrintingTests.test_suite;
     EqDecPlanTests.test_suite;
     ConcreteInstancesTests.test_suite;

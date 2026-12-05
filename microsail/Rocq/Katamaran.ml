@@ -8,7 +8,7 @@ end
 
 
 (*
-   The printer of a whole program in the muSail IR (see Translation.of_program): each method prints a part of it.
+   The printer of a whole program in the muSail IR (see NanosailToMicrosail.of_program): each method prints a part of it.
 *)
 class katamaran (program : Ast.Program.t) =
   object(self : 'self)

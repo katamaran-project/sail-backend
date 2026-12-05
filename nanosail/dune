@@ -12,6 +12,7 @@
  (flags (:standard -open Sail_katamaran_common))
  (libraries sail_katamaran_backend.common
             sail_katamaran_backend.sail_rewrites
+            sail_katamaran_backend.microsail
             base
             stdio
             libsail

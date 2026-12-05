@@ -12,7 +12,7 @@ let test_formatting =
   let test ast expected =
     expected >:: fun _ -> begin
         let document =
-          Microsail.Rocq.Numeric.Expression.pp_size @@ Microsail.Translation.decide_size ~inline_abbreviations:None ~bound:None ast
+          Microsail.Rocq.Numeric.Expression.pp_size @@ Nanosail.NanosailToMicrosail.decide_size ~inline_abbreviations:None ~bound:None ast
         in
         let document =
           Microsail.Rocq.GenerationContext.generate document

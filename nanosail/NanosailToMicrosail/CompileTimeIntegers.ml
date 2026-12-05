@@ -8,14 +8,14 @@
 
    Known are integer literals, + - * and negation over known values, local variables bound to a known
    value, and top-level values (let width = 32). This module evaluates, and decides what each binder
-   binds (of_let_binder, bind_unknown); Translation.of_statement keeps the scope at each call.
+   binds (of_let_binder, bind_unknown); NanosailToMicrosail.of_statement keeps the scope at each call.
 *)
 open ExtBase
 
-module Expression = Nanosail.Ast.Expression
-module Program    = Nanosail.Ast.Program
-module Statement  = Nanosail.Ast.Statement
-module Value      = Nanosail.Ast.Value
+module Expression = Ast.Expression
+module Program    = Ast.Program
+module Statement  = Ast.Statement
+module Value      = Ast.Value
 
 
 (*

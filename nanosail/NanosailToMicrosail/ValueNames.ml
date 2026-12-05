@@ -11,13 +11,13 @@
    and the value's definition gets the suffix _value (width_value).
    Values that share no name with a type keep their name.
 
-   This module decides, once per program; Rocq.ValueDefinitions prints the definitions
+   This module decides, once per program; Microsail.Rocq.ValueDefinitions prints the definitions
    and Expressions.pp_top_level_value the uses (exp_val ty.int width_value).
 *)
 open ExtBase
 
-module Definition = Nanosail.Ast.Definition
-module Program    = Nanosail.Ast.Program
+module Definition = Ast.Definition
+module Program    = Ast.Program
 
 
 (*

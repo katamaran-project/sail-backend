@@ -1,14 +1,14 @@
 open Base
 open OUnit2
 
-module CompileTimeStrings = Microsail.Translation.CompileTimeStrings
+module CompileTimeStrings = Nanosail.NanosailToMicrosail.CompileTimeStrings
 module Ast                = Nanosail.Ast
 module Expression         = Nanosail.Ast.Expression
 module Identifier         = Nanosail.Ast.Identifier
 
 
 (*
-   Microsail.Translation.CompileTimeStrings: the value of a string expression, if it is known at compile time. The
+   Nanosail.NanosailToMicrosail.CompileTimeStrings: the value of a string expression, if it is known at compile time. The
    top-level values in these tests are
 
      let unaligned = "unaligned access"

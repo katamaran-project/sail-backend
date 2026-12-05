@@ -1,6 +1,6 @@
 (*
-   How a bitvector expression (Expression.Bitvector) is built from its elements in Rocq.
-   This module decides; Translation.of_bitvector appends the chunks (Exp.BitvectorAppend).
+   How a bitvector expression (Expression.Bitvector) is built from its elements in Microsail.Rocq.
+   This module decides; NanosailToMicrosail.of_bitvector appends the chunks (Exp.BitvectorAppend).
 
    Bit literals (bitone, 0b1) are themselves bitvectors of one bit (see Function.expression_of_literal),
    so [0b1, [0b0, b], 0b1] is first flattened to the bits 1, 0, b, 1. Bits known at compile time are
@@ -11,7 +11,7 @@
 *)
 open ExtBase
 
-module Expression = Nanosail.Ast.Expression
+module Expression = Ast.Expression
 
 
 type chunk =

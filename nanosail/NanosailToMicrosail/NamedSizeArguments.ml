@@ -1,7 +1,7 @@
 (*
    The size variables a call passes by name, with their sizes.
-   This module decides them; Translation decides their sizes (see Ast.Stm.named_size_argument)
-   and Rocq.FunctionCalls.pp_callee prints them.
+   This module decides them; Translation decides their sizes (see Microsail.Ast.Stm.named_size_argument)
+   and Microsail.Rocq.FunctionCalls.pp_callee prints them.
 
    A size variable that is a parameter of the callee only because its constraints relate it to the types
    (see TypeLevelParameters.of_signature) cannot be inferred by Rocq; it is passed by name, from the
@@ -26,11 +26,11 @@
 *)
 open ExtBase
 
-module Definition          = Nanosail.Ast.Definition
-module Expression          = Nanosail.Ast.Expression
-module Numeric             = Nanosail.Ast.Numeric
-module Type                = Nanosail.Ast.Type
-module TypeLevelParameters = Nanosail.Ast.TypeLevelParameters
+module Definition          = Ast.Definition
+module Expression          = Ast.Expression
+module Numeric             = Ast.Numeric
+module Type                = Ast.Type
+module TypeLevelParameters = Ast.TypeLevelParameters
 
 
 (*
@@ -237,7 +237,7 @@ let size_of
 (*
    The size variables of a call of function_definition (whose signature is signature) to the arguments that
    it passes by name, in the order of the signature. bound holds the size variables in scope at the call
-   (None: none); a size over other size variables is left to Rocq.
+   (None: none); a size over other size variables is left to Microsail.Rocq.
 
    A size variable that only the result type mentions is passed only at a constant size.
    Rocq checks the size against the type the context expects, and a size over the caller's

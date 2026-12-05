@@ -11,7 +11,7 @@
      Variant { identifier = U; type_quantifier = 'n : Int; constructors = [ A, [ Bitvector (Size n) ]; B, [ Int; Bool ] ] }
 
    The size of a type in a type definition is decided outside any function: nothing is a hole for being
-   unbound (see Translation.decide_size).
+   unbound (see NanosailToMicrosail.decide_size).
 *)
 open ExtBase
 

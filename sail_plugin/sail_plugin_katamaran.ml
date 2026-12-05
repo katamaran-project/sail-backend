@@ -71,7 +71,7 @@ let katamaran_target
       let musail : Microsail.Ast.Program.t =
         let inline_abbreviations = Sail_katamaran_common.Configuration.(get inline_definitions_in_notations)
         in
-        Microsail.Translation.of_program ~inline_abbreviations translation
+        Nanosail.NanosailToMicrosail.of_program ~inline_abbreviations translation
       in
       Microsail.Templates.process musail;
       Stdio.print_endline "Done with translation from nanoSail to muSail"

@@ -3,16 +3,16 @@ open OUnit2
 
 module Exp         = Microsail.Ast.Exp
 module Stm         = Microsail.Ast.Stm
-module Translation = Microsail.Translation
+module Translation = Nanosail.NanosailToMicrosail
 module Ast         = Nanosail.Ast
 module Expression  = Nanosail.Ast.Expression
 module Identifier  = Nanosail.Ast.Identifier
-module ValueNames  = Microsail.Translation.ValueNames
+module ValueNames  = Nanosail.NanosailToMicrosail.ValueNames
 module Statement   = Nanosail.Ast.Statement
 
 
 (*
-   Microsail.Translation: what nanosail expressions and statements become in the muSail IR. In these tests,
+   Nanosail.NanosailToMicrosail: what nanosail expressions and statements become in the muSail IR. In these tests,
    the program has
 
      type width : Int = 32      and   let width = 64     so the value width is named width_value in Rocq
@@ -427,7 +427,7 @@ let test_builtins =
 
 (*
    A branch that Sail's flow typing specialises on 'n == 8, with v : bits('n) rebound and a result of type
-   bits('n): the translation decides it (see Microsail.Translation.Specialization) with the size variables that the function
+   bits('n): the translation decides it (see Nanosail.NanosailToMicrosail.Specialization) with the size variables that the function
    binds, from the context, and builds the decisions, lets and casts.
 *)
 let test_specialize =
@@ -723,7 +723,7 @@ let test_module_layer =
   ]
 
 let test_suite =
-  "Microsail.Translation" >::: [
+  "NanosailToMicrosail" >::: [
     test_values;
     test_variables;
     test_operations;

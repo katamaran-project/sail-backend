@@ -10,16 +10,16 @@ open ExtBase
 
 
 (* The muSail IR that the translation builds *)
-module Ty        = Ast.Ty
-module Val       = Ast.Val
-module Exp       = Ast.Exp
-module Stm       = Ast.Stm
-module Fun       = Ast.Fun
-module Foreign   = Ast.Foreign
-module Reg       = Ast.Reg
-module TypeDef   = Ast.TypeDef
-module EqDecPlan = Ast.EqDecPlan
-module Program   = Ast.Program
+module Ty        = Microsail.Ast.Ty
+module Val       = Microsail.Ast.Val
+module Exp       = Microsail.Ast.Exp
+module Stm       = Microsail.Ast.Stm
+module Fun       = Microsail.Ast.Fun
+module Foreign   = Microsail.Ast.Foreign
+module Reg       = Microsail.Ast.Reg
+module TypeDef   = Microsail.Ast.TypeDef
+module EqDecPlan = Microsail.Ast.EqDecPlan
+module Program   = Microsail.Ast.Program
 
 (* The modules that decide for the translation, exported for the unit tests *)
 module Bitvector           = Bitvector
@@ -41,7 +41,7 @@ type context = {
   (* the Rocq names of the top-level values (see ValueNames) *)
   value_names      : ValueNames.t;
   (*
-     The parameters of a union that is a width family (see Nanosail.Ast.TypeFamily), [] for any other union.
+     The parameters of a union that is a width family (see Ast.TypeFamily), [] for any other union.
      Error if the program defines the union more than once.
   *)
   union_parameters : Identifier.t -> (Identifier.t list, string) Result.t;
@@ -49,21 +49,21 @@ type context = {
   record_parameters : Identifier.t -> (Identifier.t list, string) Result.t;
   (*
      Whether the function's result type mentions a type variable that its parameter types do not (see
-     Nanosail.Ast.TypeLevelParameters.result_only_parameters). Error if the program defines the function more than once.
+     Ast.TypeLevelParameters.result_only_parameters). Error if the program defines the function more than once.
   *)
   result_type_is_ambiguous : Identifier.t -> (bool, string) Result.t;
   (* the program's top-level integer values (see CompileTimeIntegers) *)
   top_level_integers : CompileTimeIntegers.top_level;
   (* the program's top-level string values (see CompileTimeStrings) *)
   top_level_strings : CompileTimeStrings.top_level;
-  (* the program's externs that can become foreign functions (see Nanosail.Ast.Extern) *)
-  externs : Nanosail.Ast.Extern.table;
+  (* the program's externs that can become foreign functions (see Ast.Extern) *)
+  externs : Ast.Extern.table;
   (*
      The size variables that a call to the function passes by name (see NamedSizeArguments), given the
      type-level variables that the signature of the calling function binds; [] for a function without a
      definition. Error if the program defines the function more than once.
   *)
-  named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Nanosail.Ast.Expression.t list -> (NamedSizeArguments.t list, string) Result.t;
+  named_size_arguments : bound:Identifier.Set.t option -> Identifier.t -> Ast.Expression.t list -> (NamedSizeArguments.t list, string) Result.t;
   (* the type-level variables that the signature of the function being translated binds; None outside a function *)
   bound_type_level_identifiers : Identifier.Set.t option;
   (* the numeric type abbreviations to inline into sizes (see Sizes.inline); None if they are not inlined *)
@@ -101,34 +101,34 @@ let unique_definition
 *)
 let context_of_program
     ~(inline_abbreviations : bool         )
-    (program               : Nanosail.Ast.Program.t) : context
+    (program               : Ast.Program.t) : context
   =
   let select selector =
-    Nanosail.Ast.Definition.Select.(select (without_sail_definition selector) program.definitions)
+    Ast.Definition.Select.(select (without_sail_definition selector) program.definitions)
   in
-  let variants : Nanosail.Ast.Definition.Type.Variant.t list Identifier.Map.t =
-    group_by_name (fun (definition : Nanosail.Ast.Definition.Type.Variant.t) -> definition.identifier) @@ select Nanosail.Ast.Definition.Select.(type_definition of_variant)
-  and records : Nanosail.Ast.Definition.Type.Record.t list Identifier.Map.t =
-    group_by_name (fun (definition : Nanosail.Ast.Definition.Type.Record.t) -> definition.identifier) @@ select Nanosail.Ast.Definition.Select.(type_definition of_record)
-  and functions : Nanosail.Ast.Definition.Function.t list Identifier.Map.t =
-    group_by_name (fun (definition : Nanosail.Ast.Definition.Function.t) -> definition.function_name) @@ select Nanosail.Ast.Definition.Select.function_definition
+  let variants : Ast.Definition.Type.Variant.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Type.Variant.t) -> definition.identifier) @@ select Ast.Definition.Select.(type_definition of_variant)
+  and records : Ast.Definition.Type.Record.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Type.Record.t) -> definition.identifier) @@ select Ast.Definition.Select.(type_definition of_record)
+  and functions : Ast.Definition.Function.t list Identifier.Map.t =
+    group_by_name (fun (definition : Ast.Definition.Function.t) -> definition.function_name) @@ select Ast.Definition.Select.function_definition
   and signatures : Signatures.t =
     Signatures.of_program program
   in
   let family_parameters (type definition)
       (definitions     : definition list Identifier.Map.t)
-      (type_quantifier : definition -> Nanosail.Ast.TypeQuantifier.t)
+      (type_quantifier : definition -> Ast.TypeQuantifier.t)
       (identifier      : Identifier.t            ) : (Identifier.t list, string) Result.t
     =
     match unique_definition definitions identifier with
-    | Ok (Some definition) -> Ok (Nanosail.Ast.TypeFamily.parameters @@ type_quantifier definition)
+    | Ok (Some definition) -> Ok (Ast.TypeFamily.parameters @@ type_quantifier definition)
     | Ok None              -> Ok []
     | Error message        -> Error message
   in
   let named_size_arguments
       ~(bound     : Identifier.Set.t option)
       (identifier : Identifier.t         )
-      (arguments  : Nanosail.Ast.Expression.t list) : (NamedSizeArguments.t list, string) Result.t
+      (arguments  : Ast.Expression.t list) : (NamedSizeArguments.t list, string) Result.t
     =
     match unique_definition functions identifier with
     | Ok (Some definition) -> Ok (NamedSizeArguments.of_call definition (Signatures.find signatures definition) arguments ~bound)
@@ -140,7 +140,7 @@ let context_of_program
     | Ok (Some definition) -> begin
         let signature = Signatures.find signatures definition
         in
-        Ok (not (List.is_empty (Nanosail.Ast.TypeLevelParameters.result_only_parameters definition signature)))
+        Ok (not (List.is_empty (Ast.TypeLevelParameters.result_only_parameters definition signature)))
       end
     | Ok None              -> Ok false
     | Error message        -> Error message
@@ -150,12 +150,12 @@ let context_of_program
   in
   {
     value_names                  = ValueNames.of_program program;
-    union_parameters             = family_parameters variants (fun (definition : Nanosail.Ast.Definition.Type.Variant.t) -> definition.type_quantifier);
-    record_parameters            = family_parameters records  (fun (definition : Nanosail.Ast.Definition.Type.Record.t ) -> definition.type_quantifier);
+    union_parameters             = family_parameters variants (fun (definition : Ast.Definition.Type.Variant.t) -> definition.type_quantifier);
+    record_parameters            = family_parameters records  (fun (definition : Ast.Definition.Type.Record.t ) -> definition.type_quantifier);
     result_type_is_ambiguous;
     top_level_integers           = CompileTimeIntegers.top_level_of_program program;
     top_level_strings            = CompileTimeStrings.top_level_of_program program;
-    externs                      = Nanosail.Ast.Extern.table_of_program program;
+    externs                      = Ast.Extern.table_of_program program;
     named_size_arguments;
     bound_type_level_identifiers = None;
     inline_abbreviations         = if inline_abbreviations then Some numeric_abbreviations else None;
@@ -173,9 +173,9 @@ let context_of_program
 let decide_size
     ~(inline_abbreviations : Sizes.abbreviations option)
     ~(bound                : Identifier.Set.t option        )
-    (size                  : Nanosail.Ast.Numeric.Expression.t       ) : Ty.size
+    (size                  : Ast.Numeric.Expression.t       ) : Ty.size
   =
-  let inlined : (Nanosail.Ast.Numeric.Expression.t, string) Result.t =
+  let inlined : (Ast.Numeric.Expression.t, string) Result.t =
     match inline_abbreviations with
     | None               -> Ok size
     | Some abbreviations -> begin
@@ -205,16 +205,16 @@ let decide_size
    simplified first, so that Rocq sees the width Sail means: bits(8 * 'n / 8) must be ty.bvec n, since
    (8 * n) / 8 is not convertible to n for a variable n.
 *)
-let of_size ~(context : context) ~(simplify : bool) (size : Nanosail.Ast.Numeric.Expression.t) : Ty.size =
+let of_size ~(context : context) ~(simplify : bool) (size : Ast.Numeric.Expression.t) : Ty.size =
   let size =
-    if simplify then Nanosail.Ast.Numeric.Expression.simplify size else size
+    if simplify then Ast.Numeric.Expression.simplify size else size
   in
   decide_size ~inline_abbreviations:context.inline_abbreviations ~bound:context.bound_type_level_identifiers size
 
 
 (* A type: muSail's types are coarser than Sail's (a range is an int) and know only pairs and tuples of three or more *)
-let rec of_type ~(context : context) (typ : Nanosail.Ast.Type.t) : Ty.t =
-  let translate (typ : Nanosail.Ast.Type.t) : Ty.t =
+let rec of_type ~(context : context) (typ : Ast.Type.t) : Ty.t =
+  let translate (typ : Ast.Type.t) : Ty.t =
     of_type ~context typ
   in
   match typ with
@@ -229,11 +229,11 @@ let rec of_type ~(context : context) (typ : Nanosail.Ast.Type.t) : Ty.t =
   | Enum identifier                                         -> Enum identifier
   | Record identifier                                       -> Record { identifier; index = None }
   | Variant identifier                                      -> Union { identifier; index = None }
-  (* a width family (see Nanosail.Ast.TypeFamily) *)
+  (* a width family (see Ast.TypeFamily) *)
   | Application (Record identifier, [ NumericExpression index ]) -> Record { identifier; index = Some (of_size ~context ~simplify:true index) }
   | Application (Variant identifier, [ NumericExpression index ]) -> Union { identifier; index = Some (of_size ~context ~simplify:true index) }
   | Application (constructor, arguments) -> begin
-      let of_argument (argument : Nanosail.Ast.TypeArgument.t) : Ty.argument =
+      let of_argument (argument : Ast.TypeArgument.t) : Ty.argument =
         match argument with
         | Type typ                     -> Type (translate typ)
         | NumericExpression expression -> Numeric (of_size ~context ~simplify:false expression)
@@ -254,7 +254,7 @@ let rec of_type ~(context : context) (typ : Nanosail.Ast.Type.t) : Ty.t =
   | Function _                                              -> Hole
 
 
-let binary_operator (operator : Nanosail.Ast.BinaryOperator.t) : Exp.binary_operator =
+let binary_operator (operator : Ast.BinaryOperator.t) : Exp.binary_operator =
   match operator with
   | Plus                                  -> Plus
   | Minus                                 -> Minus
@@ -271,7 +271,7 @@ let binary_operator (operator : Nanosail.Ast.BinaryOperator.t) : Exp.binary_oper
 
 
 (* A value as Katamaran's Val σ (see Val) *)
-let rec val_of_value (value : Nanosail.Ast.Value.t) : Val.t =
+let rec val_of_value (value : Ast.Value.t) : Val.t =
   match value with
   | Unit                                                       -> Unit
   | Bool value                                                 -> Bool value
@@ -290,9 +290,9 @@ let rec val_of_value (value : Nanosail.Ast.Value.t) : Val.t =
    A value: the literals of muSail (exp_true, exp_int 4%Z, ...), or exp_val with the value's type for the
    others. A bitvector value cannot occur (a bitvector literal is an Expression.Bitvector): a hole.
 *)
-let of_value ~(context : context) (value : Nanosail.Ast.Value.t) : Exp.t =
-  let with_type (value : Nanosail.Ast.Value.t) : Exp.t =
-    Value { typ = of_type ~context @@ Nanosail.Ast.Value.type_of_value value; value = val_of_value value }
+let of_value ~(context : context) (value : Ast.Value.t) : Exp.t =
+  let with_type (value : Ast.Value.t) : Exp.t =
+    Value { typ = of_type ~context @@ Ast.Value.type_of_value value; value = val_of_value value }
   in
   match value with
   | Bool value   -> Bool value
@@ -308,8 +308,8 @@ let of_value ~(context : context) (value : Nanosail.Ast.Value.t) : Exp.t =
   | Sum _        -> with_type value
 
 
-let rec of_expression ~(context : context) (expression : Nanosail.Ast.Expression.t) : Exp.t =
-  let translate (expression : Nanosail.Ast.Expression.t) : Exp.t =
+let rec of_expression ~(context : context) (expression : Ast.Expression.t) : Exp.t =
+  let translate (expression : Ast.Expression.t) : Exp.t =
     of_expression ~context expression
   in
   match expression with
@@ -332,9 +332,9 @@ let rec of_expression ~(context : context) (expression : Nanosail.Ast.Expression
       match context.union_parameters type_identifier with
       | Error message   -> Failure message
       | Ok parameters   -> begin
-          (* the fields as one value (see Nanosail.Ast.ConstructorFields): tt, x, the pair of x and y, or the tuple of x, y, ... *)
+          (* the fields as one value (see Ast.ConstructorFields): tt, x, the pair of x and y, or the tuple of x, y, ... *)
           let field : Exp.t =
-            match Ast.ConstructorFields.of_fields fields with
+            match Microsail.Ast.ConstructorFields.of_fields fields with
             | NoField     -> Unit
             | OneField x  -> translate x
             | Pair (x, y) -> BinaryOperation { operator = Pair; left = translate x; right = translate y }
@@ -371,7 +371,7 @@ and bitvector_literal (bits : bool list) : Exp.t =
    Concatenation is bop.bvapp, whose first operand holds the least significant bits (see
    Exp.BitvectorAppend), so the chunks are appended from the least significant one.
 *)
-and of_bitvector ~(context : context) (elements : Nanosail.Ast.Expression.t list) : Exp.t =
+and of_bitvector ~(context : context) (elements : Ast.Expression.t list) : Exp.t =
   match Bitvector.of_elements elements with
   | Literal bits         -> bitvector_literal bits
   | Concatenation chunks -> begin
@@ -397,12 +397,12 @@ and of_bitvector ~(context : context) (elements : Nanosail.Ast.Expression.t list
 
 (*
    A call that is a call, not an operation: a foreign call if the function is an extern that can be a
-   foreign function (see Nanosail.Ast.Extern), a stm_call with the callee's named size arguments otherwise.
+   foreign function (see Ast.Extern), a stm_call with the callee's named size arguments otherwise.
 *)
-let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arguments : Nanosail.Ast.Expression.t list) : Stm.t =
+let of_plain_call ~(context : context) (function_identifier : Identifier.t) (arguments : Ast.Expression.t list) : Stm.t =
   let translated_arguments = List.map arguments ~f:(of_expression ~context)
   in
-  match Nanosail.Ast.Extern.find context.externs function_identifier with
+  match Ast.Extern.find context.externs function_identifier with
   | Some extern -> ForeignCall { foreign_function = extern.identifier; arguments = translated_arguments }
   | None        -> begin
       match context.named_size_arguments ~bound:context.bound_type_level_identifiers function_identifier arguments with
@@ -450,11 +450,11 @@ let builtin_binary_operator (operator : BuiltinCalls.binary_operator) : Exp.bina
      sail_shiftleft(v, 3)          is   exp_binop bop.shiftl v [bv 2 3]
      bitvector_concat(x, y)        is   exp_binop (bop.bvapp _ <width of y> <width of x>) y x
 *)
-let of_builtin ~(context : context) (arguments : Nanosail.Ast.Expression.t list) (builtin : BuiltinCalls.t) : Stm.t =
-  let translate (expression : Nanosail.Ast.Expression.t) : Exp.t =
+let of_builtin ~(context : context) (arguments : Ast.Expression.t list) (builtin : BuiltinCalls.t) : Stm.t =
+  let translate (expression : Ast.Expression.t) : Exp.t =
     of_expression ~context expression
   in
-  let unary (operator : Exp.unary_operator) (operand : Nanosail.Ast.Expression.t) : Stm.t =
+  let unary (operator : Exp.unary_operator) (operand : Ast.Expression.t) : Stm.t =
     Expression (UnaryOperation { operator; operand = translate operand })
   and binary (operator : Exp.binary_operator) (left : Exp.t) (right : Exp.t) : Stm.t =
     Expression (BinaryOperation { operator; left; right })
@@ -531,11 +531,11 @@ let of_call
     ~(context            : context                      )
     ~(scope              : CompileTimeIntegers.scope)
     (function_identifier : Identifier.t                 )
-    (arguments           : Nanosail.Ast.Expression.t list        ) : Stm.t
+    (arguments           : Ast.Expression.t list        ) : Stm.t
   =
-  let known_integer (expression : Nanosail.Ast.Expression.t) : Z.t option =
+  let known_integer (expression : Ast.Expression.t) : Z.t option =
     CompileTimeIntegers.of_expression ~scope ~top_level:context.top_level_integers expression
-  and known_string (expression : Nanosail.Ast.Expression.t) : string option =
+  and known_string (expression : Ast.Expression.t) : string option =
     CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
   in
   match ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
@@ -551,7 +551,7 @@ let of_call
 
      internal_error(__FILE__, __LINE__, "..." ^ BitStr(s)); ...
 *)
-let rec discards_ambiguous_type ~(context : context) (statement : Nanosail.Ast.Statement.t) : (bool, string) Result.t =
+let rec discards_ambiguous_type ~(context : context) (statement : Ast.Statement.t) : (bool, string) Result.t =
   match statement with
   | Located (_, inner)              -> discards_ambiguous_type ~context inner
   | Let { body_statement; _ }       -> discards_ambiguous_type ~context body_statement
@@ -588,7 +588,7 @@ let rec discards_ambiguous_type ~(context : context) (statement : Nanosail.Ast.S
 *)
 let of_specialization
     ~(context        : context              )
-    ~(result_type    : Nanosail.Ast.Type.t           )
+    ~(result_type    : Ast.Type.t           )
     (specialization  : Specialization.t )
     (body            : Stm.t                ) : Stm.t
   =
@@ -628,9 +628,9 @@ let of_specialization
 let rec of_statement
     ~(context   : context                         )
     ~(scope     : CompileTimeIntegers.scope   )
-    (statement  : Nanosail.Ast.Statement.t                 ) : Stm.t
+    (statement  : Ast.Statement.t                 ) : Stm.t
   =
-  let translate ?(scope : CompileTimeIntegers.scope = scope) (statement : Nanosail.Ast.Statement.t) : Stm.t =
+  let translate ?(scope : CompileTimeIntegers.scope = scope) (statement : Ast.Statement.t) : Stm.t =
     of_statement ~context ~scope statement
   in
   match statement with
@@ -681,7 +681,7 @@ let rec of_statement
   | Fail (typ, message) -> Fail { typ = of_type ~context typ; message }
   | Unconstrained typ -> Unconstrained (of_type ~context typ)
   | Specialize { equalities; facts; rebinds; result_type; body } -> begin
-      (* a size variable is decided in Rocq only if it is a parameter of the function (see Nanosail.Ast.TypeLevelParameters) *)
+      (* a size variable is decided in Rocq only if it is a parameter of the function (see Ast.TypeLevelParameters) *)
       let is_parameter (identifier : Identifier.t) : bool =
         match context.bound_type_level_identifiers with
         | None       -> false
@@ -703,9 +703,9 @@ and of_match
     ~(context       : context                      )
     ~(scope         : CompileTimeIntegers.scope)
     ~(matched       : Stm.t option                 )
-    (match_pattern  : Nanosail.Ast.Statement.match_pattern  ) : Stm.t
+    (match_pattern  : Ast.Statement.match_pattern  ) : Stm.t
   =
-  let translate ?(binders : Identifier.t list = []) (statement : Nanosail.Ast.Statement.t) : Stm.t =
+  let translate ?(binders : Identifier.t list = []) (statement : Ast.Statement.t) : Stm.t =
     of_statement ~context ~scope:(CompileTimeIntegers.bind_unknown scope binders) statement
   in
   let matched : Stm.t =
@@ -762,7 +762,7 @@ and of_match
 *)
 let of_function_declaration
     ~(context            : context                  )
-    (function_definition : Nanosail.Ast.Definition.Function.t) : Fun.declaration
+    (function_definition : Ast.Definition.Function.t) : Fun.declaration
   =
   {
     identifier  = function_definition.function_name;
@@ -775,7 +775,7 @@ let of_function_declaration
 (* The context inside the function: with the size variables of its signature bound *)
 let inside_function
     ~(context            : context                  )
-    (function_definition : Nanosail.Ast.Definition.Function.t) : context
+    (function_definition : Ast.Definition.Function.t) : context
   =
   let signature = Signatures.find context.signatures function_definition
   in
@@ -783,14 +783,14 @@ let inside_function
 
 
 (*
-   One concrete instance of a function (see Nanosail.Ast.Definition.Function.concrete_instances) with its type
+   One concrete instance of a function (see Ast.Definition.Function.concrete_instances) with its type
    constraint, if it has one; sail_definition is the Sail definition of the function.
 *)
 let of_function_instance
     ~(context         : context                                                               )
     ~(sail_definition : Sail.sail_definition                                                  )
-    (instance         : Nanosail.Ast.Definition.Function.t                                             )
-    (type_constraint  : (Sail.sail_definition * Nanosail.Ast.Definition.TopLevelTypeConstraint.t) option) : Fun.definition
+    (instance         : Ast.Definition.Function.t                                             )
+    (type_constraint  : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) option) : Fun.definition
   =
   let context = inside_function ~context instance
   in
@@ -800,8 +800,8 @@ let of_function_instance
     originals   = List.append (Option.to_list @@ Option.map type_constraint ~f:fst) [ sail_definition ];
     ast_dump    = lazy begin
         List.append
-          (Option.to_list @@ Option.map type_constraint ~f:(fun (_, constraint_) -> ("Top Level Type Constraint", Nanosail.Ast.Definition.TopLevelTypeConstraint.to_fexpr constraint_)))
-          [ ("AST", Nanosail.Ast.Definition.Function.to_fexpr instance) ]
+          (Option.to_list @@ Option.map type_constraint ~f:(fun (_, constraint_) -> ("Top Level Type Constraint", Ast.Definition.TopLevelTypeConstraint.to_fexpr constraint_)))
+          [ ("AST", Ast.Definition.Function.to_fexpr instance) ]
       end;
   }
 
@@ -812,18 +812,18 @@ let of_function_instance
 *)
 let of_function
     ~(context                               : context                                                             )
-    ~(top_level_type_constraint_definitions : (Sail.sail_definition * Nanosail.Ast.Definition.TopLevelTypeConstraint.t) list)
-    ((sail_definition, function_definition) : Sail.sail_definition * Nanosail.Ast.Definition.Function.t                     ) : Fun.t
+    ~(top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list)
+    ((sail_definition, function_definition) : Sail.sail_definition * Ast.Definition.Function.t                     ) : Fun.t
   =
   let type_constraint =
-    Nanosail.Ast.Definition.TopLevelTypeConstraint.find_for_function function_definition.function_name top_level_type_constraint_definitions
+    Ast.Definition.TopLevelTypeConstraint.find_for_function function_definition.function_name top_level_type_constraint_definitions
   in
   {
     identifier = function_definition.function_name;
     original   = sail_definition;
     instances  =
       List.map
-        (Nanosail.Ast.Definition.TopLevelTypeConstraint.for_concrete_instances function_definition type_constraint)
+        (Ast.Definition.TopLevelTypeConstraint.for_concrete_instances function_definition type_constraint)
         ~f:(fun (instance, type_constraint) -> of_function_instance ~context ~sail_definition instance type_constraint);
   }
 
@@ -831,29 +831,29 @@ let of_function
 (* The declarations of the concrete instances of the functions, outside any function (the Fun constructors) *)
 let function_declarations
     ~(context             : context                       )
-    (function_definitions : Nanosail.Ast.Definition.Function.t list) : Fun.declaration list
+    (function_definitions : Ast.Definition.Function.t list) : Fun.declaration list
   =
-  List.map ~f:(of_function_declaration ~context) @@ List.concat_map function_definitions ~f:Nanosail.Ast.Definition.Function.concrete_instances
+  List.map ~f:(of_function_declaration ~context) @@ List.concat_map function_definitions ~f:Ast.Definition.Function.concrete_instances
 
 
-(* Whether some function has a hypothesis or a specialised branch (see Nanosail.Ast.TypeLevelParameters.needs_hypothesis_support) *)
+(* Whether some function has a hypothesis or a specialised branch (see Ast.TypeLevelParameters.needs_hypothesis_support) *)
 let needs_hypothesis_support
     ~(context             : context                       )
-    (function_definitions : Nanosail.Ast.Definition.Function.t list) : bool
+    (function_definitions : Ast.Definition.Function.t list) : bool
   =
-  Nanosail.Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Signatures.find context.signatures) function_definitions
+  Ast.TypeLevelParameters.needs_hypothesis_support ~signature_of:(Signatures.find context.signatures) function_definitions
 
 
 (*
    The default semantics of the externs of Sail's library with a well-known meaning, by binding key
-   (see Nanosail.Ast.Extern.binding_key). The terms refer to the arguments as arg1, arg2, ...; see Configuration's
+   (see Ast.Extern.binding_key). The terms refer to the arguments as arg1, arg2, ...; see Configuration's
    foreign-function-semantics. Some of these externs become muSail operations when their arguments allow it
    (see of_call); the semantics covers the other calls.
 *)
-let default_semantics (extern : Nanosail.Ast.Extern.t) : Configuration.ForeignFunctionSemantics.t =
+let default_semantics (extern : Ast.Extern.t) : Configuration.ForeignFunctionSemantics.t =
   let given (term : string) : Configuration.ForeignFunctionSemantics.t = Given term
   in
-  match Nanosail.Ast.Extern.binding_key extern with
+  match Ast.Extern.binding_key extern with
   (* Euclidean division and modulus: 0 <= emod_int a b < |b| *)
   | "emod_int"             -> given "Z.modulo arg1 (Z.abs arg2)"
   | "ediv_int"             -> given "(Z.sgn arg2 * Z.div arg1 (Z.abs arg2))%Z"
@@ -895,11 +895,11 @@ let default_semantics (extern : Nanosail.Ast.Extern.t) : Configuration.ForeignFu
 (* A foreign function, from its extern: the semantics is the configuration's, or else the default *)
 let of_extern
     ~(context : context     )
-    (extern   : Nanosail.Ast.Extern.t) : Foreign.t
+    (extern   : Ast.Extern.t) : Foreign.t
   =
   {
     identifier          = extern.identifier;
-    implicit_parameters = List.map ~f:Vocabulary.parameter @@ Nanosail.Ast.TypeLevelParameters.of_types (List.append extern.parameter_types [ extern.result_type ]);
+    implicit_parameters = List.map ~f:Vocabulary.parameter @@ Ast.TypeLevelParameters.of_types (List.append extern.parameter_types [ extern.result_type ]);
     parameter_types     = List.map ~f:(of_type ~context) extern.parameter_types;
     result_type         = of_type ~context extern.result_type;
     pure                = extern.pure;
@@ -922,7 +922,7 @@ let foreign_functions
   let used : Identifier.Set.t =
     Identifier.Set.of_list @@ List.concat_map ~f:Stm.foreign_functions bodies
   in
-  Nanosail.Ast.Extern.among context.externs used
+  Ast.Extern.among context.externs used
   |> List.map ~f:(of_extern ~context)
 
 
@@ -932,14 +932,14 @@ let foreign_functions
 *)
 let of_value_definition
     ~(context         : context                )
-    (value_definition : Nanosail.Ast.Definition.Value.t ) : (Val.definition, string) Result.t
+    (value_definition : Ast.Definition.Value.t ) : (Val.definition, string) Result.t
   =
   match ValueNames.rocq_name context.value_names value_definition.identifier with
   | Error (AmbiguousName _) -> Error "expected exactly one matching definition"
   | Ok identifier           -> begin
       Ok {
         identifier;
-        typ   = of_type ~context @@ Nanosail.Ast.Value.type_of_value value_definition.value;
+        typ   = of_type ~context @@ Ast.Value.type_of_value value_definition.value;
         value = val_of_value value_definition.value;
       }
     end
@@ -948,7 +948,7 @@ let of_value_definition
 (* A register, with its type and initial value *)
 let of_register
     ~(context            : context                 )
-    (register_definition : Nanosail.Ast.Definition.Register.t) : Reg.t
+    (register_definition : Ast.Definition.Register.t) : Reg.t
   =
   {
     identifier    = register_definition.identifier;
@@ -965,12 +965,12 @@ let of_register
 (* A type definition, outside any function: the types of its fields, constructors and aliases translated *)
 let of_type_definition
     ~(context        : context              )
-    (type_definition : Nanosail.Ast.Definition.Type.t) : TypeDef.t
+    (type_definition : Ast.Definition.Type.t) : TypeDef.t
   =
-  let translate (typ : Nanosail.Ast.Type.t) : Ty.t =
+  let translate (typ : Ast.Type.t) : Ty.t =
     of_type ~context typ
   in
-  let quantifier : Nanosail.Ast.TypeQuantifier.t -> Ast.TypeQuantifier.t =
+  let quantifier : Ast.TypeQuantifier.t -> Microsail.Ast.TypeQuantifier.t =
     Vocabulary.type_quantifier
   in
   match type_definition with
@@ -987,12 +987,12 @@ let of_type_definition
       Variant {
         identifier;
         type_quantifier   = quantifier type_quantifier;
-        family_parameters = Nanosail.Ast.TypeFamily.parameters type_quantifier;
+        family_parameters = Ast.TypeFamily.parameters type_quantifier;
         constructors      = List.map constructors ~f:(fun (constructor, field_types) -> (constructor, List.map ~f:translate field_types));
       }
     end
   | Sum { identifier; type_quantifier; left; right } -> begin
-      let of_constructor (constructor : Nanosail.Ast.Definition.Type.Sum.constructor) : TypeDef.Sum.constructor =
+      let of_constructor (constructor : Ast.Definition.Type.Sum.constructor) : TypeDef.Sum.constructor =
         { constructor_identifier = constructor.constructor_identifier; field_type = translate constructor.field_type }
       in
       Sum { identifier; type_quantifier = quantifier type_quantifier; left = of_constructor left; right = of_constructor right }
@@ -1002,14 +1002,14 @@ let of_type_definition
       Record {
         identifier;
         type_quantifier   = quantifier type_quantifier;
-        family_parameters = Nanosail.Ast.TypeFamily.parameters type_quantifier;
+        family_parameters = Ast.TypeFamily.parameters type_quantifier;
         fields            = List.map fields ~f:(fun (field, typ) -> (field, translate typ));
       }
     end
 
 
 (* A definition nanosail could not translate, as the generated code lists it *)
-let untranslated_definition (untranslated : Nanosail.Ast.Definition.Untranslated.t) : Ast.Untranslated.t =
+let untranslated_definition (untranslated : Ast.Definition.Untranslated.t) : Microsail.Ast.Untranslated.t =
   {
     filename      = untranslated.filename;
     line_number   = untranslated.line_number;
@@ -1024,41 +1024,41 @@ let untranslated_definition (untranslated : Nanosail.Ast.Definition.Untranslated
 *)
 let of_program
     ~(inline_abbreviations : bool         )
-    (program               : Nanosail.Ast.Program.t) : Program.t
+    (program               : Ast.Program.t) : Program.t
   =
   let context = context_of_program ~inline_abbreviations program
   in
   let select selector =
-    Nanosail.Ast.Definition.Select.select selector program.definitions
+    Ast.Definition.Select.select selector program.definitions
   in
-  let function_definitions : (Sail.sail_definition * Nanosail.Ast.Definition.Function.t) list =
-    select Nanosail.Ast.Definition.Select.(with_sail_definition function_definition)
-  and top_level_type_constraint_definitions : (Sail.sail_definition * Nanosail.Ast.Definition.TopLevelTypeConstraint.t) list =
-    select Nanosail.Ast.Definition.Select.(with_sail_definition top_level_type_constraint_definition)
+  let function_definitions : (Sail.sail_definition * Ast.Definition.Function.t) list =
+    select Ast.Definition.Select.(with_sail_definition function_definition)
+  and top_level_type_constraint_definitions : (Sail.sail_definition * Ast.Definition.TopLevelTypeConstraint.t) list =
+    select Ast.Definition.Select.(with_sail_definition top_level_type_constraint_definition)
   in
-  let nanosail_functions : Nanosail.Ast.Definition.Function.t list =
+  let nanosail_functions : Ast.Definition.Function.t list =
     List.map ~f:snd function_definitions
   and functions : (Sail.sail_definition * Fun.t) list =
     List.map function_definitions ~f:(fun ((sail_definition, _) as definition) ->
         (sail_definition, of_function ~context ~top_level_type_constraint_definitions definition))
   in
   {
-    type_definitions           = List.map (select Nanosail.Ast.Definition.Select.(with_sail_definition @@ type_definition of_anything)) ~f:(fun (sail_definition, type_definition) ->
+    type_definitions           = List.map (select Ast.Definition.Select.(with_sail_definition @@ type_definition of_anything)) ~f:(fun (sail_definition, type_definition) ->
         (sail_definition, of_type_definition ~context type_definition));
-    registers                  = List.map ~f:(of_register ~context) @@ select Nanosail.Ast.Definition.Select.(without_sail_definition register_definition);
-    value_definitions          = List.map ~f:(of_value_definition ~context) @@ select Nanosail.Ast.Definition.Select.(without_sail_definition value_definition);
+    registers                  = List.map ~f:(of_register ~context) @@ select Ast.Definition.Select.(without_sail_definition register_definition);
+    value_definitions          = List.map ~f:(of_value_definition ~context) @@ select Ast.Definition.Select.(without_sail_definition value_definition);
     functions;
     declarations               = function_declarations ~context nanosail_functions;
     foreign_functions          = begin
-      (* a polymorphic function has one body per monomorph (see Nanosail.Ast.Definition.Function.concrete_instances) *)
+      (* a polymorphic function has one body per monomorph (see Ast.Definition.Function.concrete_instances) *)
       List.concat_map functions ~f:(fun (_, (function_ : Fun.t)) -> List.map function_.instances ~f:(fun (instance : Fun.definition) -> instance.body))
       |> foreign_functions ~context
     end;
     needs_hypothesis_support   = needs_hypothesis_support ~context nanosail_functions;
-    specialised_functions      = Nanosail.Ast.TypeLevelParameters.specialised_functions ~signature_of:(Signatures.find context.signatures) nanosail_functions;
+    specialised_functions      = Ast.TypeLevelParameters.specialised_functions ~signature_of:(Signatures.find context.signatures) nanosail_functions;
     polymorphic_argument_types = List.map (Identifier.Map.to_alist program.polymorphic_argtypes) ~f:(fun (identifier, argument_types_list) ->
         (identifier, List.map argument_types_list ~f:(List.map ~f:(of_type ~context))));
-    ignored_definitions        = List.map ~f:fst @@ select Nanosail.Ast.Definition.Select.(with_sail_definition ignored_definition);
-    untranslated_definitions   = List.map (select Nanosail.Ast.Definition.Select.(with_sail_definition untranslated_definition)) ~f:(fun (sail_definition, untranslated) ->
+    ignored_definitions        = List.map ~f:fst @@ select Ast.Definition.Select.(with_sail_definition ignored_definition);
+    untranslated_definitions   = List.map (select Ast.Definition.Select.(with_sail_definition untranslated_definition)) ~f:(fun (sail_definition, untranslated) ->
         (sail_definition, untranslated_definition untranslated));
   }

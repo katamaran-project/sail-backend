@@ -19,7 +19,7 @@ open ExtBase
 
 (*
    The type-level parameters of a function, as Rocq gets them: the implicit parameters of its Fun constructor
-   and of its definition, in order, and the hypotheses over them (conjuncts), as Translation decides them
+   and of its definition, in order, and the hypotheses over them (conjuncts), as NanosailToMicrosail decides them
    (see Nanosail.Ast.TypeLevelParameters.of_function)
 *)
 type signature =
@@ -40,7 +40,7 @@ type declaration =
 
 (*
    The body of a function, with its declaration: the types of the declaration are decided inside the
-   function, with the size variables of its signature bound (see Translation.decide_size).
+   function, with the size variables of its signature bound (see NanosailToMicrosail.decide_size).
    originals are the Sail definitions it comes from (its type constraint, then the function), which the
    generated code shows as comments; ast_dump the nanosail definitions, as titled FExprs, for the comment
    that the configuration annotate-functions-with-ast asks for.

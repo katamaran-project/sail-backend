@@ -11,12 +11,12 @@
      sail_zero_extend(v, m)                    with m a parameter, a foreign call.
 
    Translation classifies each call with the local variables in scope where it is; the foreign
-   functions of the program are those its translated bodies call (see Translation.foreign_functions).
+   functions of the program are those its translated bodies call (see NanosailToMicrosail.foreign_functions).
 *)
 open ExtBase
 
-module Expression = Nanosail.Ast.Expression
-module Extern     = Nanosail.Ast.Extern
+module Expression = Ast.Expression
+module Extern     = Ast.Extern
 
 
 (*

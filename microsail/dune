@@ -5,15 +5,14 @@
   (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
                     -warn-error -A))))    ;; Turn off fatal warnings
 
-;; microsail: the translation of a nanosail program into the muSail IR (Ast, Translation), its printing as
-;; Rocq (Rocq), and the templates
+;; microsail: the muSail IR (Ast), its printing as Rocq (Rocq), and the templates; nanosail translates
+;; into the IR (Nanosail.NanosailToMicrosail)
 (library
  (name microsail)
  (public_name sail_katamaran_backend.microsail)
  (preprocess (pps ppx_here))
- (flags (:standard -open Sail_katamaran_common -open Nanosail))
- (libraries sail_katamaran_backend.nanosail
-            sail_katamaran_backend.common
+ (flags (:standard -open Sail_katamaran_common))
+ (libraries sail_katamaran_backend.common
             base
             stdio
             libsail

@@ -1,7 +1,7 @@
 (*
    Numeric expressions and constraints as muSail gets them: the sizes inside types (bits(8 * 'n)), the
    numeric type abbreviations (type xlen : Int = 32) and the hypotheses of signatures ('n > 0).
-   Translation converts nanosail's into these.
+   NanosailToMicrosail converts nanosail's into these.
 *)
 open ExtBase
 
