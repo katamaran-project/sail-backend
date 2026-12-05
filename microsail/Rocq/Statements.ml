@@ -607,7 +607,7 @@ and pp_decide_facts
   end
 
 
-(* Prints a statement of the muSail IR *)
+(* Prints a microsail statement *)
 and pp_stm (statement : Stm.t) : PP.t GC.t =
   GC.pp_annotate [%here] begin
     match statement with

@@ -1,7 +1,7 @@
 (*
-   The muSail IR: what the translation from nanosail decides, before it is printed as Rocq.
+   Microsail: what the translation from nanosail decides, before it is printed as Rocq.
 
-     nanosail ──NanosailToMicrosail──▶ muSail IR ──Rocq──▶ .v files
+     nanosail ──NanosailToMicrosail──▶ microsail ──Rocq──▶ .v files
 
    It holds Katamaran's constructs: types (Ty), values (Val), expressions (Exp) and statements (Stm), and
    the module layer: functions (Fun), foreign functions (Foreign), registers (Reg), type definitions

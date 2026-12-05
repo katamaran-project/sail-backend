@@ -40,7 +40,7 @@ let pp_unary_operator (operator : Ast.Exp.unary_operator) : PP.t GC.t =
 
 
 (*
-   Prints an expression of the muSail IR.
+   Prints a microsail expression.
 *)
 let rec pp_exp (expression : Ast.Exp.t) : PP.t GC.t =
   let pp_parenthesized (expression : Ast.Exp.t) : PP.t GC.t =

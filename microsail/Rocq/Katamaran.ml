@@ -8,14 +8,14 @@ end
 
 
 (*
-   The printer of a whole program in the muSail IR (see NanosailToMicrosail.of_program): each method prints a part of it.
+   The printer of a whole microsail program (see NanosailToMicrosail.of_program): each method prints a part of it.
 *)
 class katamaran (program : Ast.Program.t) =
   object(self : 'self)
   method ignored_definitions                   = program.ignored_definitions
   method untranslated_definitions              = program.untranslated_definitions
 
-  (* The program in the muSail IR *)
+  (* The microsail program *)
   method musail : Ast.Program.t           = program
 
   method pp_base_prelude : PP.t GC.t =

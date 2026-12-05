@@ -11,7 +11,7 @@ module Statements  = Microsail.Rocq.Statements
 
 
 (*
-   NanosailToMicrosail prints the muSail IR: here, the nodes of a branch that Sail's flow typing specialises
+   Microsail.Rocq prints microsail: here, the nodes of a branch that Sail's flow typing specialises
    (Exp.Cast, Stm.DecideEquality and Stm.DecideFacts), printed for an empty program.
 *)
 

@@ -1,7 +1,7 @@
 (*
    nanosail's kinds, type quantifiers, numeric expressions and constraints, sum sides and comparisons
-   as the muSail IR's own (see Microsail.Ast.Kind, Microsail.Ast.Numeric, ...). They mean the same; the IR keeps its own copy so
-   that the printer does not depend on nanosail. A constraint Rocq cannot express, such as a comparison
+   as microsail's own (see Microsail.Ast.Kind, Microsail.Ast.Numeric, ...). They mean the same; microsail keeps
+   its own copy so that it does not depend on nanosail. A constraint Rocq cannot express, such as a comparison
    of two types, becomes Unsupported.
 *)
 open ExtBase

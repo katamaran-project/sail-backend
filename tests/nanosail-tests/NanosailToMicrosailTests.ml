@@ -12,7 +12,7 @@ module Statement   = Nanosail.Ast.Statement
 
 
 (*
-   Nanosail.NanosailToMicrosail: what nanosail expressions and statements become in the muSail IR. In these tests,
+   Nanosail.NanosailToMicrosail: what nanosail expressions and statements become in microsail. In these tests,
    the program has
 
      type width : Int = 32      and   let width = 64     so the value width is named width_value in Rocq

@@ -7,7 +7,7 @@ module GC = struct
 end
 
 
-(* Prints a type of the muSail IR (see Ast.Ty) *)
+(* Prints a microsail type (see Ast.Ty) *)
 let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
   (* ty.<name> *)
   let ty (name : string) : PP.t =
@@ -86,7 +86,7 @@ let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
 
 
 (*
-   Prints the Rocq type of the values of a type of the muSail IR, Val σ: Z for ty.int, bv 8 for ty.bvec 8,
+   Prints the Rocq type of the values of a microsail type, Val σ: Z for ty.int, bv 8 for ty.bvec 8,
    the record or union itself for ty.record or ty.union, Val σ * Val τ for a pair, and unit * Val σ1 * ...
    for a ty.tuple (Katamaran's EnvRec). A type variable has no such type here: a hole.
 *)

@@ -5,8 +5,8 @@
   (flags (:standard -w -30                ;; Turns off warning about duplicate record names in recursive types
                     -warn-error -A))))    ;; Turn off fatal warnings
 
-;; microsail: the muSail IR (Ast), its printing as Rocq (Rocq), and the templates; nanosail translates
-;; into the IR (Nanosail.NanosailToMicrosail)
+;; microsail: its AST (Ast), its printing as Rocq (Rocq), and the templates; nanosail translates
+;; into it (Nanosail.NanosailToMicrosail)
 (library
  (name microsail)
  (public_name sail_katamaran_backend.microsail)

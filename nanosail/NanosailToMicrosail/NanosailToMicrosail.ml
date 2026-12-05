@@ -1,5 +1,5 @@
 (*
-   The translation of a nanosail program into the muSail IR (of_program): its types, values, registers,
+   The translation of a nanosail program into microsail (of_program): its types, values, registers,
    type definitions, functions and foreign functions.
 
    It decides what muSail construct each part becomes; Rocq prints the result. What it needs
@@ -9,7 +9,7 @@
 open ExtBase
 
 
-(* The muSail IR that the translation builds *)
+(* The microsail AST that the translation builds *)
 module Ty        = Microsail.Ast.Ty
 module Val       = Microsail.Ast.Val
 module Exp       = Microsail.Ast.Exp

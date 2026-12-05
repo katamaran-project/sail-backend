@@ -67,7 +67,7 @@ let katamaran_target
       in
       Stdio.print_endline "Done with translation from Sail to nanoSail";
       Stdio.print_endline "Starting translation from nanoSail to muSail";
-      (* translate the nanosail program into the muSail IR, which the templates print *)
+      (* translate the nanosail program into microsail, which the templates print *)
       let musail : Microsail.Ast.Program.t =
         let inline_abbreviations = Sail_katamaran_common.Configuration.(get inline_definitions_in_notations)
         in
