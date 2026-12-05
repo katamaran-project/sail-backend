@@ -1,4 +1,3 @@
-open Nanosail
 open OUnit2
 
 module Shared = Shared

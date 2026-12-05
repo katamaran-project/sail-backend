@@ -1,7 +1,5 @@
 open Base
 open OUnit2
-open Nanosail
-open Microsail
 
 module FileStructure = Microsail.Rocq.FileStructure
 

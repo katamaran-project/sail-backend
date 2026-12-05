@@ -1,6 +1,5 @@
 open Base
 open OUnit2
-open Nanosail
 
 
 let check_bool (description : string) (expected : bool) (actual : bool) : unit =

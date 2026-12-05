@@ -14,4 +14,4 @@
             sail_katamaran_backend.sail_rewrites
             sail_katamaran_backend.nanosail
             sail_katamaran_backend.microsail)
- (name NanosailTests))
+ (name UnitTests))

@@ -1,6 +1,5 @@
 open Base
 open OUnit2
-open Nanosail
 
 
 let test_to_string =

@@ -42,13 +42,13 @@ Details in [tests](docs/tests.md).
 
 | command | what |
 |---|---|
-| `make test` | unit tests (OUnit2, `tests/nanosail-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
+| `make test` | unit tests (OUnit2, `tests/unit-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
 | `make e2e` | end-to-end tests: translate each `tests/coq-tests/*/model.sail` (and `tests/coq-tests/expected-failing/*/model.sail`), compile with `coqc` |
 | `make template-tests` | template tests |
 | `make cheriot-lib-tests` | unit tests of the CHERIoT loop's library |
 | `make msp430-tests` | MSP430 tests |
 
-- A new unit test suite is registered in the top-level list in `NanosailTests.ml`.
+- A new unit test suite is registered in the top-level list in `UnitTests.ml`.
 - E2E runner (`tests/coq-tests/run-tests.py`):
   - one test: `--test NAME`; also `--include REGEX`, `--exclude REGEX`, `--include-file FILE`, `--list`;
   - `--no-coq`: translation only; `--no-dump`: skip the rewrite dumps; `-j N`: jobs (default: one per CPU, each `coqc` needs about 650 MB);

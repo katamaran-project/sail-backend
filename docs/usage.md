@@ -662,7 +662,7 @@ else { assert(false, "unreachable: in_page_bytes has no other value"); exit(()) 
 - A size with more values or without bounds, a variable that the copied statements bind again, or copies or helpers that do not type-check leave the whole function as it is (without helpers), with a warning;
   if the function is then not translated, the reason is added to its message in the list of untranslated definitions.
 
-See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed`, `tests/coq-tests/sizes-runtime-helpers`, `tests/coq-tests/sizes-runtime-helpers-nested` (a recursive function, and helpers split again) and `tests/nanosail-tests/RuntimeSizesTests.ml`.
+See the tests `tests/coq-tests/sizes-runtime-enumerated`, `tests/coq-tests/sizes-runtime-enumerated-listed`, `tests/coq-tests/sizes-runtime-helpers`, `tests/coq-tests/sizes-runtime-helpers-nested` (a recursive function, and helpers split again) and `tests/unit-tests/RuntimeSizesTests.ml`.
 
 ### Exceptions
 
@@ -746,7 +746,7 @@ function f(x : option(int)) -> int =
   becomes `match x { Some(n_1) => { use(n_1); n }, None() => 0 }`.
 - A function whose rewritten body does not type-check keeps its returns, with a warning.
 
-See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/nanosail-tests/EarlyReturnsTests.ml`.
+See the tests `tests/coq-tests/early-return` and `tests/coq-tests/early-return-match`, and `tests/unit-tests/EarlyReturnsTests.ml`.
 
 The returns that remain, most often a return inside a loop, are handled as [exceptions](#exceptions) of their own,
 one channel per function (`Early_Return_Loop_f` for the returns of `f`, the prefix of the names the translation generates for them):
@@ -775,7 +775,7 @@ Definition fun_first_index_of_loop : Stm [ "i" ∷ ty.int; "bound" ∷ ty.int; "
 ```
 
 A function whose remaining returns the pass cannot handle (for example the assignment of a returning call to a variable whose type it does not know) is not translated, with a message that names the channel.
-See the tests `tests/coq-tests/loops-return-*` and `tests/nanosail-tests/ExceptionsTests.ml`.
+See the tests `tests/coq-tests/loops-return-*` and `tests/unit-tests/ExceptionsTests.ml`.
 
 ### Loops
 
@@ -862,7 +862,7 @@ stm_assert (exp_var "ga#3328") (exp_string "sail-riscv/model/riscv_insts_zbkb.sa
 - A path counts only as a whole, not as part of a longer file name.
 - Sail's and the plugin's own messages (errors, warnings, logs) and the AST of [`annotate-functions-with-ast`](#annotate-functions-with-ast) keep the paths as given.
 
-See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/nanosail-tests/SourcePathsTests.ml`.
+See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/unit-tests/SourcePathsTests.ml`.
 
 ## Template Files
 
