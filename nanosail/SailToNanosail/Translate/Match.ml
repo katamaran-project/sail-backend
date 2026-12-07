@@ -1295,7 +1295,13 @@ module PatternTree = struct
 end
 
 
+(*
+   A node with one branch per case of the enum, each with the subtree.
+   With ~binder, each branch binds the matched value to the binder's name, as a binder node
+   that a clause names (x in (x, A1) => x) does once it is expanded into the enum's cases.
+*)
 let build_enum_node
+    ?(binder         : Binder.t option  )
     (enum_identifier : Ast.Identifier.t)
     (subtree         : PatternTree.t   ) : PatternTree.t TC.t
   =
@@ -1307,14 +1313,16 @@ let build_enum_node
         (table                : (Binder.t * PatternTree.t) Ast.Identifier.Map.t)
         (enum_case_identifier : Ast.Identifier.t                               ) : (Binder.t * PatternTree.t) Ast.Identifier.Map.t TC.t
       =
-      let* binder : Binder.t =
-        Binder.generate_wildcard
+      let* case_binder : Binder.t =
+        match binder with
+        | Some binder -> TC.return binder
+        | None        -> Binder.generate_wildcard
       in
       TC.return begin
         Ast.Identifier.Map.add_exn
           table
           ~key:enum_case_identifier
-          ~data:(binder, subtree)
+          ~data:(case_binder, subtree)
       end
     in
     TC.fold_left
@@ -1506,32 +1514,40 @@ let rec adorn_pattern_tree
     | Leaf statement, []   -> adorn_leaf statement gap_filling
     | Leaf _        , _::_ -> invalid_number_of_subpatterns [%here]   (* Leaf nodes expect there to be no more patterns *)
     | _             , []   -> invalid_number_of_subpatterns [%here]   (* only Leaf nodes can deal with zero remaining patterns *)
-    | Bool { when_true; when_false }          , first_subpattern :: remaining_subpatterns -> adorn_bool_node when_true when_false first_subpattern remaining_subpatterns
-    | Enum { enum_identifier; table }         , first_subpattern :: remaining_subpatterns -> adorn_enum_node enum_identifier table first_subpattern remaining_subpatterns
-    | Variant { variant_identifier; table }   , first_subpattern :: remaining_subpatterns -> adorn_variant_node variant_identifier table first_subpattern remaining_subpatterns
-    | Sum { left_type; right_type; when_left; when_right }, first_subpattern :: remaining_subpatterns -> adorn_sum_node left_type right_type when_left when_right first_subpattern remaining_subpatterns
+    | Bool { when_true; when_false }          , first_subpattern :: remaining_subpatterns -> adorn_bool_node when_true when_false first_subpattern remaining_subpatterns gap_filling
+    | Enum { enum_identifier; table }         , first_subpattern :: remaining_subpatterns -> adorn_enum_node enum_identifier table first_subpattern remaining_subpatterns gap_filling
+    | Variant { variant_identifier; table }   , first_subpattern :: remaining_subpatterns -> adorn_variant_node variant_identifier table first_subpattern remaining_subpatterns gap_filling
+    | Sum { left_type; right_type; when_left; when_right }, first_subpattern :: remaining_subpatterns -> adorn_sum_node left_type right_type when_left when_right first_subpattern remaining_subpatterns gap_filling
     | Binder { matched_type; binder; subtree }, first_subpattern :: remaining_subpatterns -> begin
         match first_subpattern with
         | EnumCase _ -> begin
-            if
-              not binder.wildcard
-            then
-              TC.not_yet_implemented [%here] location
-            else begin
-              match matched_type with
-              | Enum enum_identifier -> begin
-                  let* expanded_node =
-                    build_enum_node
-                      enum_identifier
-                      subtree
-                  in
-                  adorn
-                    expanded_node
-                    tuple_subpatterns
-                    gap_filling
-                end
-              | _ -> TC.fail [%here] "expected enum type"
-            end
+            (*
+               An earlier clause bound this value to a name, or ignored it (a wildcard): the node is expanded
+               into one branch per case. For a name, each branch binds the value to it, as the earlier clause's
+               statements may refer to it. In
+
+                 match (op, payload) {
+                   (o, Data)     => f(o),
+                   (Add, Shadow) => 3,
+                   ...
+                 }
+
+               each case of op binds o.
+            *)
+            match matched_type with
+            | Enum enum_identifier -> begin
+                let* expanded_node =
+                  build_enum_node
+                    ?binder:(if binder.wildcard then None else Some binder)
+                    enum_identifier
+                    subtree
+                in
+                adorn
+                  expanded_node
+                  tuple_subpatterns
+                  gap_filling
+              end
+            | _ -> TC.fail [%here] "expected enum type"
           end
         | VariantCase (_, _) -> begin
             if
@@ -1700,7 +1716,8 @@ let rec adorn_pattern_tree
       (when_true          : PatternTree.t )
       (when_false         : PatternTree.t )
       (pattern            : Pattern.t     )
-      (remaining_patterns : Pattern.t list) : PatternTree.t TC.t
+      (remaining_patterns : Pattern.t list)
+      (gap_filling        : bool          ) : PatternTree.t TC.t
     =
     match pattern with
     | Binder pattern_binder -> begin
@@ -1798,7 +1815,8 @@ let rec adorn_pattern_tree
       (enum_identifier    : Ast.Identifier.t                               )
       (table              : (Binder.t * PatternTree.t) Ast.Identifier.Map.t)
       (pattern            : Pattern.t                                      )
-      (remaining_patterns : Pattern.t list                                 ) : PatternTree.t TC.t
+      (remaining_patterns : Pattern.t list                                 )
+      (gap_filling        : bool                                           ) : PatternTree.t TC.t
     =
     match pattern with
     | EnumCase case_identifier -> begin
@@ -1875,7 +1893,8 @@ let rec adorn_pattern_tree
       (variant_identifier : Ast.Identifier.t                                                             )
       (table              : (Binder.t * PatternTree.variant_binders * PatternTree.t) Ast.Identifier.Map.t)
       (pattern            : Pattern.t                                                                    )
-      (remaining_patterns : Pattern.t list                                                               ) : PatternTree.t TC.t
+      (remaining_patterns : Pattern.t list                                                               )
+      (gap_filling        : bool                                                                         ) : PatternTree.t TC.t
     =
     match pattern with
     | VariantCase (constructor_identifier, field_pattern) -> begin
@@ -2067,7 +2086,8 @@ let rec adorn_pattern_tree
       (when_left          : PatternTree.sum_branch)
       (when_right         : PatternTree.sum_branch)
       (pattern            : Pattern.t             )
-      (remaining_patterns : Pattern.t list        ) : PatternTree.t TC.t
+      (remaining_patterns : Pattern.t list        )
+      (gap_filling        : bool                  ) : PatternTree.t TC.t
     =
     match pattern with
     | SumCase (side, field_pattern) -> begin

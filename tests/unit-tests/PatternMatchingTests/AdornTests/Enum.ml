@@ -824,6 +824,183 @@ let test_clashing_binders_4 =
   |} >:: test
 
 
+(*
+   A named binder in a position that a later clause matches against a case of the enum:
+   the binder's node is expanded into one branch per case, and each branch binds the
+   value to the binder's name, as the statements of the earlier clause refer to it.
+*)
+let test_adorn_enum_binder_then_case =
+  let test _ =
+    let gen = new generator
+    in
+    let tc =
+      let* enum_type =
+        TC.define_enum_str "A" ["A1"; "A2"]
+      in
+      let statement id : Ast.Statement.t =
+        Expression (Variable (id, enum_type))
+      in
+      let s2 : Ast.Statement.t =
+        ReadRegister (mkid "r2")
+      and s3 : Ast.Statement.t =
+        ReadRegister (mkid "r3")
+      in
+      let* actual_tree =
+        let* tree = build_empty_pattern_tree [ enum_type; enum_type ]
+        in
+        let* tree = adorn
+            tree
+            [
+              Binder (mkbinder "x");
+              EnumCase (mkid "A1")
+            ]
+            (statement (mkid "x"))
+        in
+        let* tree = adorn
+            tree
+            [
+              EnumCase (mkid "A2");
+              EnumCase (mkid "A2")
+            ]
+            s2
+        in
+        let* tree = adorn
+            tree
+            [
+              Binder gen#wildcard;
+              Binder gen#wildcard
+            ]
+            s3
+        in
+        TC.return tree
+      in
+      (* both branches start from the subtree of the first clause, with its wildcard for A1 *)
+      let first_wildcard  = gen#wildcard in
+      let second_wildcard = gen#wildcard in
+      let third_wildcard  = gen#wildcard in
+      let inner (when_a2 : TM.Binder.t * Ast.Statement.t) : TM.PatternTree.t =
+        Enum {
+          enum_identifier = mkid "A";
+          table = Ast.Identifier.Map.of_alist_exn [
+              (mkid "A1", (first_wildcard, TM.PatternTree.Leaf (Some (statement (mkid "x")))));
+              (mkid "A2", (fst when_a2, TM.PatternTree.Leaf (Some (snd when_a2))));
+            ];
+        }
+      in
+      let expected_tree : TM.PatternTree.t =
+        Enum {
+          enum_identifier = mkid "A";
+          table = Ast.Identifier.Map.of_alist_exn [
+              (mkid "A1", (mkbinder "x", inner (second_wildcard, s3)));
+              (mkid "A2", (mkbinder "x", inner (third_wildcard, s2)));
+            ];
+        }
+      in
+      TC.assert_equal_pattern_trees expected_tree actual_tree
+    in
+    TC.run_expecting_success tc
+  in
+  {|
+      enum A = { A1, A2 }
+
+      match pair {
+        (x, A1)  => x,
+        (A2, A2) => read_register r2,
+        (_, _)   => read_register r3,
+      }
+  |} >:: test
+
+
+(*
+   A wildcard after a case, in front of a position of another enum: the wildcard fills only the gaps
+   that the first clause leaves, and keeps r1 for (A1, B1)
+*)
+let test_adorn_enum_wildcard_fills_gaps_in_next_enum =
+  let test _ =
+    let gen = new generator
+    in
+    let tc =
+      let* enum_a =
+        TC.define_enum_str "A" ["A1"; "A2"]
+      in
+      let* enum_b =
+        TC.define_enum_str "B" ["B1"; "B2"]
+      in
+      let s1 : Ast.Statement.t = ReadRegister (mkid "r1")
+      and s2 : Ast.Statement.t = ReadRegister (mkid "r2")
+      and s3 : Ast.Statement.t = ReadRegister (mkid "r3")
+      in
+      let* actual_tree =
+        let* tree = build_empty_pattern_tree [ enum_a; enum_b ]
+        in
+        let* tree = adorn
+            tree
+            [
+              EnumCase (mkid "A1");
+              EnumCase (mkid "B1")
+            ]
+            s1
+        in
+        let* tree = adorn
+            tree
+            [
+              Binder gen#wildcard;
+              EnumCase (mkid "B1")
+            ]
+            s2
+        in
+        let* tree = adorn
+            tree
+            [
+              Binder gen#wildcard;
+              Binder gen#wildcard
+            ]
+            s3
+        in
+        TC.return tree
+      in
+      (* A2 and B2 under A2 keep the wildcards of the branches they were copied from *)
+      let a_wildcard   = gen#wildcard in
+      let b1_wildcard  = gen#wildcard in
+      let b2_wildcard  = gen#wildcard in
+      let b1_wildcard' = gen#wildcard in
+      let expected_tree : TM.PatternTree.t =
+        Enum {
+          enum_identifier = mkid "A";
+          table = Ast.Identifier.Map.of_alist_exn [
+              (mkid "A1", (a_wildcard, TM.PatternTree.Enum {
+                   enum_identifier = mkid "B";
+                   table = Ast.Identifier.Map.of_alist_exn [
+                       (mkid "B1", (b1_wildcard, TM.PatternTree.Leaf (Some s1)));
+                       (mkid "B2", (b2_wildcard, TM.PatternTree.Leaf (Some s3)));
+                     ];
+                 }));
+              (mkid "A2", (a_wildcard, TM.PatternTree.Enum {
+                   enum_identifier = mkid "B";
+                   table = Ast.Identifier.Map.of_alist_exn [
+                       (mkid "B1", (b1_wildcard', TM.PatternTree.Leaf (Some s2)));
+                       (mkid "B2", (b2_wildcard, TM.PatternTree.Leaf (Some s3)));
+                     ];
+                 }));
+            ];
+        }
+      in
+      TC.assert_equal_pattern_trees expected_tree actual_tree
+    in
+    TC.run_expecting_success tc
+  in
+  {|
+      enum A = { A1, A2 }
+      enum B = { B1, B2 }
+
+      match pair {
+        (A1, B1) => read_register r1,
+        (_, B1)  => read_register r2,
+        (_, _)   => read_register r3,
+      }
+  |} >:: test
+
+
 let test_suite =
   "enum" >::: [
     test_adorn_enum_single_case;
@@ -833,6 +1010,8 @@ let test_suite =
     test_adorn_enum_two_cases_wildcard;
     test_adorn_enum_two_cases_binder;
     test_adorn_enum_two_cases_pair_wildcard;
+    test_adorn_enum_binder_then_case;
+    test_adorn_enum_wildcard_fills_gaps_in_next_enum;
 
     test_clashing_binders;
     test_clashing_binders_2;
