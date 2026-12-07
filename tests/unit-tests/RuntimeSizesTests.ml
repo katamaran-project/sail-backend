@@ -550,6 +550,50 @@ let test_suite =
              } |};
         ];
 
+      (* a let that names the size variables: 'p is a size of the let, not of the function, so it is known only at run time *)
+      test "a size bound by a let that names its size variable"
+        ~source:{|
+          val f : unit -> unit
+          function f() = {
+            let ('p, 'q) = split_four();
+            x1 = sail_zero_extend(append(bytes(p), bytes(q)), 64)
+          } |}
+        ~expected:[
+          {| val f : unit -> unit
+             function f() = {
+               let ('p, 'q) = split_four();
+               if eq_int(p, 1) then x1 = sail_zero_extend(append(bytes(1), bytes(3)), 64)
+               else if eq_int(p, 2) then x1 = sail_zero_extend(append(bytes(2), bytes(2)), 64)
+               else if eq_int(p, 3) then x1 = sail_zero_extend(append(bytes(3), bytes(1)), 64)
+               else if eq_int(p, 4) then x1 = sail_zero_extend(append(bytes(4), bytes(0)), 64)
+               else { assert(false, "unreachable: p has no other value"); exit(()) }
+             } |};
+        ];
+
+      (* the same, used in a loop: the copies hold the whole loop, with the var that it uses (a var is copied with its body) *)
+      test "a size bound by a let that names its size variable, used in a loop"
+        ~source:{|
+          val f : unit -> unit
+          function f() = {
+            let ('p, 'q) = split_four();
+            var done : bool = false;
+            repeat {
+              x1 = sail_zero_extend(bytes(p), 64);
+              done = true
+            } until done
+          } |}
+        ~expected:[
+          {| val f : unit -> unit
+             function f() = {
+               let ('p, 'q) = split_four();
+               if eq_int(p, 1) then { var done : bool = false; repeat { x1 = sail_zero_extend(bytes(1), 64); done = true } until done }
+               else if eq_int(p, 2) then { var done : bool = false; repeat { x1 = sail_zero_extend(bytes(2), 64); done = true } until done }
+               else if eq_int(p, 3) then { var done : bool = false; repeat { x1 = sail_zero_extend(bytes(3), 64); done = true } until done }
+               else if eq_int(p, 4) then { var done : bool = false; repeat { x1 = sail_zero_extend(bytes(4), 64); done = true } until done }
+               else { assert(false, "unreachable: p has no other value"); exit(()) }
+             } |};
+        ];
+
       (* each copies its own statements: q's copies are not inside p's *)
       test "two sizes used in different statements: copied separately"
         ~source:{|

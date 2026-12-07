@@ -656,7 +656,7 @@ else { assert(false, "unreachable: in_page_bytes has no other value"); exit(()) 
 **For both:**
 
 - Only in the listed functions, if the option lists any (the names of the Sail functions: the clause `execute LOAD` is the function `execute_LOAD`).
-- The sizes considered are those of variables whose integer type `int(e)` depends on a size known only at run time (`int('ex#)`, or `int(if 'b then 'p else 'width)` for a size chosen at run time), and that appear in a type other than an integer or a boolean (a bitvector, the result of a call).
+- The sizes considered are those of variables whose integer type `int(e)` depends on a size known only at run time (`int('ex#)`, `int('bytes)` where a pattern in the body names `'bytes`, as in `let ('n, 'bytes) = split(width)`, or `int(if 'b then 'p else 'width)` for a size chosen at run time), and that appear in a type other than an integer or a boolean (a bitvector, the result of a call).
   A size used only as an integer is left as it is: `ty.int` has no index.
 - The values are those Sail's solver finds for the size, one after the other, until it shows there are no others; at most `(enumerate-runtime-sizes-max-values N)` (8 by default).
 - A size with more values or without bounds, a variable that the copied statements bind again, or copies or helpers that do not type-check leave the whole function as it is (without helpers), with a warning;

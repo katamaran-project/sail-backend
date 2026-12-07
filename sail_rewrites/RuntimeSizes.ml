@@ -20,7 +20,8 @@
    in place of the variable, as Katamaran's hand-written RiscvPmp does.
 
    A size is enumerated when a variable has an integer type int(e) whose numeric expression e mentions an
-   existential size variable (int('ex#), or int(if 'b then 'p else 'width) for a size chosen at run time) or
+   existential size variable (int('ex#), or int(if 'b then 'p else 'width) for a size chosen at run time), a size
+   variable that a pattern in the body names ('bytes in let ('n, 'bytes) = split(width), see pattern_kids), or
    contains an if, and that existential size variable (or an if) appears in the type of an expression that is
    not an integer or a boolean (a bitvector, a call's result, ...). A size used only as an integer needs no
    copies: muSail's ty.int has no index. The values are those Sail's solver finds for the size (see values).
@@ -127,13 +128,52 @@ let same_kid (kid_1 : S.kid) (kid_2 : S.kid) : bool =
   Int.equal (Libsail.Ast_compare.Kid.compare kid_1 kid_2) 0
 
 
-let is_existential (kid : S.kid) : bool =
-  String.contains (U.string_of_kid kid) '#'
+(*
+   The size variables that patterns in the body of the function being rewritten name, as 'p and 'q in
+
+     let ('p, 'q) = split(width);
+
+   Like the existentials Sail introduces ('ex#), they are sizes of a let or a match arm, not of the function,
+   and so known only at run time. Set by rewrite for each function (see pattern_kids_of_body).
+*)
+let pattern_kids : KidSet.t ref = ref KidSet.empty
 
 
-(* The existential size variables that a numeric expression mentions *)
-let existential_kids (nexp : S.nexp) : S.kid list =
-  List.filter ~f:is_existential @@ KidSet.elements (U.tyvars_of_nexp nexp)
+(* The size variables that the patterns in the body name (see pattern_kids) *)
+let pattern_kids_of_body (body : TC.tannot S.exp) : KidSet.t =
+  let rec kids_of_type_pattern (S.TP_aux (unwrapped, _) : S.typ_pat) : KidSet.t =
+    match unwrapped with
+    | TP_wild                -> KidSet.empty
+    | TP_var kid             -> KidSet.singleton kid
+    | TP_app (_, arguments)  -> List.fold arguments ~init:KidSet.empty ~f:(fun kids argument -> KidSet.union kids (kids_of_type_pattern argument))
+  in
+  let pattern_algebra =
+    {
+      (Rewriter.pure_pat_alg KidSet.empty KidSet.union) with
+      p_var = (fun (inner, type_pattern) -> KidSet.union inner (kids_of_type_pattern type_pattern));
+    }
+  in
+  Rewriter.fold_exp { (Rewriter.pure_exp_alg KidSet.empty KidSet.union) with pat_alg = pattern_algebra } body
+
+
+(* The size variables that the patterns in the bodies of the function's clauses name *)
+let pattern_kids_of_fundef (fundef : TC.tannot S.fundef) : KidSet.t =
+  let S.FD_aux (FD_function (_, _, clauses), _) = fundef
+  in
+  List.fold clauses ~init:KidSet.empty ~f:(fun kids (S.FCL_aux (FCL_funcl (_, S.Pat_aux (pexp, _)), _)) ->
+      match pexp with
+      | Pat_exp (_, body)     -> KidSet.union kids (pattern_kids_of_body body)
+      | Pat_when (_, _, body) -> KidSet.union kids (pattern_kids_of_body body))
+
+
+(* Whether the size variable is known only at run time: an existential (with a # in its name) or named by a pattern in the body *)
+let is_runtime_kid (kid : S.kid) : bool =
+  String.contains (U.string_of_kid kid) '#' || KidSet.mem kid !pattern_kids
+
+
+(* The size variables known only at run time that a numeric expression mentions *)
+let runtime_kids (nexp : S.nexp) : S.kid list =
+  List.filter ~f:is_runtime_kid @@ KidSet.elements (U.tyvars_of_nexp nexp)
 
 
 (* Whether the numeric expression contains an if *)
@@ -194,7 +234,7 @@ let rec type_contains_size (size : S.nexp) (typ : S.typ) : bool =
 *)
 let runtime_size (environment : Env.t) (typ : S.typ) : S.nexp option =
   match TC.destruct_atom_nexp environment typ with
-  | Some nexp when not (List.is_empty (existential_kids nexp)) || contains_conditional nexp -> Some nexp
+  | Some nexp when not (List.is_empty (runtime_kids nexp)) || contains_conditional nexp -> Some nexp
   | Some _ | None                                                                           -> None
   | exception _                                                                             -> None
 
@@ -217,7 +257,7 @@ let rec is_integer_or_boolean (typ : S.typ) : bool =
    (bits(8 * access_width) has the type bits(8 * (if 'b then 'p else 'width)))
 *)
 let size_matters (size : S.nexp) (expression : TC.tannot S.exp) : bool =
-  let kids = existential_kids size
+  let kids = runtime_kids size
   and conditional = contains_conditional size
   and simplified = U.nexp_simp size
   in
@@ -1110,6 +1150,7 @@ let rewrite
           match EarlyReturns.val_spec environment identifier with
           | None               -> ([ definition ], environment)
           | Some function_type -> begin
+              pattern_kids := pattern_kids_of_fundef fundef;
               match rewrite_function environment function_type definition_annotation fundef with
               | Some (replacement, environment) -> (replacement, environment)
               | None                            -> ([ definition ], environment)
