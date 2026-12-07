@@ -148,7 +148,7 @@ let is_specialised_union (sail_definition : Sail.sail_definition) : bool TC.t =
 (*
    Is the definition that of a function (or its val) with a register-reference parameter (register('a))?
    muSail has no register references. Sail generates such functions for bitfields (the setters _set_<B>_<F>(ref r, v)),
-   and its library declares __deref; calls to the setters are inlined (Function.statement_of_register_setter_call),
+   and its library declares __deref; calls to the setters are inlined (Sail_katamaran_rewrites.RegisterSetters),
    so their definitions are not needed.
 *)
 let has_register_reference_parameter (sail_definition : Sail.sail_definition) : bool =

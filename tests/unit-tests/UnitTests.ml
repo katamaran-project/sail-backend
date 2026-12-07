@@ -22,6 +22,7 @@ let tests =
     ConstantTypeConditionalsTests.test_suite;
     ParameterPatternsTests.test_suite;
     TupleParametersTests.test_suite;
+    RegisterSettersTests.test_suite;
     AssertMessagesTests.test_suite;
     ExcludedCallsTests.test_suite;
     SolvedIndicesTests.test_suite;

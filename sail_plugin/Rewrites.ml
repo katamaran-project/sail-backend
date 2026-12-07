@@ -430,6 +430,8 @@ let plugin_rewrites : R.rewrite_sequence =
       ("remove_runtime_widths", Sail_katamaran_rewrites.RuntimeWidths.rewrite);
       (* Replaces each parameter that is a pattern by a fresh name that the body matches on (see Sail_katamaran_rewrites.ParameterPatterns) *)
       ("demote_parameter_patterns", Sail_katamaran_rewrites.ParameterPatterns.rewrite);
+      (* Inlines the calls to bitfield setters with a register reference, r->F() = v (see Sail_katamaran_rewrites.RegisterSetters) *)
+      ("inline_register_setters", Sail_katamaran_rewrites.RegisterSetters.rewrite);
       (*
         Gives a function whose single parameter is bound to the tuple of its arguments, as Sail's
         merge_function_clauses makes of a scattered function, one parameter per argument (see Sail_katamaran_rewrites.TupleParameters)
