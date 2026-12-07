@@ -8,7 +8,8 @@
    * not a clause with a guard (function f(x) if x > 0 = ...), which the translation does not support;
    * not the top-level lets, whose values Sail's interpreter computes from the expressions as written.
 
-   Each rewrite type checks what it changes in the environment of the original, so no recheck_defs is needed after it.
+   Each rewrite type checks what it changes in the environment of the original. The types of the expressions
+   around a change stay as they were, so a recheck_defs follows these rewrites (see sail_plugin/Rewrites.ml).
 *)
 open ExtBase
 

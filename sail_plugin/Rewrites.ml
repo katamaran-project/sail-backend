@@ -409,7 +409,8 @@ let plugin_rewrites : R.rewrite_sequence =
   (*
     The rewrites below change only the bodies (and parameters) of the functions that are translated
     (see Sail_katamaran_rewrites.FunctionClauses). Each type checks what it changes in the environment
-    of the original, so no recheck_defs follows them.
+    of the original, which leaves the types of the expressions around a change as they were
+    (not(f()) keeps type bool(not('p)) after f() becomes true); the recheck_defs at the end brings them up to date.
 
     Replaces the assert messages computed at run time by a literal. It reads the effects that
     attach_effects just attached, so it comes first (see Sail_katamaran_rewrites.AssertMessages).
@@ -429,4 +430,12 @@ let plugin_rewrites : R.rewrite_sequence =
       ("remove_runtime_widths", Sail_katamaran_rewrites.RuntimeWidths.rewrite);
       (* Replaces each parameter that is a pattern by a fresh name that the body matches on (see Sail_katamaran_rewrites.ParameterPatterns) *)
       ("demote_parameter_patterns", Sail_katamaran_rewrites.ParameterPatterns.rewrite);
+    ]
+  (*
+    Types the program again after the rewrites above, so that the translation sees the types and
+    effects of the code as it now is, not of the code before.
+  *)
+  @ R.instantiate_rewrites [
+      ("recheck_defs", []);
+      ("attach_effects", []);
     ]
