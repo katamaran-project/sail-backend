@@ -22,6 +22,16 @@ let prelude : string list = [
   {| val or_bool  : forall ('p : Bool) ('q : Bool). (bool('p), bool('q)) -> bool('p | 'q) |};
   (* a model's own negation, with the same type as not_bool *)
   {| val not : forall ('p : Bool). bool('p) -> bool(not('p)) |};
+  {| function not(b) = not_bool(b) |};
+  (* a function whose result type gives its value when that of its argument is known *)
+  {| val is_wide : forall 'n. int('n) -> bool('n > 32) |};
+  {| function is_wide(n) = gt_int(n, 32) |};
+  (* a platform setting, which exclude-functions-as-value can fix *)
+  {| val enabled : unit -> bool |};
+  (* returns true, and writes a register, so Sail considers a call to it effectful *)
+  {| register counter : int |};
+  {| val count_true : unit -> bool(true) |};
+  {| function count_true() = { counter = 1; true } |};
   {| val one : unit -> int |};
   {| val two : unit -> int |};
 ]
@@ -74,6 +84,19 @@ let test_suite =
         ~source:  {| function f(b) = if or_bool(true, b) then one() else two() |}
         ~expected:{| function f(b) = one() |};
 
+      (* the condition's type is bool(false) *)
+      test "negation by a function of another name"
+        ~source:  {| function f(b) = if not(true) then one() else two() |}
+        ~expected:{| function f(b) = two() |};
+
+      test "call whose result type gives its value"
+        ~source:  {| function f(x) = if is_wide(x) then one() else two() |}
+        ~expected:{| function f(x) = two() |};
+
+      test "negation of a negation"
+        ~source:  {| function f(b) = if not(not(false)) then one() else two() |}
+        ~expected:{| function f(b) = two() |};
+
       test "nested in a branch that stays"
         ~source:  {| function f(b) = if b then (if true then one() else two()) else two() |}
         ~expected:{| function f(b) = if b then one() else two() |};
@@ -89,8 +112,30 @@ let test_suite =
       test_unchanged "disjunction with a false side, the other unknown"
         ~source:{| function f(b) = if or_bool(b, false) then one() else two() |};
 
-      (* the rewrite knows not_bool, and_bool and or_bool by name only *)
-      test_unchanged "negation by a function of another name"
-        ~source:{| function f(b) = if not(true) then one() else two() |};
+      test_unchanged "negation of an unknown condition"
+        ~source:{| function f(b) = if not(b) then one() else two() |};
+
+      (* folding it would drop the call's effect *)
+      test_unchanged "condition with an effect, even if its type gives its value"
+        ~source:{| function f(b) = if count_true() then one() else two() |};
+
+      (* only what the condition's type says is used, not what the solver knows from the context *)
+      RewriteTesting.test_unchanged rewrites ~prelude:(prelude @ [ {| val f : int -> int |} ]) "condition known only from an earlier assert"
+        ~source:{| function f(x) = { assert(eq_int(x, 40), "x"); if is_wide(x) then one() else two() } |};
     ];
+
+    (*
+      A setting fixed by exclude-functions-as-value: ExcludedCalls replaces the call before this rewrite runs,
+      but the types around it are still those of the call (the negation's type is bool(not('p)), not bool(false)),
+      so the condition is typed again.
+    *)
+    "after an excluded call" >:: (fun _ ->
+        let excluded = Map.of_alist_exn (module String) [ ("enabled", Configuration.FunctionExclusion.Value "true") ]
+        in
+        RewriteTesting.with_setting Configuration.excluded_functions excluded @@ fun () ->
+          RewriteTesting.assert_rewritten
+            (("replace_excluded_calls", Sail_katamaran_rewrites.ExcludedCalls.rewrite) :: rewrites)
+            ~prelude:(prelude @ [ {| val f : bool -> int |} ])
+            ~source:  {| function f(b) = if not(enabled()) then one() else two() |}
+            ~expected:{| function f(b) = two() |});
   ]
