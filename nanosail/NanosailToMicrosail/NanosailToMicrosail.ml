@@ -25,7 +25,6 @@ module Program   = Microsail.Ast.Program
 module Bitvector           = Bitvector
 module BuiltinCalls        = BuiltinCalls
 module CompileTimeIntegers = CompileTimeIntegers
-module CompileTimeStrings  = CompileTimeStrings
 module ForeignCalls        = ForeignCalls
 module InlinedScrutinee    = InlinedScrutinee
 module NamedSizeArguments  = NamedSizeArguments
@@ -54,8 +53,6 @@ type context = {
   result_type_is_ambiguous : Identifier.t -> (bool, string) Result.t;
   (* the program's top-level integer values (see CompileTimeIntegers) *)
   top_level_integers : CompileTimeIntegers.top_level;
-  (* the program's top-level string values (see CompileTimeStrings) *)
-  top_level_strings : CompileTimeStrings.top_level;
   (* the program's externs that can become foreign functions (see Ast.Extern) *)
   externs : Ast.Extern.table;
   (*
@@ -154,7 +151,6 @@ let context_of_program
     record_parameters            = family_parameters records  (fun (definition : Ast.Definition.Type.Record.t ) -> definition.type_quantifier);
     result_type_is_ambiguous;
     top_level_integers           = CompileTimeIntegers.top_level_of_program program;
-    top_level_strings            = CompileTimeStrings.top_level_of_program program;
     externs                      = Ast.Extern.table_of_program program;
     named_size_arguments;
     bound_type_level_identifiers = None;
@@ -535,10 +531,8 @@ let of_call
   =
   let known_integer (expression : Ast.Expression.t) : Z.t option =
     CompileTimeIntegers.of_expression ~scope ~top_level:context.top_level_integers expression
-  and known_string (expression : Ast.Expression.t) : string option =
-    CompileTimeStrings.of_expression ~top_level:context.top_level_strings expression
   in
-  match ForeignCalls.classify ~externs:context.externs ~known_integer ~known_string function_identifier arguments with
+  match ForeignCalls.classify ~externs:context.externs ~known_integer function_identifier arguments with
   | Error message     -> Failure message
   | Ok None           -> of_plain_call ~context function_identifier arguments
   | Ok (Some builtin) -> of_builtin ~context arguments builtin

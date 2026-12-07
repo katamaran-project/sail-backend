@@ -3,7 +3,6 @@ open OUnit2
 
 module BuiltinCalls        = Nanosail.NanosailToMicrosail.BuiltinCalls
 module CompileTimeIntegers = Nanosail.NanosailToMicrosail.CompileTimeIntegers
-module CompileTimeStrings  = Nanosail.NanosailToMicrosail.CompileTimeStrings
 module Expression          = Nanosail.Ast.Expression
 module Identifier          = Nanosail.Ast.Identifier
 module Type                = Nanosail.Ast.Type
@@ -18,8 +17,7 @@ module Type                = Nanosail.Ast.Type
      w : bits('n)       a bitvector whose width is a size variable
      n : int            an integer not known at compile time
 
-   an integer literal is known, and so is a string literal and the top-level value
-   let unaligned = "unaligned access". Whether a builtin is an extern is given per test.
+   an integer literal is known. Whether a builtin is an extern is given per test.
 *)
 
 let id = Identifier.mk
@@ -33,10 +31,6 @@ let n : Expression.t = Variable (id "n", Int None)
 (* only literals are known: n is a local variable of unknown value *)
 let known_integer (expression : Expression.t) : Z.t option =
   CompileTimeIntegers.of_expression ~scope:(Identifier.Map.of_alist_exn [ (id "n", None) ]) ~top_level:Identifier.Map.empty expression
-
-(* only literals and the top-level value unaligned are known *)
-let known_string (expression : Expression.t) : string option =
-  CompileTimeStrings.of_expression ~top_level:(Identifier.Map.of_alist_exn [ (id "unaligned", "unaligned access") ]) expression
 
 let externs (names : string list) (identifier : Identifier.t) : bool =
   List.mem names (Identifier.to_string identifier) ~equal:String.equal
@@ -166,7 +160,7 @@ let test_call
   description >:: fun _ -> begin
       match classifier with
       | None          -> assert_failure (Printf.sprintf "%s is not classified" name)
-      | Some classify -> assert_equal ~printer:to_string ~cmp:equal expected (classify ~known_integer ~known_string ~is_extern:(externs extern) (id name) arguments)
+      | Some classify -> assert_equal ~printer:to_string ~cmp:equal expected (classify ~known_integer ~is_extern:(externs extern) (id name) arguments)
     end
 
 (* b : bool, c : bit, x : bits(4) *)
@@ -318,11 +312,9 @@ let test_assert =
     test_call "sail_assert(b, \"too large\") is an assertion"
       sail_assert "sail_assert" [ b; string "too large" ] (Ok (Assert { condition = b; message = "too large" }));
 
-    test_call "sail_assert(b, unaligned) takes its message from the top-level value"
-      sail_assert "sail_assert" [ b; Variable (id "unaligned", String) ] (Ok (Assert { condition = b; message = "unaligned access" }));
-
-    test_call "sail_assert(b, m) with m not known is an error"
-      sail_assert "sail_assert" [ b; Variable (id "m", String) ] (Error "sail_assert should have its second argument known at compile time");
+    (* the rewrite AssertMessages makes every message a literal: a variable is an error *)
+    test_call "sail_assert(b, m) with m a variable is an error"
+      sail_assert "sail_assert" [ b; Variable (id "m", String) ] (Error "sail_assert should have a string literal as its second argument");
 
     test_call "sail_assert(b) is an error"
       sail_assert "sail_assert" [ b ] (Error "expected sail_assert to receive two arguments");

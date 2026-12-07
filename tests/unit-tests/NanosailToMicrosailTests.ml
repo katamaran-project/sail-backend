@@ -57,7 +57,6 @@ let context : Translation.context = {
     );
   result_type_is_ambiguous = (fun identifier -> Ok (String.equal (Identifier.to_string identifier) "internal_error"));
   top_level_integers = Identifier.Map.of_alist_exn [ (id "limit", Z.of_int 16) ];
-  top_level_strings = Identifier.Map.empty;
   externs = begin
     let extern (name : string) (binding : string) (parameter_types : Ast.Type.t list) (result_type : Ast.Type.t) : Nanosail.Ast.Extern.t =
       { identifier = id name; sail_name = name; pure = true; bindings = [ ("_", binding) ]; parameter_types; result_type }

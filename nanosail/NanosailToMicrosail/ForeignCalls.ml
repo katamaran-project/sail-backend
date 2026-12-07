@@ -28,7 +28,6 @@ module Extern     = Ast.Extern
 let classify
     ~(externs       : Extern.table                  )
     ~(known_integer : Expression.t -> Z.t option    )
-    ~(known_string  : Expression.t -> string option )
     (identifier     : Identifier.t                  )
     (arguments      : Expression.t list             ) : (BuiltinCalls.t option, string) Result.t
   =
@@ -51,7 +50,7 @@ let classify
   match classifier with
   | None            -> Ok None
   | Some classifier -> begin
-      match classifier ~known_integer ~known_string ~is_extern identifier arguments with
+      match classifier ~known_integer ~is_extern identifier arguments with
       | Ok builtin_call -> Ok (Some builtin_call)
       | Error message   -> Error message
     end

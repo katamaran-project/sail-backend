@@ -53,7 +53,6 @@ let tests =
     ValueNamesTests.test_suite;
     InlinedScrutineeTests.test_suite;
     CompileTimeIntegersTests.test_suite;
-    CompileTimeStringsTests.test_suite;
     LinearNormalisationTests.test_suite;
     BuiltinCallsTests.test_suite;
     NanosailToMicrosailTests.test_suite;

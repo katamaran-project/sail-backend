@@ -19,6 +19,9 @@ let prelude : string list = [
   (* writes a register, so Sail considers a call to it effectful *)
   {| val count_and_describe : int -> string |};
   {| function count_and_describe(x) = { counter = x; "counted" } |};
+  (* top-level values, whose value the message can be *)
+  {| let unaligned : string = "unaligned access" |};
+  {| let prefix : string = "at " |};
   {| val f : (bool, int, string) -> unit |};
 ]
 
@@ -79,6 +82,36 @@ let test_suite =
     "left as they are" >::: [
       test_unchanged "literal"
         ~source:{| function f(b, x, s) = assert(b, "a literal") |};
+    ];
+
+    (* a message known at compile time becomes its value *)
+    "made literals" >::: [
+      test "top-level value"
+        ~source:  {| function f(b, x, s) = assert(b, unaligned) |}
+        ~expected:{| function f(b, x, s) = assert(b, "unaligned access") |};
+
+      test "concatenation of a literal and a top-level value"
+        ~source:  {| function f(b, x, s) = assert(b, concat_str("misaligned: ", unaligned)) |}
+        ~expected:{| function f(b, x, s) = assert(b, "misaligned: unaligned access") |};
+
+      test "nested concatenation of top-level values"
+        ~source:  {| function f(b, x, s) = assert(b, concat_str(prefix, concat_str(unaligned, "!"))) |}
+        ~expected:{| function f(b, x, s) = assert(b, "at unaligned access!") |};
+    ];
+
+    (* the name of a top-level value that a local variable or parameter hides is the local *)
+    "hidden top-level values" >::: [
+      test "a local variable of the same name"
+        ~source:  {| function f(b, x, s) = { let unaligned : string = s; assert(b, unaligned) } |}
+        ~expected:(Printf.sprintf {| function f(b, x, s) = { let unaligned : string = s; assert(b, "%s") } |} AssertMessages.dropped_assert_message);
+
+      test "a parameter of the same name"
+        ~source:  {| function f(b, x, unaligned) = assert(b, unaligned) |}
+        ~expected:(Printf.sprintf {| function f(b, x, unaligned) = assert(b, "%s") |} AssertMessages.dropped_assert_message);
+
+      test "a concatenation with a hidden one"
+        ~source:  {| function f(b, x, prefix) = assert(b, concat_str(prefix, unaligned)) |}
+        ~expected:(Printf.sprintf {| function f(b, x, prefix) = assert(b, "%s") |} AssertMessages.dropped_assert_message);
     ];
 
     "reported as effectful" >::: [

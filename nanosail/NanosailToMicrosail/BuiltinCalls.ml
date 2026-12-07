@@ -16,8 +16,7 @@
      let n = 8 in sail_zero_extend(v, n)        with v : bits(4)
 
    n is 8, so the call becomes exp_unop (uop.zext (n := 8)) v. What is known is passed in as
-   known_integer (see CompileTimeIntegers) and known_string (see CompileTimeStrings), and which
-   functions are externs as is_extern (see Extern).
+   known_integer (see CompileTimeIntegers), and which functions are externs as is_extern (see Extern).
 *)
 open ExtBase
 
@@ -655,17 +654,14 @@ let make_the_value
     end
 
 
-(* sail_assert(c, message): an assertion, if the message is known at compile time *)
-let assertion
-    ~(known_string : Expression.t -> string option)
-    (arguments     : Expression.t list           ) : (t, string) Result.t
-  =
+(*
+   sail_assert(c, message): an assertion, if the message is a literal. The rewrite
+   Sail_katamaran_rewrites.AssertMessages makes every assert message one.
+*)
+let assertion (arguments : Expression.t list) : (t, string) Result.t =
   match arguments with
-  | [ condition; message ] -> begin
-      match known_string message with
-      | Some message -> Ok (Assert { condition; message })
-      | None         -> Error "sail_assert should have its second argument known at compile time"
-    end
+  | [ condition; Value (String message) ] -> Ok (Assert { condition; message })
+  | [ _; _ ]                               -> Error "sail_assert should have a string literal as its second argument"
   | [] | [ _ ] | _ :: _ :: _ :: _ -> Error "expected sail_assert to receive two arguments"
 
 
@@ -833,7 +829,6 @@ let concatenation (arguments : Expression.t list) : (t, string) Result.t =
 *)
 type classifier =
   known_integer:(Expression.t -> Z.t option) ->
-  known_string:(Expression.t -> string option) ->
   is_extern:(Identifier.t -> bool) ->
   Identifier.t ->
   Expression.t list ->
@@ -842,12 +837,12 @@ type classifier =
 
 (* A classifier that needs to know nothing *)
 let always (classify : Identifier.t -> Expression.t list -> t) : classifier =
-  fun ~known_integer:_ ~known_string:_ ~is_extern:_ identifier arguments -> Ok (classify identifier arguments)
+  fun ~known_integer:_ ~is_extern:_ identifier arguments -> Ok (classify identifier arguments)
 
 
 (* A classifier that needs to know only which integers are known, and that always succeeds *)
 let with_known_integer (classify : known_integer:(Expression.t -> Z.t option) -> Identifier.t -> Expression.t list -> t) : classifier =
-  fun ~known_integer ~known_string:_ ~is_extern:_ identifier arguments -> Ok (classify ~known_integer identifier arguments)
+  fun ~known_integer ~is_extern:_ identifier arguments -> Ok (classify ~known_integer identifier arguments)
 
 
 (*
@@ -856,12 +851,12 @@ let with_known_integer (classify : known_integer:(Expression.t -> Z.t option) ->
 *)
 let of_sail_name (name : string) : classifier option =
   match name with
-  | "make_the_value"       -> Some (fun ~known_integer ~known_string:_ ~is_extern:_ _ -> make_the_value ~known_integer)
-  | "size_itself_int"      -> Some (fun ~known_integer ~known_string:_ ~is_extern:_ _ -> make_the_value ~known_integer)
-  | "sail_assert"          -> Some (fun ~known_integer:_ ~known_string ~is_extern:_ _ -> assertion ~known_string)
-  | "bitvector_concat"     -> Some (fun ~known_integer:_ ~known_string:_ ~is_extern:_ _ -> concatenation)
-  | "subrange_bits"        -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> subrange ~known_integer ~is_extern)
-  | "update_subrange_bits" -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> update_subrange ~known_integer ~is_extern)
+  | "make_the_value"       -> Some (fun ~known_integer ~is_extern:_ _ -> make_the_value ~known_integer)
+  | "size_itself_int"      -> Some (fun ~known_integer ~is_extern:_ _ -> make_the_value ~known_integer)
+  | "sail_assert"          -> Some (fun ~known_integer:_ ~is_extern:_ _ -> assertion)
+  | "bitvector_concat"     -> Some (fun ~known_integer:_ ~is_extern:_ _ -> concatenation)
+  | "subrange_bits"        -> Some (fun ~known_integer ~is_extern _ -> subrange ~known_integer ~is_extern)
+  | "update_subrange_bits" -> Some (fun ~known_integer ~is_extern _ -> update_subrange ~known_integer ~is_extern)
   | "eq_bit"           -> Some (always @@ binary_operation BitEquality)
   | "eq_bits"          -> Some (always @@ binary_operation BitvectorEquality)
   | "add_bits"         -> Some (always @@ binary_operation BitvectorAddition)
@@ -876,14 +871,14 @@ let of_sail_name (name : string) : classifier option =
   | "signed"           -> Some (always @@ unary_operation Signed)
   | "unsigned"         -> Some (always @@ unary_operation Unsigned)
   | "eq_unit"          -> Some (always @@ fun _ _ -> UnitEquality)
-  | "add_bits_int"     -> Some (fun ~known_integer ~known_string:_ ~is_extern:_ -> bits_int_operation ~operator:BitvectorAddition ~known_integer)
-  | "sail_zeros"       -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> zeros ~known_integer ~is_extern)
-  | "sail_ones"        -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> ones ~known_integer ~is_extern)
-  | "sail_shiftleft"   -> Some (fun ~known_integer ~known_string:_ ~is_extern -> shift ~left:true ~known_integer ~is_extern)
-  | "sail_shiftright"  -> Some (fun ~known_integer ~known_string:_ ~is_extern -> shift ~left:false ~known_integer ~is_extern)
-  | "sail_zero_extend" -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> extend ~signed:false ~known_integer ~is_extern)
-  | "sail_sign_extend" -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> extend ~signed:true ~known_integer ~is_extern)
-  | "truncate"         -> Some (fun ~known_integer ~known_string:_ ~is_extern _ -> truncate ~known_integer ~is_extern)
+  | "add_bits_int"     -> Some (fun ~known_integer ~is_extern:_ -> bits_int_operation ~operator:BitvectorAddition ~known_integer)
+  | "sail_zeros"       -> Some (fun ~known_integer ~is_extern _ -> zeros ~known_integer ~is_extern)
+  | "sail_ones"        -> Some (fun ~known_integer ~is_extern _ -> ones ~known_integer ~is_extern)
+  | "sail_shiftleft"   -> Some (fun ~known_integer ~is_extern -> shift ~left:true ~known_integer ~is_extern)
+  | "sail_shiftright"  -> Some (fun ~known_integer ~is_extern -> shift ~left:false ~known_integer ~is_extern)
+  | "sail_zero_extend" -> Some (fun ~known_integer ~is_extern _ -> extend ~signed:false ~known_integer ~is_extern)
+  | "sail_sign_extend" -> Some (fun ~known_integer ~is_extern _ -> extend ~signed:true ~known_integer ~is_extern)
+  | "truncate"         -> Some (fun ~known_integer ~is_extern _ -> truncate ~known_integer ~is_extern)
   | _                  -> None
 
 
@@ -894,12 +889,12 @@ let of_sail_name (name : string) : classifier option =
 *)
 let of_extern_binding (binding : string) : classifier option =
   match binding with
-  | "shiftl"           -> Some (fun ~known_integer ~known_string:_ ~is_extern -> shift ~left:true ~known_integer ~is_extern)
-  | "shiftr"           -> Some (fun ~known_integer ~known_string:_ ~is_extern -> shift ~left:false ~known_integer ~is_extern)
+  | "shiftl"           -> Some (fun ~known_integer ~is_extern -> shift ~left:true ~known_integer ~is_extern)
+  | "shiftr"           -> Some (fun ~known_integer ~is_extern -> shift ~left:false ~known_integer ~is_extern)
   | "shift_bits_left"  -> Some (always @@ binary_operation ShiftLeft)
   | "shift_bits_right" -> Some (always @@ binary_operation ShiftRight)
   | "sub_vec"          -> Some (always @@ binary_operation BitvectorSubtraction)
-  | "sub_vec_int"      -> Some (fun ~known_integer ~known_string:_ ~is_extern:_ -> bits_int_operation ~operator:BitvectorSubtraction ~known_integer)
+  | "sub_vec_int"      -> Some (fun ~known_integer ~is_extern:_ -> bits_int_operation ~operator:BitvectorSubtraction ~known_integer)
   | "eq_anything"      -> Some (always @@ binary_operation Equality)
   | "vector_access"    -> Some (with_known_integer vector_access)
   | "get_slice_int"    -> Some (with_known_integer get_slice_int)
