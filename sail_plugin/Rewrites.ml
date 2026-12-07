@@ -430,6 +430,17 @@ let plugin_rewrites : R.rewrite_sequence =
       ("remove_runtime_widths", Sail_katamaran_rewrites.RuntimeWidths.rewrite);
       (* Replaces each parameter that is a pattern by a fresh name that the body matches on (see Sail_katamaran_rewrites.ParameterPatterns) *)
       ("demote_parameter_patterns", Sail_katamaran_rewrites.ParameterPatterns.rewrite);
+      (*
+        Gives a function whose single parameter is bound to the tuple of its arguments, as Sail's
+        merge_function_clauses makes of a scattered function, one parameter per argument (see Sail_katamaran_rewrites.TupleParameters)
+      *)
+      ("split_tuple_parameters", Sail_katamaran_rewrites.TupleParameters.rewrite);
+      (*
+        Copies each function polymorphic in the type parameter of a specialised union per type it is called at,
+        or inlines its calls (see Sail_katamaran_rewrites.UnionPolymorphicFunctions). It comes last, so that
+        the copies and inlined bodies are those of the rewritten functions.
+      *)
+      ("specialise_union_polymorphic_functions", Sail_katamaran_rewrites.UnionPolymorphicFunctions.rewrite);
     ]
   (*
     Types the program again after the rewrites above, so that the translation sees the types and

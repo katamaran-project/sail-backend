@@ -12,55 +12,8 @@ open Monads.Notations.Star(TC)
 open ExtBase
 
 
-let should_ignore_definition (definition : Sail.sail_definition) : bool =
-  let open Libsail.Ast
-  in
-  let Libsail.Ast.DEF_aux (definition, _annotation) = definition
-  in
-  let should_ignore_pragma (identifier : string) =
-    Configuration.should_ignore_pragma identifier
-
-  and should_ignore_function_definition (function_definition : 'a fundef) =
-    Configuration.should_ignore_function_definition (Sail.identifier_of_function_definition function_definition)
-
-  and should_ignore_type_definition (type_definition : 'a type_def) : bool =
-    Configuration.should_ignore_type_definition (Sail.identifier_of_type_definition type_definition)
-
-  and should_ignore_value_definition (pattern : Libsail.Type_check.tannot pat) : bool =
-    Configuration.should_ignore_value_definition (Sail.identifier_of_value_definition pattern)
-
-  and should_ignore_top_level_type_constraint (top_level_type_constraint : Sail.type_annotation val_spec) =
-    Configuration.should_ignore_top_level_type_constraint (Sail.identifier_of_top_level_type_constraint top_level_type_constraint)
-
-  and should_ignore_default_definition (_default_spec : default_spec) : bool =
-    Configuration.(get ignore_default_order)
-
-  and should_ignore_overload (_identifier : string) : bool =
-    Configuration.(get ignore_overloads)
-
-  and should_ignore_register_definition (register_definition : Sail.type_annotation dec_spec) : bool =
-    Configuration.is_excluded_register (Sail.identifier_of_register_definition register_definition)
-
-  in
-  match definition with
-  | DEF_type type_definition          -> should_ignore_type_definition type_definition
-  | DEF_fundef function_definition    -> should_ignore_function_definition function_definition
-  | DEF_mapdef _                      -> false
-  | DEF_impl _                        -> false
-  | DEF_let (pattern, _)              -> should_ignore_value_definition pattern
-  | DEF_val top_level_type_constraint -> should_ignore_top_level_type_constraint top_level_type_constraint
-  | DEF_outcome (_, _)                -> false
-  | DEF_instantiation (_, _)          -> false
-  | DEF_fixity (_, _, _)              -> false
-  | DEF_overload (identifier, _)      -> should_ignore_overload (StringOf.Sail.id identifier)
-  | DEF_default default_spec          -> should_ignore_default_definition default_spec
-  | DEF_scattered _                   -> false
-  | DEF_measure (_, _, _)             -> false
-  | DEF_loop_measures (_, _)          -> false
-  | DEF_register register_definition  -> should_ignore_register_definition register_definition
-  | DEF_internal_mutrec _             -> false
-  | DEF_constraint _                  -> false
-  | DEF_pragma (identifier, _)        -> should_ignore_pragma identifier
+let should_ignore_definition : Sail.sail_definition -> bool =
+  Sail_katamaran_rewrites.IgnoredDefinitions.should_ignore
 
 
 (*
@@ -291,33 +244,17 @@ let translate_definition (sail_definition : Sail.sail_definition) : (Sail.sail_d
       (* The union is translated to its monomorphic copies, which are emitted separately (see UnionInstances) *)
       TC.return (sail_definition, Ast.Definition.IgnoredDefinition)
     else if
-      UnionInstances.is_inlined_definition union_instances sail_definition
+      UnionInstances.is_polymorphic_function_definition union_instances sail_definition
     then
       let* () =
         let message = lazy begin
           PP.vertical [
-            PP.string "Skipping this definition: it is polymorphic in a type over a specialised union, its calls are inlined";
+            PP.string "Skipping this definition: it is polymorphic in a type over a specialised union; it has a copy per type, or its calls are inlined (see Sail_katamaran_rewrites.UnionPolymorphicFunctions)";
             pp_sail_definition
           ]
         end
         in
         TC.log [%here] Logging.info message
-      in
-      (* a function used at few enough types is copied per type (see polymorphic-function-max-copies); inlining is only the fallback *)
-      let* () =
-        match Option.bind (UnionInstances.definition_name sail_definition) ~f:(fun name -> UnionInstances.copy_error union_instances (Libsail.Ast_util.mk_id name)) with
-        | None        -> TC.return ()
-        | Some reason -> begin
-            let message = lazy begin
-              PP.vertical [
-                PP.string "Could not copy this function per type, so its calls are inlined instead";
-                PP.string reason;
-                pp_sail_definition
-              ]
-            end
-            in
-            TC.log [%here] Logging.warning message
-          end
       in
       TC.return (sail_definition, Ast.Definition.IgnoredDefinition)
     else begin
@@ -375,7 +312,7 @@ let translate_union_instance (instance : UnionInstances.Instance.t) : (Sail.sail
             in
             let type_quantifier =
               if instance.family
-              then Ast.TypeQuantifier.TypeQuantifier [ (Translate.Identifier.translate_kind_identifier UnionInstances.family_index_kid, Ast.Kind.Int) ]
+              then Ast.TypeQuantifier.TypeQuantifier [ (Translate.Identifier.translate_kind_identifier Sail_katamaran_rewrites.UnionTypes.family_index_kid, Ast.Kind.Int) ]
               else Ast.TypeQuantifier.TypeQuantifier []
             in
             let* variant = Translate.Variant.translate_regular_variant instance.identifier type_quantifier constructors
@@ -438,18 +375,11 @@ let translate_definition_and_loop_functions (sail_definition : Sail.sail_definit
 let translate_indexed_definition ((index, sail_definition) : int * Sail.sail_definition) : (Sail.sail_definition * Ast.Definition.t) list TC.t =
   let* union_instances = TC.union_instances
   in
-  (* a function polymorphic in a type over a specialised union is translated as its copies per type (see UnionInstances) *)
-  let* translated =
-    match UnionInstances.copies_of_definition union_instances sail_definition with
-    | None        -> translate_definition_and_loop_functions sail_definition
-    | Some copies -> TC.lift ~f:List.concat @@ TC.map ~f:translate_definition_and_loop_functions copies
+  let* translated = translate_definition_and_loop_functions sail_definition
   in
   let* copies = TC.map ~f:translate_union_instance (UnionInstances.instances_after union_instances index)
   in
-  (* copies of functions whose type is defined by this definition, after the union's copy at that type *)
-  let* function_copies = TC.map ~f:translate_definition_and_loop_functions (UnionInstances.copies_after union_instances index)
-  in
-  TC.return @@ translated @ List.concat copies @ List.concat function_copies
+  TC.return @@ translated @ List.concat copies
 
 
 (*

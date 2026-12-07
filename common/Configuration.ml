@@ -190,7 +190,7 @@ let pattern_tree_maximum_permutations = Setting.mk 1000
 
    cannot be one muSail function, as Katamaran's unions cannot be indexed by a Ty.
    Called at no more types than this setting, it is copied once per type (a single copy keeps its name);
-   called at more types, each call is inlined. 0 inlines every call. See SailToNanosail.UnionInstances.
+   called at more types, each call is inlined. 0 inlines every call. See Sail_katamaran_rewrites.UnionPolymorphicFunctions.
 
      (polymorphic-function-max-copies 4)
 *)

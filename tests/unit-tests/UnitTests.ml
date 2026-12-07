@@ -21,6 +21,7 @@ let tests =
     ConfigurationTests.test_suite;
     ConstantTypeConditionalsTests.test_suite;
     ParameterPatternsTests.test_suite;
+    TupleParametersTests.test_suite;
     AssertMessagesTests.test_suite;
     ExcludedCallsTests.test_suite;
     SolvedIndicesTests.test_suite;
@@ -37,7 +38,7 @@ let tests =
     FunctionCallPrettyPrintingTests.test_suite;
     StatementEqualityTests.test_suite;
     FExprTests.test_suite;
-    UnionInstancesTests.test_suite;
+    UnionPolymorphicFunctionsTests.test_suite;
     ExceptionsTests.test_suite;
     RuntimeSizesTests.test_suite;
     TypeLevelParametersTests.test_suite;

@@ -1354,6 +1354,8 @@ let rec statement_of_aexp
     in
 
     let statement_of_function_call () =
+      let* union_instances = TC.union_instances
+      in
       (*
         Sail translates the construction of a variant type to a function call.
 
@@ -1446,6 +1448,13 @@ let rec statement_of_aexp
               TC.return @@ wrap @@ Ast.Statement.Expression variant
             end
           | _ -> TC.fail [%here] "Should not happen: variant fields are packed into one value"
+        end
+      | None when UnionInstances.is_polymorphic_function union_instances receiver_identifier -> begin
+          (* the function has no translation: a call to it that could not be specialised stays (see Sail_katamaran_rewrites.UnionPolymorphicFunctions) *)
+          let message =
+            Printf.sprintf "call to %s, which is polymorphic in a type over a specialised union, could not be specialised" (S.string_of_id receiver_identifier)
+          in
+          TC.not_yet_implemented ~message [%here] location
         end
       | None -> begin
           (* Function call does not refer to variant constructor *)
@@ -2386,106 +2395,6 @@ type sail_function_parts =
 
 
 (*
-   Rewrites each call to a function polymorphic in a type over a specialised union (see UnionInstances.collect),
-   which muSail cannot define once for all types:
-
-   - The function has several copies, one per type: the call goes to the copy at the call's type.
-
-       is_val(r)    with r : Res(bool)    becomes    is_val_bool(r)
-
-   - The function's calls are inlined: the call becomes the function's parameter pattern and body,
-
-       MemoryOpResult_drop_meta(r)    becomes    let r' : ... = r in match r' { MemValue((v, m)) => MemValue(v), ... }
-
-     type-checked again at the call's type in the call's environment, so that the union instances are those
-     of the call. The function's type variables are replaced by the call's type arguments in the annotations
-     of the pattern and body (see UnionInstances.substitute_in_pattern_annotations).
-
-   - The function has one copy: the call stays, as the copy keeps the function's name.
-
-   A call that does not type-check, inlined or as a call to a copy, stays as it is, but no definition has its name:
-   the result lists these calls with Sail's reason, so that the caller is reported as not translated.
-*)
-let specialise_polymorphic_calls
-    (union_instances : UnionInstances.t                  )
-    (expression      : Sail.type_annotation S.exp        ) : Sail.type_annotation S.exp * string list
-  =
-  let module TypeCheck = Libsail.Type_check
-  in
-  let failures : string list ref = ref []
-  in
-  let fail (identifier : S.id) (what : string) (exception_ : exn) (original : Sail.type_annotation S.exp) : Sail.type_annotation S.exp =
-    failures := Printf.sprintf "%s %s: %s" what (S.string_of_id identifier) (UnionInstances.describe_exception exception_) :: !failures;
-    original
-  in
-  let rewrite
-      (unwrapped_expression : Sail.type_annotation S.exp_aux)
-      (annotation           : Sail.type_annotation S.annot  ) : Sail.type_annotation S.exp
-    =
-    let original = S.E_aux (unwrapped_expression, annotation)
-    in
-    match unwrapped_expression with
-    | S.E_app (identifier, arguments) when Option.is_some (UnionInstances.renamed_call union_instances identifier original) -> begin
-        (* a call to a function with a copy per type: a call to the copy at the call's type *)
-        match UnionInstances.renamed_call union_instances identifier original with
-        | None -> original
-        | Some (copy_identifier, type_quantifier, typ) -> begin
-            let typed (argument : Sail.type_annotation S.exp) : S.uannot S.exp =
-              Libsail.Ast_util.mk_exp (S.E_typ (TypeCheck.typ_of argument, TypeCheck.strip_exp argument))
-            in
-            let environment = TypeCheck.Env.update_val_spec copy_identifier (type_quantifier, typ) (TypeCheck.env_of_annot annotation)
-            in
-            try TypeCheck.check_exp environment (Libsail.Ast_util.mk_exp (S.E_app (copy_identifier, List.map ~f:typed arguments))) (TypeCheck.typ_of_annot annotation)
-            with exception_ -> fail identifier "the call to a copy of" exception_ original
-          end
-      end
-    | S.E_app (identifier, arguments) -> begin
-        match UnionInstances.inlined_function union_instances identifier with
-        | None                   -> original
-        | Some (pattern, body) -> begin
-            (* each argument with its type, as the body's match needs to know the type of what it matches *)
-            let typed (argument : Sail.type_annotation S.exp) : S.uannot S.exp =
-              Libsail.Ast_util.mk_exp (S.E_typ (TypeCheck.typ_of argument, TypeCheck.strip_exp argument))
-            in
-            let argument =
-              match arguments with
-              | [ single ] -> typed single
-              | several    -> Libsail.Ast_util.mk_exp (S.E_tuple (List.map ~f:typed several))
-            in
-            (* the type arguments of the call, e.g., 'a := payload for is_load(x) with x : Access(payload) *)
-            let type_arguments : (S.kid * S.typ_arg) list =
-              let instantiation =
-                try Libsail.Ast_compare.KBindings.bindings (TypeCheck.instantiation_of original) with _ -> []
-              in
-              List.filter instantiation ~f:(fun (_kid, S.A_aux (argument, _location)) ->
-                  match argument with
-                  | A_typ _            -> true
-                  | A_nexp _ | A_bool _ -> false
-                )
-            in
-            let pattern =
-              List.fold type_arguments ~init:(TypeCheck.strip_pat pattern) ~f:(fun pattern (kid, argument) ->
-                  UnionInstances.substitute_in_pattern_annotations kid argument pattern)
-            and body =
-              List.fold type_arguments ~init:(TypeCheck.strip_exp body) ~f:(fun body (kid, argument) ->
-                  UnionInstances.substitute_in_expression_annotations kid argument body)
-            in
-            let inlined =
-              Libsail.Ast_util.mk_exp (S.E_let (pattern, argument, body))
-            in
-            try TypeCheck.check_exp (TypeCheck.env_of_annot annotation) inlined (TypeCheck.typ_of_annot annotation)
-            with exception_ -> fail identifier "the inlined call to" exception_ original
-          end
-      end
-    | _ -> original
-  in
-  let result =
-    Libsail.Rewriter.fold_exp { Libsail.Rewriter.id_exp_alg with e_aux = (fun (unwrapped_expression, annotation) -> rewrite unwrapped_expression annotation) } expression
-  in
-  (result, List.rev !failures)
-
-
-(*
    Helper function that extracts all relevant data from Sail's AST.
 *)
 let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.funcl) : sail_function_parts TC.t =
@@ -2496,17 +2405,7 @@ let extract_function_parts (function_clause : Sail.type_annotation Libsail.Ast.f
   match unwrapped_clause with
    | Pat_when (_, _, _) -> TC.not_yet_implemented [%here] location
    | Pat_exp (parameter_bindings, raw_body) -> begin
-       let* union_instances = TC.union_instances
-       in
-       let specialised_body, specialisation_failures = specialise_polymorphic_calls union_instances raw_body
-       in
-       (* a call that could be neither inlined nor renamed would call a function that has no translation *)
-       let* () =
-         match specialisation_failures with
-         | []           -> TC.return ()
-         | _ :: _ as failures -> TC.not_yet_implemented ~message:(String.concat ~sep:"; " failures) [%here] location
-       in
-       let body        = S.anf specialised_body
+       let body        = S.anf raw_body
        (* the body's type, with widths that Sail proves equal to a size variable replaced by it (see normalise_widths) *)
        and return_type = normalise_widths (Libsail.Type_check.env_of raw_body) (Libsail.Type_check.typ_of raw_body)
        in
@@ -2818,51 +2717,6 @@ let translate_body
   TC.return translation
 
 
-(*
-   Sail's merge_function_clauses rewrite turns the clauses of a scattered function into one clause
-   whose parameter is a single variable, merge#var, bound to the tuple of the arguments:
-
-     val scatfoo : (MyEnum, int) -> int
-     function scatfoo merge#var = match merge#var { (XXX, x) => x, (YYY, x) => x + 1 }
-
-   Its callers pass the arguments separately (scatfoo(XXX, 1)), so the function gets one parameter
-   per element, and its body rebuilds the tuple first:
-
-     function scatfoo (merge#var#1, merge#var#2) = let merge#var = (merge#var#1, merge#var#2) in ...
-
-   Only when the val spec declares that many parameters: a function of one tuple keeps it.
-*)
-let split_tuple_parameter
-    (declared_parameter_count : int                             )
-    (parameters               : (Ast.Identifier.t * Ast.Type.t) list)
-    (body                     : Ast.Statement.t                 ) : (Ast.Identifier.t * Ast.Type.t) list * Ast.Statement.t
-  =
-  match parameters with
-  | [ (identifier, Tuple element_types) ] when declared_parameter_count > 1 && List.length element_types = declared_parameter_count -> begin
-      let element_parameters =
-        List.mapi element_types ~f:(fun index element_type ->
-            (Ast.Identifier.mk @@ Printf.sprintf "%s#%d" (Ast.Identifier.to_string identifier) (index + 1), element_type)
-          )
-      in
-      let tuple =
-        (* a pair is muSail's ty.prod, built with bop.pair; longer tuples are ty.tuple *)
-        match List.map element_parameters ~f:(fun (element, element_type) -> Ast.Expression.Variable (element, element_type)) with
-        | [ first; second ] -> Ast.Expression.BinaryOperation (Pair, first, second)
-        | elements          -> Ast.Expression.Tuple elements
-      in
-      let body =
-        Ast.Statement.Let {
-          binder                 = identifier;
-          binding_statement_type = Tuple element_types;
-          binding_statement      = Expression tuple;
-          body_statement         = body;
-        }
-      in
-      (element_parameters, body)
-    end
-  | _ -> (parameters, body)
-
-
 (* The number of loops in a function body: each becomes a helper function (see statement_of_loop) *)
 let count_foreach_loops (body : S.typ S.aexp) : int =
   let count = ref 0
@@ -2999,17 +2853,6 @@ let translate_function_definition
               in
               TC.return false
             end
-        in
-        let parameters, function_body =
-          let declared_parameter_count =
-            let environment = Libsail.Type_check.env_of_pat parts.parameter_bindings
-            in
-            match Libsail.Type_check.Env.get_val_spec_orig parts.identifier environment with
-            | (_, S.Typ_aux (Typ_fn (parameter_types, _), _)) -> List.length parameter_types
-            | (_, _)                                         -> 1
-            | exception Libsail.Type_error.Type_error _      -> 1
-          in
-          split_tuple_parameter declared_parameter_count parameters function_body
         in
         let function_body =
           Ast.Statement.simplify function_body
