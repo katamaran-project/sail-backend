@@ -16,7 +16,9 @@ end
 
    becomes
 
-     let excluded_call_arguments = read_reg() in None()
+     (let excluded_call_arguments = read_reg() in None() : option(int))
+
+   The annotation is there only when the type of the value cannot be inferred on its own (see below).
 
    Arguments with an effect are still computed; the others are dropped.
    A replacement that does not parse or type-check leaves the call as it is;
@@ -56,7 +58,24 @@ let replace_calls_by_values (expression : Sail.type_annotation S.exp) : Sail.typ
                     Libsail.Ast_util.mk_exp (S.E_let (unused_binder, tuple, value_expression))
                   end
               in
-              TypeCheck.check_exp (TypeCheck.env_of_annot annotation) replacement (TypeCheck.typ_of_annot annotation)
+              let env       = TypeCheck.env_of_annot annotation
+              and call_type = TypeCheck.typ_of_annot annotation
+              in
+              (*
+                 A later type check (the plugin's final recheck_defs) infers the type of some expressions,
+                 such as the subject of a match. A replacement whose type cannot be inferred, as None(),
+                 carries the call's type: (None() : option(int)). Any other keeps the type it has itself,
+                 which can say more than the call's (true has type bool(true), the call bool).
+              *)
+              let inferable =
+                match TypeCheck.infer_exp env replacement with
+                | _                                         -> true
+                | exception Libsail.Type_error.Type_error _ -> false
+              in
+              let annotated =
+                if inferable then replacement else Libsail.Ast_util.mk_exp (S.E_typ (call_type, replacement))
+              in
+              TypeCheck.check_exp env annotated call_type
             with _ -> original
           end
         | Some (NoOp | Failure | Unconstrained) -> original

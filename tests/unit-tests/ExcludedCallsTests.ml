@@ -8,7 +8,7 @@ module FunctionExclusion = Configuration.FunctionExclusion
 (*
    Each test runs a function f through Sail's type checker, attach_effects and ExcludedCalls.rewrite,
    with exclude-functions-as-value set as the test says, and compares f's body with that of the expected
-   function (see RewriteTesting).
+   function (see RewriteTesting). With ~recheck, recheck_defs follows, as in the plugin.
 *)
 
 let prelude : string list = [
@@ -23,9 +23,15 @@ let prelude : string list = [
   {| val count : int -> int |};
   {| function count(x) = { counter = x; x } |};
   {| val f : (int, int) -> int |};
+  {| val internal_pick : forall ('a : Type). list('a) -> 'a |};
+  {| union option ('a : Type) = { Some : 'a, None : unit } |};
+  {| val lookup : int -> option(int) |};
 ]
 
 let rewrites = [ ("replace_excluded_calls", ExcludedCalls.rewrite) ]
+
+(* The rewrite followed by recheck_defs, as the plugin runs it *)
+let rewrites_and_recheck = rewrites @ Libsail.Rewrites.instantiate_rewrites [ ("recheck_defs", []) ]
 
 (* The exclusions, as exclude-functions-as-value and the other exclusions of the configuration set them *)
 let exclusions (pairs : (string * FunctionExclusion.t) list) : FunctionExclusion.t Map.M(String).t =
@@ -39,13 +45,14 @@ let excluding_as_value : (string * FunctionExclusion.t) list = [
 
 let test
     ?(excluded : (string * FunctionExclusion.t) list = excluding_as_value)
+    ?(recheck  : bool                                = false             )
     (name      : string                                                  )
     ~(source   : string                                                  )
     ~(expected : string                                                  ) : test
   =
   name >:: fun _ ->
     RewriteTesting.with_setting Configuration.excluded_functions (exclusions excluded) @@ fun () ->
-      RewriteTesting.assert_rewritten rewrites ~prelude ~source ~expected
+      RewriteTesting.assert_rewritten (if recheck then rewrites_and_recheck else rewrites) ~prelude ~source ~expected
 
 let test_unchanged
     ?(excluded : (string * FunctionExclusion.t) list = excluding_as_value)
@@ -77,6 +84,30 @@ let test_suite =
       test "value of another type than int"
         ~source:  {| function f(x, y) = if check(x) then x else y |}
         ~expected:{| function f(x, y) = if true then x else y |};
+    ];
+
+    (*
+       The value is type-checked at the call's type, which recheck_defs does not know where it infers the
+       type of an expression, as for the subject of a match: None() alone does not say what option holds.
+    *)
+    "type-checked again afterwards" >::: [
+      test "a value whose type only the call gives, as the subject of a match"
+        ~recheck:true
+        ~excluded:[ ("lookup", Value "None()") ]
+        ~source:  {| function f(x, y) = match lookup(x) { Some(z) => z, None() => y } |}
+        ~expected:{| function f(x, y) = match (None() : option(int)) { Some(z) => z, None() => y } |};
+
+      test "a value whose type only the call gives, bound by a let"
+        ~recheck:true
+        ~excluded:[ ("lookup", Value "None()") ]
+        ~source:  {| function f(x, y) = { let r = lookup(x); match r { Some(z) => z, None() => y } } |}
+        ~expected:{| function f(x, y) = { let r = (None() : option(int)); match r { Some(z) => z, None() => y } } |};
+
+      test "an effectful argument with such a value"
+        ~recheck:true
+        ~excluded:[ ("lookup", Value "None()") ]
+        ~source:  {| function f(x, y) = match lookup(count(x)) { Some(z) => z, None() => y } |}
+        ~expected:{| function f(x, y) = match (let excluded_call_arguments = count(x) in None() : option(int)) { Some(z) => z, None() => y } |};
     ];
 
     "left as they are" >::: [
