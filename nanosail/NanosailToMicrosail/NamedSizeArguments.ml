@@ -3,7 +3,7 @@
    This module decides them; Translation decides their sizes (see Microsail.Ast.Stm.named_size_argument)
    and Microsail.Rocq.FunctionCalls.pp_callee prints them.
 
-   A size variable that is a parameter of the callee only because its constraints relate it to the types
+   A size variable that is a parameter of the callee only because an equality relates it to the types
    (see TypeLevelParameters.of_signature) cannot be inferred by Rocq; it is passed by name, from the
    argument whose Sail type is int('n):
 

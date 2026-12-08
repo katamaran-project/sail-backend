@@ -420,9 +420,10 @@ let pp_inductive_type
     let generate_case
           ?(parameters  : PP.t = PP.empty)
           ?(typ         : PP.t = PP.empty)
+          ?(comment     : PP.t = PP.empty)
            (identifier  : PP.t           )
       =
-      result := (identifier, parameters, typ) :: !result;
+      result := (identifier, parameters, typ, comment) :: !result;
       return ()
     in
     let* _ = constructor_generator generate_case in
@@ -454,7 +455,7 @@ let pp_inductive_type
   in
   let constructor_lines =
     let pairs =
-      List.map constructors ~f:(fun (id, params, typ) ->
+      List.map constructors ~f:(fun (id, params, typ, _) ->
           PP.(
             separate_horizontally ~separator:space (
               List.build_list (fun { add; _ } ->
@@ -487,7 +488,12 @@ let pp_inductive_type
         )
       )
     in
-    List.map ~f:make_line pairs
+    (* a constructor's comment goes on the line above it *)
+    List.map2_exn constructors pairs ~f:(fun (_, _, _, comment) pair ->
+        if PP.is_empty comment
+        then make_line pair
+        else PP.vertical [ PP.indent @@ Coq.pp_comment comment; make_line pair ]
+      )
   in
   let result_lines =
     List.build_list (fun { add; addall; _ } ->

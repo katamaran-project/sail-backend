@@ -101,9 +101,33 @@ let test_value_types =
   ]
 
 
+(* The bounds on the values of arguments that a signature does not express, as the text of a comment *)
+let test_argument_bounds =
+  let module Numeric = Microsail.Ast.Numeric
+  in
+  let n : Numeric.Expression.t = Var (id "n")
+  and l : Numeric.Expression.t = Var (id "kid__l")
+  and zero : Numeric.Expression.t = Constant Z.zero
+  in
+  let test (description : string) (function_name : string) (bounds : Numeric.Constraint.t list) (expected : string) =
+    description >:: fun _ ->
+      assert_equal ~printer:Fn.id expected (PP.to_string @@ Microsail.Rocq.TypeLevelParameterPrinting.pp_argument_bounds (id function_name) bounds)
+  in
+  "argument bounds" >::: [
+    test "to_bits: the argument n and the size kid__l" "to_bits"
+      [ LessThanOrEqualTo (zero, n); LessThan (n, PowerOf2 l) ]
+      "to_bits requires of its arguments: 0 <= n & n < 2 ^ kid__l";
+
+    test "a sum and an equality" "f"
+      [ Equal (BinaryOperation (Add, n, Constant Z.one), l) ]
+      "f requires of its arguments: n + 1 == kid__l";
+  ]
+
+
 let test_suite =
   "Rocq printing" >::: [
     test_cast;
     test_decisions;
     test_value_types;
+    test_argument_bounds;
   ]

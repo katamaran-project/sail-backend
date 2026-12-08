@@ -63,7 +63,13 @@ let pp_fun_inductive_type (declarations : Ast.Fun.declaration list) : PP.t GC.t 
       GC.iter declarations ~f:(fun (declaration : Ast.Fun.declaration) ->
           let* name, parameters, function_type = pp_function_declaration declaration
           in
-          add_constructor ~parameters ~typ:function_type name
+          (* Sail's bounds on the values of arguments, which the signature leaves out (see Ast.Fun.signature) *)
+          let comment =
+            match declaration.signature.argument_bounds with
+            | []     -> PP.empty
+            | bounds -> TypeLevelParameterPrinting.pp_argument_bounds declaration.identifier bounds
+          in
+          add_constructor ~parameters ~typ:function_type ~comment name
         )
     end
   end

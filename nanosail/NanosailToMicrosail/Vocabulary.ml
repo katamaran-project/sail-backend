@@ -83,9 +83,10 @@ let signedness (signedness : Ast.BinaryOperator.Signedness.t) : Microsail.Ast.Si
   | Unsigned -> Unsigned
 
 
-(* The signature as Rocq gets it: its parameters and hypotheses (which parameters Rocq infers is the translation's concern) *)
+(* The signature as Rocq gets it: its parameters, hypotheses and argument bounds (which parameters Rocq infers is the translation's concern) *)
 let signature (signature : Ast.TypeLevelParameters.signature) : Microsail.Ast.Fun.signature =
   {
     parameters = List.map ~f:parameter signature.parameters;
     hypotheses = List.map ~f:numeric_constraint signature.hypotheses;
+    argument_bounds = List.map ~f:numeric_constraint signature.argument_bounds;
   }

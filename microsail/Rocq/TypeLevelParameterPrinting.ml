@@ -106,6 +106,63 @@ let pp_hypothesis_type (hypotheses : Ast.Numeric.Constraint.t list) : PP.t =
   PP.horizontal [ PP.string "IsTrue "; pp_conjunction hypotheses ]
 
 
+(* A numeric expression as Sail writes it, with Rocq's names: n + 1, 2 ^ kid__l *)
+let rec plain_expression (numeric_expression : Ast.Numeric.Expression.t) : string =
+  let operand (expression : Ast.Numeric.Expression.t) : string =
+    match expression with
+    | BinaryOperation (_, _, _)                         -> Printf.sprintf "(%s)" (plain_expression expression)
+    | Constant _ | Neg _ | PowerOf2 _ | Id _ | Var _    -> plain_expression expression
+  in
+  let binary (operator : string) (left : Ast.Numeric.Expression.t) (right : Ast.Numeric.Expression.t) : string =
+    Printf.sprintf "%s %s %s" (operand left) operator (operand right)
+  in
+  match numeric_expression with
+  | Constant value                     -> Z.to_string value
+  | BinaryOperation (Add, left, right) -> binary "+" left right
+  | BinaryOperation (Sub, left, right) -> binary "-" left right
+  | BinaryOperation (Mul, left, right) -> binary "*" left right
+  | BinaryOperation (Div, left, right) -> binary "/" left right
+  | BinaryOperation (Mod, left, right) -> binary "mod" left right
+  | Neg operand'                       -> Printf.sprintf "-%s" (operand operand')
+  | PowerOf2 operand'                  -> Printf.sprintf "2 ^ %s" (operand operand')
+  | Id identifier | Var identifier     -> PP.to_string (RocqIdentifier.pp identifier)
+
+
+(* A constraint as Sail writes it, with Rocq's names: 0 <= n, n in {1, 2, 4} *)
+let rec plain_constraint (numeric_constraint : Ast.Numeric.Constraint.t) : string =
+  let comparison (operator : string) (left : Ast.Numeric.Expression.t) (right : Ast.Numeric.Expression.t) : string =
+    Printf.sprintf "%s %s %s" (plain_expression left) operator (plain_expression right)
+  in
+  match numeric_constraint with
+  | Equal (left, right)                -> comparison "==" left right
+  | NotEqual (left, right)             -> comparison "!=" left right
+  | GreaterThanOrEqualTo (left, right) -> comparison ">=" left right
+  | GreaterThan (left, right)          -> comparison ">" left right
+  | LessThanOrEqualTo (left, right)    -> comparison "<=" left right
+  | LessThan (left, right)             -> comparison "<" left right
+  | Set (identifier, values)           -> Printf.sprintf "%s in {%s}" (PP.to_string (RocqIdentifier.pp identifier)) (String.concat ~sep:", " (List.map ~f:Z.to_string values))
+  | Or (left, right)                   -> Printf.sprintf "(%s | %s)" (plain_constraint left) (plain_constraint right)
+  | And (left, right)                  -> Printf.sprintf "(%s & %s)" (plain_constraint left) (plain_constraint right)
+  | Var identifier                     -> PP.to_string (RocqIdentifier.pp identifier)
+  | True                               -> "true"
+  | False                              -> "false"
+  | Unsupported description            -> description
+
+
+(*
+   The argument bounds of a function's signature, for a comment above its Fun constructor:
+
+     to_bits requires of its arguments: 0 <= n & n < 2 ^ kid__l
+*)
+let pp_argument_bounds
+    (function_identifier : Identifier.t                 )
+    (bounds              : Ast.Numeric.Constraint.t list) : PP.t
+  =
+  PP.string @@ Printf.sprintf "%s requires of its arguments: %s"
+    (PP.to_string (RocqIdentifier.pp function_identifier))
+    (String.concat ~sep:" & " (List.map ~f:plain_constraint bounds))
+
+
 (* {kid__n : nat} ... {H : IsTrue (...)%Z} *)
 let pp_signature_binders (signature : Ast.Fun.signature) : PP.t =
   let hypothesis_binders =

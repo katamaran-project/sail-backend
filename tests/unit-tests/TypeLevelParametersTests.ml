@@ -196,7 +196,7 @@ let of_signature_tests =
     "store: a size variable that a constraint relates to the types" >:: (fun _ ->
         let constraints : Constraint.t list = [ GreaterThan (var "n", constant 0); LessThanOrEqualTo (var "n", constant 8); equal_to (var "p") (times (constant 8) (var "n")) ]
         in
-        let signature = TypeLevelParameters.of_signature ~value_parameters:[] ~types:[ int_of (var "n"); bits (var "p"); Unit ] ~constraints
+        let signature = TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[] ~types:[ int_of (var "n"); bits (var "p"); Unit ] ~constraints
         in
         assert_parameters [ (kid "p", Int); (kid "n", Int) ] signature.parameters;
         assert_identifiers [ kid "p" ] signature.inferable;
@@ -204,20 +204,44 @@ let of_signature_tests =
 
     "the closure is transitive" >:: (fun _ ->
         let signature =
-          TypeLevelParameters.of_signature ~value_parameters:[] ~types:[ bits (var "a") ] ~constraints:[ equal_to (var "a") (var "b"); equal_to (var "b") (var "c") ]
+          TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[] ~types:[ bits (var "a") ] ~constraints:[ equal_to (var "a") (var "b"); equal_to (var "b") (var "c") ]
         in
         assert_parameters [ (kid "a", Int); (kid "b", Int); (kid "c", Int) ] signature.parameters);
 
     "a constraint over other size variables is no hypothesis" >:: (fun _ ->
         let signature =
-          TypeLevelParameters.of_signature ~value_parameters:[] ~types:[ bits (var "n") ] ~constraints:[ GreaterThanOrEqualTo (var "m", var "k") ]
+          TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[] ~types:[ bits (var "n") ] ~constraints:[ GreaterThanOrEqualTo (var "m", var "k") ]
         in
         assert_parameters [ (kid "n", Int) ] signature.parameters;
         assert_constraints [] signature.hypotheses);
 
+    (*
+       val to_bits : forall 'l 'x, 'l >= 0 & 0 <= 'x < 2 ^ 'l. (implicit('l), int('x)) -> bits('l)
+       'x is the value of an argument, known only at run time: the bound relates it to 'l, but does not
+       determine it, so a caller has no number to pass for it. It is no parameter, and the bound no hypothesis.
+    *)
+    "to_bits: a size variable that only an inequality relates to the types" >:: (fun _ ->
+        let at_least_zero : Constraint.t = GreaterThanOrEqualTo (var "l", constant 0)
+        in
+        let signature =
+          TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[] ~types:[ int_of (var "x"); bits (var "l") ]
+            ~constraints:[ at_least_zero; LessThanOrEqualTo (constant 0, var "x"); LessThan (var "x", PowerOf2 (var "l")) ]
+        in
+        assert_parameters [ (kid "l", Int) ] signature.parameters;
+        assert_constraints [ at_least_zero ] signature.hypotheses);
+
+    "a value parameter keeps the inequalities that relate it to the types" >:: (fun _ ->
+        let bound : Constraint.t = LessThan (var "x", PowerOf2 (var "l"))
+        in
+        let signature =
+          TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[ kid "x" ] ~types:[ bits (var "l") ] ~constraints:[ bound ]
+        in
+        assert_parameters [ (kid "l", Int); (kid "x", Int) ] signature.parameters;
+        assert_constraints [ bound ] signature.hypotheses);
+
     "value parameters: after the types' variables, sorted, without those the types mention" >:: (fun _ ->
         let signature =
-          TypeLevelParameters.of_signature ~value_parameters:[ kid "q"; kid "n"; kid "m" ] ~types:[ bits (var "n") ] ~constraints:[]
+          TypeLevelParameters.of_signature ~argument_values:[] ~value_parameters:[ kid "q"; kid "n"; kid "m" ] ~types:[ bits (var "n") ] ~constraints:[]
         in
         assert_parameters [ (kid "n", Int); (kid "m", Int); (kid "q", Int) ] signature.parameters;
         assert_identifiers [ kid "n" ] signature.inferable);
@@ -241,6 +265,36 @@ let of_function_tests =
             mk_function ~parameters:[ (id "width", int_of (var "n")) ] ~return_type:Bool (body_with_type Bool)
         in
         assert_parameters [] signature.parameters);
+
+    (*
+       val to_bits : forall 'l 'x, 'l >= 0 & 0 <= 'x < 2 ^ 'l. (implicit('l), int('x)) -> bits('l)
+       with the arguments l and n: the bounds on 'x are no hypothesis (see of_signature), but are kept
+       as bounds on the argument n whose value 'x is, for a comment
+    *)
+    "to_bits: the bounds on the value of an argument name the argument" >:: (fun _ ->
+        let at_least_zero : Constraint.t = GreaterThanOrEqualTo (var "l", constant 0)
+        in
+        let signature =
+          TypeLevelParameters.of_function @@
+            mk_function
+              ~parameters:[ (id "l", int_of (var "l")); (id "n", int_of (var "x")) ]
+              ~return_type:(bits (var "l"))
+              ~constraints:[ at_least_zero; LessThanOrEqualTo (constant 0, var "x"); LessThan (var "x", PowerOf2 (var "l")) ]
+              (body_with_type Unit)
+        in
+        assert_parameters [ (kid "l", Int) ] signature.parameters;
+        assert_constraints [ at_least_zero ] signature.hypotheses;
+        assert_constraints
+          [ LessThanOrEqualTo (constant 0, Var (id "n")); LessThan (Var (id "n"), PowerOf2 (var "l")) ]
+          signature.argument_bounds);
+
+    "a constraint over a size that no argument's value is, is no argument bound" >:: (fun _ ->
+        let signature =
+          TypeLevelParameters.of_function @@
+            mk_function ~parameters:[ (id "v", bits (var "n")) ] ~return_type:Unit ~constraints:[ GreaterThanOrEqualTo (var "m", var "n") ] (body_with_type Unit)
+        in
+        assert_constraints [] signature.hypotheses;
+        assert_constraints [] signature.argument_bounds);
 
     "the parameter and result types, and the constraints" >:: (fun _ ->
         let signature =

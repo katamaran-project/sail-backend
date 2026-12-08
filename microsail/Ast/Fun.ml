@@ -26,6 +26,12 @@ type signature =
   {
     parameters : (Identifier.t * Kind.t) list;
     hypotheses : Numeric.Constraint.t list;
+
+    (*
+       Sail's constraints on the values of arguments that the hypotheses leave out, a Var naming an argument
+       (n < 2 ^ kid__l for to_bits(l, n)); printed as a comment (see Nanosail.Ast.TypeLevelParameters.signature)
+    *)
+    argument_bounds : Numeric.Constraint.t list;
   }
 
 
@@ -69,6 +75,7 @@ let equal_signature (signature : signature) (signature' : signature) : bool =
   in
   List.equal equal_parameter signature.parameters signature'.parameters
   && List.equal Numeric.Constraint.equal signature.hypotheses signature'.hypotheses
+  && List.equal Numeric.Constraint.equal signature.argument_bounds signature'.argument_bounds
 
 
 let equal_declaration (declaration : declaration) (declaration' : declaration) : bool =

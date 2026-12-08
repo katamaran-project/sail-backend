@@ -97,6 +97,13 @@ type signature =
     parameters : (Identifier.t * Kind.t) list;   (* the implicit parameters, in order *)
     inferable  : Identifier.t list;              (* those that the types mention, which Rocq infers *)
     hypotheses : Numeric.Constraint.t list;      (* conjuncts, all over parameters *)
+
+    (*
+       Sail's constraints that bound the value of an argument, which the hypotheses leave out (see of_signature),
+       with each such value written as a Var of the argument's name: of to_bits(l, n : int('x)) with 'x < 2 ^ 'l,
+       n < 2 ^ 'l. The generated code shows them as a comment, as a contract would state them.
+    *)
+    argument_bounds : Numeric.Constraint.t list;
   }
 
 
@@ -183,16 +190,65 @@ let integer_type_variables (types : Type.t list) : Identifier.t list =
     )
 
 
+(* The expression with each size variable that names maps to a name renamed *)
+let rec rename_in_expression
+    (names               : (Identifier.t * Identifier.t) list)
+    (numeric_expression  : Numeric.Expression.t              ) : Numeric.Expression.t
+  =
+  let rename = rename_in_expression names
+  in
+  match numeric_expression with
+  | Constant value                            -> Constant value
+  | BinaryOperation (operator, left, right)   -> BinaryOperation (operator, rename left, rename right)
+  | Neg operand                               -> Neg (rename operand)
+  | PowerOf2 operand                          -> PowerOf2 (rename operand)
+  | Id identifier                             -> Id identifier
+  | Var identifier                            -> Var (Option.value ~default:identifier (List.Assoc.find names identifier ~equal:Identifier.equal))
+
+
+(* The constraint with each size variable that names maps to a name renamed (see rename_in_expression) *)
+let rec rename_in_constraint
+    (names              : (Identifier.t * Identifier.t) list)
+    (numeric_constraint : Numeric.Constraint.t              ) : Numeric.Constraint.t
+  =
+  let expression = rename_in_expression names
+  and constraint' = rename_in_constraint names
+  in
+  let type_argument (type_argument : TypeArgument.t) : TypeArgument.t =
+    match type_argument with
+    | NumericExpression numeric_expression -> NumericExpression (expression numeric_expression)
+    | Type typ                             -> Type typ
+    | Bool boolean                         -> Bool boolean
+  in
+  match numeric_constraint with
+  | Equal (left, right)                -> Equal (type_argument left, type_argument right)
+  | NotEqual (left, right)             -> NotEqual (type_argument left, type_argument right)
+  | GreaterThanOrEqualTo (left, right) -> GreaterThanOrEqualTo (expression left, expression right)
+  | GreaterThan (left, right)          -> GreaterThan (expression left, expression right)
+  | LessThanOrEqualTo (left, right)    -> LessThanOrEqualTo (expression left, expression right)
+  | LessThan (left, right)             -> LessThan (expression left, expression right)
+  | Set (identifier, values)           -> Set (Option.value ~default:identifier (List.Assoc.find names identifier ~equal:Identifier.equal), values)
+  | Or (left, right)                   -> Or (constraint' left, constraint' right)
+  | And (left, right)                  -> And (constraint' left, constraint' right)
+  | App (identifier, arguments)        -> App (identifier, arguments)
+  | Var identifier                     -> Var identifier
+  | True                               -> True
+  | False                              -> False
+
+
 (*
    The signature of the types (a function's parameter and result types) under the constraints: the variables
    of the types (see of_types), then the value_parameters (size variables of int('n) parameters that are needed)
-   that the types do not mention, then, until nothing changes, the size variables that a constraint relates to
+   that the types do not mention, then, until nothing changes, the size variables that an equality relates to
    a parameter. Its hypotheses are the constraints over these parameters (see constraints_over).
+   Its argument bounds are the other constraints whose size variables are parameters or the values of arguments
+   (argument_values maps such a size variable to the argument's name), with the arguments' names in place.
 *)
 let of_signature
-    ~(value_parameters : Identifier.t list         )
-    ~(types            : Type.t list               )
-    ~(constraints      : Numeric.Constraint.t list ) : signature
+    ~(argument_values  : (Identifier.t * Identifier.t) list      )
+    ~(value_parameters : Identifier.t list                       )
+    ~(types            : Type.t list                             )
+    ~(constraints      : Numeric.Constraint.t list               ) : signature
   =
   let from_types = of_types types
   in
@@ -204,18 +260,27 @@ let of_signature
         else Some (identifier, Kind.Int))
     |> List.dedup_and_sort ~compare:(fun (x, _) (y, _) -> Identifier.compare x y)
   in
-  let expressible : (Numeric.Constraint.t * Identifier.t list) list =
+  (*
+     The equalities, which determine a size variable from the others ('p == 8 * 'n).
+     An inequality does not: the bound 'x < 2 ^ 'l of to_bits relates the value 'x of an argument to the width 'l,
+     but a caller, such as one passing a register index known only at run time, has no number to pass for 'x.
+  *)
+  let equalities : Identifier.t list list =
     List.filter_map constraints ~f:(fun numeric_constraint ->
-        Option.map (constraint_variables numeric_constraint) ~f:(fun variables -> (numeric_constraint, variables))
+        match numeric_constraint with
+        | Equal (NumericExpression _, NumericExpression _) -> constraint_variables numeric_constraint
+        | Equal ((Type _ | Bool _), _) | Equal (NumericExpression _, (Type _ | Bool _))
+        | NotEqual (_, _) | GreaterThanOrEqualTo (_, _) | GreaterThan (_, _) | LessThanOrEqualTo (_, _) | LessThan (_, _)
+        | Set (_, _) | Or (_, _) | And (_, _) | App (_, _) | Var _ | True | False -> None
       )
   in
   let is_parameter (parameters : (Identifier.t * Kind.t) list) (identifier : Identifier.t) : bool =
     List.exists parameters ~f:(fun (identifier', _) -> Identifier.equal identifier identifier')
   in
-  (* a constraint that mentions a parameter makes its other size variables parameters too, until nothing changes *)
+  (* an equality that mentions a parameter makes its other size variables parameters too, until nothing changes *)
   let rec close (parameters : (Identifier.t * Kind.t) list) : (Identifier.t * Kind.t) list =
     let added =
-      List.concat_map expressible ~f:(fun (_, variables) ->
+      List.concat_map equalities ~f:(fun variables ->
           if List.exists variables ~f:(is_parameter parameters)
           then List.filter variables ~f:(fun identifier -> not (is_parameter parameters identifier))
           else []
@@ -231,10 +296,27 @@ let of_signature
   let hypotheses =
     constraints_over ~is_variable:(is_parameter parameters) constraints
   in
+  (* the values of arguments that are no parameters: a parameter keeps its own name (kid__l) *)
+  let argument_values =
+    List.filter argument_values ~f:(fun (identifier, _) -> not (is_parameter parameters identifier))
+  in
+  let is_argument_value (identifier : Identifier.t) : bool =
+    List.Assoc.mem argument_values identifier ~equal:Identifier.equal
+  in
+  let argument_bounds =
+    List.filter constraints ~f:(fun numeric_constraint ->
+        match constraint_variables numeric_constraint with
+        | Some variables -> List.exists variables ~f:is_argument_value
+                            && List.for_all variables ~f:(fun identifier -> is_parameter parameters identifier || is_argument_value identifier)
+        | None           -> false
+      )
+    |> List.map ~f:(rename_in_constraint argument_values)
+  in
   {
     parameters;
     inferable  = List.map ~f:fst from_types;
     hypotheses;
+    argument_bounds;
   }
 
 
@@ -252,7 +334,18 @@ let of_function (function_definition : Definition.Function.t) : signature =
   let in_body =
     List.concat_map (Statement.types function_definition.function_body) ~f:(fun typ -> List.map ~f:fst (of_type typ))
   in
+  (* 'x of an argument n : int('x) is the value of n *)
+  let argument_values : (Identifier.t * Identifier.t) list =
+    List.filter_map function_definition.function_type.parameters ~f:(fun (name, typ) ->
+        match Type.strip_aliases typ with
+        | Int (Some (Var identifier)) -> Some (identifier, name)
+        | Int (Some (Constant _ | BinaryOperation (_, _, _) | Neg _ | PowerOf2 _ | Id _))
+        | Int None | Bool | String | Bit | List _ | Unit | Enum _ | Bitvector _ | Tuple _ | Sum (_, _) | Variant _ | Record _
+        | Application (_, _) | Alias (_, _) | Range (_, _) | Function _ | TypeVariable _ | Nat | Vector (_, _) | Implicit _ -> None
+      )
+  in
   of_signature
+    ~argument_values
     ~value_parameters:(List.filter in_integer_parameters ~f:(fun identifier -> List.mem in_body identifier ~equal:Identifier.equal))
     ~types:(List.append parameter_types [ function_definition.function_type.return_type ])
     ~constraints:function_definition.type_constraints
