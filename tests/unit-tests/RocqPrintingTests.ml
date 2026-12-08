@@ -98,6 +98,10 @@ let test_value_types =
       ~value_type:"(unit * Z * Datatypes.bool * Datatypes.unit)%type";
     test "a record family at the index 4" (Record { identifier = id "S"; index = Some (Size (Constant (Z.of_int 4))) })
       ~ty:"ty.record (Rs 4)" ~value_type:"S (4)";
+    test "a list of ints" (List Int) ~ty:"(ty.list (ty.int))" ~value_type:"list (Z)";
+    test "a list of records: the element is one argument of ty.list" (List (Record { identifier = id "S"; index = None }))
+      ~ty:"(ty.list (ty.record Rs))" ~value_type:"list (S)";
+    test "a list of lists" (List (List Bool)) ~ty:"(ty.list ((ty.list (ty.bool))))" ~value_type:"list (list (Datatypes.bool))";
   ]
 
 

@@ -56,10 +56,11 @@ let rec pp_ty (typ : Ast.Ty.t) : PP.t GC.t =
         in
         GC.return @@ PP.(surround parens) @@ PP.separate_horizontally ~separator:PP.space (pp_constructor :: pp_arguments)
       end
+    (* (ty.list (<element>)): the element can take arguments itself, as in ty.record R *)
     | List element -> begin
         let* pp_element = pp_ty element
         in
-        GC.return @@ PP.(surround parens) @@ Coq.pp_application (ty "list") [ pp_element ]
+        GC.return @@ PP.(surround parens) @@ Coq.pp_application (ty "list") [ PP.(surround parens) pp_element ]
       end
     | Prod (first, second) -> begin
         let* pp_first  = pp_ty first
