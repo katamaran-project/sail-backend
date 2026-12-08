@@ -226,6 +226,36 @@ let test_types =
     test ~context:binding_nothing "bits('n) where the function does not bind 'n has a hole for its width"
       (Bitvector (Var kid_n))
       (Bitvector (Hole { message = "the width depends on kid__n, which the function's signature does not bind (a value-dependent or existential size)" }));
+
+    (*
+       In a loop, data[(8 * ('o + 1) * 's) - 1 .. 8 * 'o * 's] with 'o the loop counter's existential: the width
+       mentions 'o, which the function does not bind, but is 8 * 's once the products of 'o and 's cancel
+    *)
+    begin
+      let kid_o = id "kid__o" and kid_s = id "kid__s"
+      in
+      let binding_s : Translation.context =
+        { context with bound_type_level_identifiers = Some (Identifier.Set.singleton kid_s) }
+      and ( + ) left right : Ast.Numeric.Expression.t = BinaryOperation (Add, left, right)
+      and ( - ) left right : Ast.Numeric.Expression.t = BinaryOperation (Sub, left, right)
+      and ( * ) left right : Ast.Numeric.Expression.t = BinaryOperation (Mul, left, right)
+      in
+      let o : Ast.Numeric.Expression.t = Var kid_o and s : Ast.Numeric.Expression.t = Var kid_s
+      in
+      "a width that mentions an unbound variable" >::: [
+        test ~context:binding_s "is normalised when that removes the variable: bits(((8 * ('o + 1) * 's) - 1) - 8 * 'o * 's + 1) is ty.bvec (8 * s)"
+          (Bitvector ((((constant 8 * (o + constant 1)) * s - constant 1) - (constant 8 * o) * s) + constant 1))
+          (Bitvector (Size (BinaryOperation (Mul, size_constant 8, Var kid_s))));
+
+        test ~context:binding_s "has a hole when the variable stays: bits('o * 's)"
+          (Bitvector (o * s))
+          (Bitvector (Hole { message = "the width depends on kid__o, which the function's signature does not bind (a value-dependent or existential size)" }));
+
+        test ~context:binding_s "a width without unbound variables is not normalised: bits('s + 's) stays s + s"
+          (Bitvector (s + s))
+          (Bitvector (Size (BinaryOperation (Add, Var kid_s, Var kid_s))));
+      ]
+    end;
   ]
 
 

@@ -165,6 +165,11 @@ let context_of_program
    and a hole if Rocq cannot express it inside the function whose signature binds bound (see Sizes).
    With type xlen : Int = 32 inlined, xlen * 2 is the size 32 * 2; in a function that does not bind 'n,
    bits('n) has a hole for its width.
+
+   A size that mentions a variable the signature does not bind is put in normal form first (see
+   Numeric.Expression.normalise_polynomial), in case the variable cancels out: in a loop whose counter 'o is
+   such a variable, the width of data[(8 * ('o + 1) * 's) - 1 .. 8 * 'o * 's] is 8 * 's. A size that Rocq
+   can express as it is stays as it is.
 *)
 let decide_size
     ~(inline_abbreviations : Sizes.abbreviations option)
@@ -188,10 +193,23 @@ let decide_size
       | Ok ()                   -> Size (Vocabulary.numeric_expression size)
       | Error DividesVariable   -> Hole { message = "the width divides a size variable, which needs Sail's constraints" }
       | Error (Unbound unbound) -> begin
-          let message =
-            Printf.sprintf "the width depends on %s, which the function's signature does not bind (a value-dependent or existential size)" (Identifier.to_string unbound)
+          let normalised : Ast.Numeric.Expression.t option =
+            match Ast.Numeric.Expression.normalise_polynomial size with
+            | Some normalised -> begin
+                match Sizes.check ~bound normalised with
+                | Ok ()                                -> Some normalised
+                | Error (Unbound _ | DividesVariable) -> None
+              end
+            | None -> None
           in
-          Hole { message }
+          match normalised with
+          | Some normalised -> Size (Vocabulary.numeric_expression normalised)
+          | None            -> begin
+              let message =
+                Printf.sprintf "the width depends on %s, which the function's signature does not bind (a value-dependent or existential size)" (Identifier.to_string unbound)
+              in
+              Hole { message }
+            end
         end
     end
 

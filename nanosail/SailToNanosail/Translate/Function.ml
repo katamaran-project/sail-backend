@@ -764,19 +764,25 @@ let is_early_return (function_identifier : S.id) : bool =
    or bits(8 * 'n) where the signature has bits('p8_times_n) with 'p8_times_n == 8 * 'n, cannot be
    identified with the parameter's width by Rocq. When Sail's solver proves, under the constraints in
    the environment, that the width equals a size variable of the function's quantifier, the width is
-   that variable. Sail's existential variables (named with a #) are not candidates.
+   that variable. Sail's existential variables (named with a #) are not candidates, but the width may mention them.
 *)
 let rec normalise_widths
     (environment : Libsail.Type_check.Env.t)
     (typ         : S.typ                   ) : S.typ
   =
-  let candidates : S.kid list =
+  let in_environment : S.kid list =
     Libsail.Ast_compare.KBindings.bindings (Libsail.Type_check.Env.get_typ_vars environment)
     |> List.filter_map ~f:(fun (kid, kind) ->
         match kind with
-        | S.K_int when not (String.contains (Libsail.Ast_util.string_of_kid kid) '#') -> Some kid
-        | K_int | K_type | K_bool -> None
+        | S.K_int         -> Some kid
+        | K_type | K_bool -> None
       )
+  in
+  let is_existential (kid : S.kid) : bool =
+    String.contains (Libsail.Ast_util.string_of_kid kid) '#'
+  in
+  let candidates : S.kid list =
+    List.filter in_environment ~f:(fun kid -> not (is_existential kid))
   in
   let normalise_nexp (nexp : S.nexp) : S.nexp =
     let S.Nexp_aux (unwrapped_nexp, _) = nexp
@@ -790,10 +796,14 @@ let rec normalise_widths
     | Nexp_app _ | Nexp_times _ | Nexp_sum _ | Nexp_minus _ | Nexp_neg _ | Nexp_exp _ | Nexp_if _ -> begin
         let in_nexp = Libsail.Ast_util.tyvars_of_nexp nexp
         in
-        (* only when every size variable of the width is a candidate, so that the solver has the constraints *)
+        (*
+           only when the environment binds every size variable of the width, so that the solver has the constraints;
+           the width may mention existential variables, which can cancel out, as offset in the width
+           8 * (offset + 1) * 'n - 1 - 8 * offset * 'n + 1 of a slice whose bounds depend on a loop counter
+        *)
         if
           Libsail.Ast_compare.KidSet.is_empty in_nexp
-          || not (Libsail.Ast_compare.KidSet.for_all (fun kid -> List.mem candidates kid ~equal:(fun a b -> Libsail.Ast_compare.Kid.compare a b = 0)) in_nexp)
+          || not (Libsail.Ast_compare.KidSet.for_all (fun kid -> List.mem in_environment kid ~equal:(fun a b -> Libsail.Ast_compare.Kid.compare a b = 0)) in_nexp)
         then
           nexp
         else

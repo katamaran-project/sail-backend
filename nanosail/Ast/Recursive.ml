@@ -275,56 +275,103 @@ module NumericExpression = struct
 
 
   (*
-     A linear numeric expression in normal form: the sum of its variables, each with its coefficient, and
-     its constant. Sail's width of v[('n - 1) .. 0], ('n - 1) - (0 - 1), is 'n; 2 * 'n - 'n + 3 is 'n + 3.
-     The variables keep the order in which they first appear, and a variable whose coefficients add up to
-     0 disappears ('n - 'n is 0). None for an expression that is not linear: 'n * 'm, 'n / 2, 2 ^ 'n.
+     A numeric expression without divisions, moduli or powers in normal form: the sum of its products of
+     variables (Var or Id), each with its coefficient, and its constant. The products of two variables in
+     the width of data[(8 * ('o + 1) * 's) - 1 .. 8 * 'o * 's], ((8 * ('o + 1) * 's) - 1) - (8 * 'o * 's) + 1,
+     cancel, which leaves 8 * 's.
+
+     The factors of a product are sorted by name ('m * 'n for 'n * 'm), so that equal products are written
+     the same. The products keep the order in which they first appear, a product whose coefficients add up to
+     0 disappears ('n * 'm - 'm * 'n is 0), and the constant comes last. None for an expression with a
+     division, modulus or power: 'n / 2, 'n % 2, 2 ^ 'n.
   *)
-  let normalise_linear (expression : t) : t option =
-    (* the coefficient of each atom (a Var or an Id), and the constant *)
-    let rec linear (expression : t) : ((t * Z.t) list * Z.t) option =
-      let scale (factor : Z.t) ((terms, constant) : (t * Z.t) list * Z.t) : (t * Z.t) list * Z.t =
-        (List.map terms ~f:(fun (atom, coefficient) -> (atom, Z.mul factor coefficient)), Z.mul factor constant)
-      and add ((terms_1, constant_1) : (t * Z.t) list * Z.t) ((terms_2, constant_2) : (t * Z.t) list * Z.t) : (t * Z.t) list * Z.t =
-        (terms_1 @ terms_2, Z.add constant_1 constant_2)
+  let normalise_polynomial_terms (expression : t) : ((t list * Z.t) list * Z.t) option =
+    (* a product of variables, sorted by name *)
+    let product (factors : t list) : t list =
+      List.sort factors ~compare:(fun factor factor' -> String.compare (to_string factor) (to_string factor'))
+    in
+    let scale (factor : Z.t) ((terms, constant) : (t list * Z.t) list * Z.t) : (t list * Z.t) list * Z.t =
+      (List.map terms ~f:(fun (factors, coefficient) -> (factors, Z.mul factor coefficient)), Z.mul factor constant)
+    and add ((terms_1, constant_1) : (t list * Z.t) list * Z.t) ((terms_2, constant_2) : (t list * Z.t) list * Z.t) : (t list * Z.t) list * Z.t =
+      (terms_1 @ terms_2, Z.add constant_1 constant_2)
+    in
+    (* (t1 + c1) * (t2 + c2) is t1 * c2 + t1 * t2 + c1 * t2 + c1 * c2 *)
+    let multiply ((terms_1, constant_1) : (t list * Z.t) list * Z.t) ((terms_2, constant_2) : (t list * Z.t) list * Z.t) : (t list * Z.t) list * Z.t =
+      let cross =
+        List.concat_map terms_1 ~f:(fun (factors_1, coefficient_1) ->
+            List.map terms_2 ~f:(fun (factors_2, coefficient_2) -> (product (factors_1 @ factors_2), Z.mul coefficient_1 coefficient_2)))
       in
+      (* a product times a constant 0 is no product: it does not take a place in the order of first appearance *)
+      let times (constant : Z.t) (terms : (t list * Z.t) list) : (t list * Z.t) list =
+        if Z.equal constant Z.zero then [] else fst (scale constant (terms, Z.zero))
+      in
+      (times constant_2 terms_1 @ cross @ times constant_1 terms_2, Z.mul constant_1 constant_2)
+    in
+    let rec polynomial (expression : t) : ((t list * Z.t) list * Z.t) option =
       match expression with
       | Constant value -> Some ([], value)
-      | Var _          -> Some ([ (expression, Z.one) ], Z.zero)
-      | Id _           -> Some ([ (expression, Z.one) ], Z.zero)
-      | Neg operand    -> Option.map (linear operand) ~f:(scale Z.minus_one)
+      | Var _          -> Some ([ ([ expression ], Z.one) ], Z.zero)
+      | Id _           -> Some ([ ([ expression ], Z.one) ], Z.zero)
+      | Neg operand    -> Option.map (polynomial operand) ~f:(scale Z.minus_one)
       | PowerOf2 _     -> None
-      | BinaryOperation (Add, left, right) -> Option.map2 (linear left) (linear right) ~f:add
-      | BinaryOperation (Sub, left, right) -> Option.map2 (linear left) (linear right) ~f:(fun left right -> add left (scale Z.minus_one right))
-      | BinaryOperation (Mul, Constant factor, operand)
-      | BinaryOperation (Mul, operand, Constant factor) -> Option.map (linear operand) ~f:(scale factor)
-      | BinaryOperation ((Mul | Div | Mod), _, _) -> None
+      | BinaryOperation (Add, left, right) -> Option.map2 (polynomial left) (polynomial right) ~f:add
+      | BinaryOperation (Sub, left, right) -> Option.map2 (polynomial left) (polynomial right) ~f:(fun left right -> add left (scale Z.minus_one right))
+      | BinaryOperation (Mul, left, right) -> Option.map2 (polynomial left) (polynomial right) ~f:multiply
+      | BinaryOperation ((Div | Mod), _, _) -> None
     in
-    match linear expression with
+    let equal_product (factors : t list) (factors' : t list) : bool =
+      List.equal equal factors factors'
+    in
+    match polynomial expression with
     | None                   -> None
     | Some (terms, constant) -> begin
-        (* the coefficients of each atom added up, in order of first appearance *)
-        let collected : (t * Z.t) list =
-          List.fold terms ~init:[] ~f:(fun collected (atom, coefficient) ->
-              match List.Assoc.find collected atom ~equal with
-              | Some _ -> List.map collected ~f:(fun (atom', sum) -> if equal atom atom' then (atom', Z.add sum coefficient) else (atom', sum))
-              | None   -> collected @ [ (atom, coefficient) ]
+        (* the coefficients of each product added up, in order of first appearance *)
+        let collected : (t list * Z.t) list =
+          List.fold terms ~init:[] ~f:(fun collected (factors, coefficient) ->
+              match List.Assoc.find collected factors ~equal:equal_product with
+              | Some _ -> List.map collected ~f:(fun (factors', sum) -> if equal_product factors factors' then (factors', Z.add sum coefficient) else (factors', sum))
+              | None   -> collected @ [ (factors, coefficient) ]
             )
           |> List.filter ~f:(fun (_, coefficient) -> not (Z.equal coefficient Z.zero))
         in
-        let term ((atom, coefficient) : t * Z.t) : t =
-          if Z.equal coefficient Z.one then atom else BinaryOperation (Mul, Constant coefficient, atom)
-        in
-        match collected with
-        | []            -> Some (Constant constant)
-        | first :: rest -> begin
-            let sum = List.fold rest ~init:(term first) ~f:(fun sum next -> BinaryOperation (Add, sum, term next))
-            in
-            if Z.equal constant Z.zero then Some sum
-            else if Z.gt constant Z.zero then Some (BinaryOperation (Add, sum, Constant constant))
-            else Some (BinaryOperation (Sub, sum, Constant (Z.neg constant)))
-          end
+        Some (collected, constant)
       end
+
+
+  (* The normal form (see normalise_polynomial_terms) as an expression: c * ('n * 'm) + ... + constant *)
+  let polynomial_of_terms ((terms, constant) : (t list * Z.t) list * Z.t) : t =
+    let term ((factors, coefficient) : t list * Z.t) : t =
+      let product =
+        match factors with
+        | first :: rest -> List.fold rest ~init:first ~f:(fun product factor -> BinaryOperation (Mul, product, factor))
+        | []            -> Constant Z.one
+      in
+      if Z.equal coefficient Z.one then product else BinaryOperation (Mul, Constant coefficient, product)
+    in
+    match terms with
+    | []            -> Constant constant
+    | first :: rest -> begin
+        let sum = List.fold rest ~init:(term first) ~f:(fun sum next -> BinaryOperation (Add, sum, term next))
+        in
+        if Z.equal constant Z.zero then sum
+        else if Z.gt constant Z.zero then BinaryOperation (Add, sum, Constant constant)
+        else BinaryOperation (Sub, sum, Constant (Z.neg constant))
+      end
+
+
+  let normalise_polynomial (expression : t) : t option =
+    Option.map (normalise_polynomial_terms expression) ~f:polynomial_of_terms
+
+
+  (*
+     A linear numeric expression in normal form (see normalise_polynomial): the sum of its variables, each with
+     its coefficient, and its constant. Sail's width of v[('n - 1) .. 0], ('n - 1) - (0 - 1), is 'n; 2 * 'n - 'n + 3
+     is 'n + 3. None for an expression that is not linear: 'n * 'm, 'n / 2, 2 ^ 'n.
+  *)
+  let normalise_linear (expression : t) : t option =
+    match normalise_polynomial_terms expression with
+    | Some (terms, constant) when List.for_all terms ~f:(fun (factors, _) -> Int.equal (List.length factors) 1) -> Some (polynomial_of_terms (terms, constant))
+    | Some _ | None -> None
 
 
   let rec to_fexpr (numeric_expression : t) : FExpr.t =
