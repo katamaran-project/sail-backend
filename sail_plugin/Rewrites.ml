@@ -402,6 +402,11 @@ let plugin_rewrites : R.rewrite_sequence =
   :: ("fold_constant_type_conditionals", Sail_katamaran_rewrites.ConstantTypeConditionals.rewrite)
   (* Writes the paths of the model's Sail files in string literals relative to the model (see SourcePaths) *)
   :: ("relative_source_paths", Sail_katamaran_rewrites.RelativeSourcePaths.rewrite)
+  (*
+    With (split-vector-registers), splits each register whose type is a vector into one register per element (see Sail_katamaran_rewrites.VectorRegisters).
+    It adds and removes definitions, so the recheck_defs below must follow it.
+  *)
+  :: ("split_vector_registers", Sail_katamaran_rewrites.VectorRegisters.rewrite)
   :: R.instantiate_rewrites [
          ("recheck_defs", []);
          ("attach_effects", []);

@@ -30,18 +30,7 @@ let rewrite_solved_indices (expression : Sail.type_annotation S.exp) : Sail.type
   let solved_value (argument : Sail.type_annotation S.exp) : Z.t option =
     match sail_integer_value argument with
     | Some _ -> None   (* already a constant *)
-    | None   -> begin
-        if
-          Libsail.Ast_util.effectful (TypeCheck.effect_of argument)
-        then
-          None
-        else
-          let environment = TypeCheck.env_of argument
-          in
-          match TypeCheck.destruct_atom_nexp environment (TypeCheck.typ_of argument) with
-          | None      -> None
-          | Some nexp -> (try TypeCheck.solve_unique environment nexp with _ -> None)
-      end
+    | None   -> sail_solved_integer_value argument
   in
   let rewrite
       (unwrapped_expression : Sail.type_annotation S.exp_aux)

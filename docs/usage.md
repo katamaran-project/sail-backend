@@ -312,6 +312,7 @@ Annotates functions with the nanosail AST.
 - `(polymorphic-function-max-copies 2)`: a function polymorphic in a union's type parameter (`forall ('a : Type). MemoryAccessType('a) -> bool`) that is called at no more types than this is copied once per type; called at more, each call is inlined. 2 by default; 0 inlines every call. See [functions polymorphic in a width or a type](#functions-polymorphic-in-a-width-or-a-type) and `Sail_katamaran_rewrites.UnionPolymorphicFunctions`.
 - `(enumerate-runtime-sizes)` or `(enumerate-runtime-sizes execute_LOAD execute_STORE)`: copies the code that depends on a size known only at run time once per value of the size (as helper functions for a parameter), in every function or only in the listed ones. Off by default. See [sizes known only at run time](#sizes-known-only-at-run-time).
 - `(enumerate-runtime-sizes-max-values 8)`: the most values such a size may take to be enumerated; 8 by default.
+- `(split-vector-registers)`: splits each vector register into one register per element. Off by default. See [vector registers](#vector-registers).
 - `(template-block-delimiters "(*<" ">*)")`: the lines that start and end a template block.
 
 ### `monomorphize`
@@ -433,7 +434,7 @@ Ignoring a function only drops its definition: its callers still call it, so the
  (as-failure translate32)              ; a call becomes stm_fail
  (as-unconstrained pmp_allows)         ; a call becomes an unconstrained value
  (as-value (pmp_check "None()"))       ; a call becomes the given Sail expression
- (registers pmpaddr0 pmpcfg_n))        ; left out of Reg
+ (registers pmpaddr0 pmpcfg_n__17..63)) ; left out of Reg
 ```
 
 - **No-op**: each call becomes the unit value `stm_exp (exp_val ty.unit tt)`. Only for functions that return `unit`, such as printing and tracing.
@@ -450,11 +451,33 @@ Ignoring a function only drops its definition: its callers still call it, so the
   For a function whose result is known or chosen, such as a platform setting (`sys_pmp_count` is `0`) or a check that is assumed to pass (`pmpCheck` is `None()`).
   An expression that does not parse or type-check stops the translation with an error.
 - **Registers**: an excluded register is left out of `Reg`. Each read of it becomes an unconstrained value of its type, as above, and each write a no-op (the written value is still computed).
+  A range `r__17..63` stands for the element registers `r__17` to `r__63` of a vector register `r` (see [Vector registers](#vector-registers)).
+  Excluding `r` itself keeps it whole: it is not split, and left out of `Reg`.
 
 An excluded function's definition and its `val` specification are not translated, as with `(ignore (functions ...))`.
 The names are Sail's names. Each form adds to the earlier ones; excluding the same function in two different ways is an error.
 The CHERIoT loop generates these forms from the `[policy-excluded]` table of `tests/cheriot/scope.toml` ([loop](../case-studies/cheriot/docs/loop.md#policy-exclusions)).
 See the `tests/coq-tests/exclude-*` tests. `as-value` takes pairs of the function's name and the expression.
+
+### Vector registers
+
+Katamaran has no type for a vector of values. With `(split-vector-registers)` (off by default), a register whose type is a vector is split into one register per element:
+
+```sail
+register cfgs : vector(3, bits(8))
+```
+
+becomes the registers `cfgs__0`, `cfgs__1` and `cfgs__2` of type `bits(8)`, and two functions that pick an element's register by its index,
+`cfgs__read(i)` and `cfgs__write(i, v)` (`if i == 0 then cfgs__0 else if i == 1 then ...`).
+A read `cfgs[i]` or write `cfgs[i] = v` with an index known at compile time reads or writes the element's register; one with an index known only at run time calls `cfgs__read` or `cfgs__write`.
+An initial value `vector_init(n, x)` becomes the initial value `x` of each element.
+The elements keep the type that Sail gives them, as the element registers of Katamaran's hand-written `RiscvPmp` (`pmp0cfg`, `pmp1cfg`) do, but without re-encoding the elements.
+
+Without the setting, every vector register is kept whole, as a hole in `Reg`.
+With it, a vector register is still kept whole, with a warning, when the program uses it other than through its elements (passes it to a function, assigns it a vector), also in an ignored function;
+when its length is not a constant; when its initial value is not one value for every element; or when the name of an element or of one of the functions is taken.
+The configuration can exclude some of the elements (`(exclude (registers cfgs__2..3))`, see above), or the whole register.
+See the tests `tests/coq-tests/vector-registers` and `tests/coq-tests/vector-registers-excluded-range`.
 
 ### Externs: muSail operations and foreign functions
 

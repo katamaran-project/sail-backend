@@ -3,12 +3,12 @@ default Order dec
 $include <prelude.sail>
 
 /*
-   (exclude-registers '("pmpaddr0" "pmpcfg_n")) leaves pmpaddr0 and pmpcfg_n out
+   (exclude (registers pmpaddr0 pmpcfg_n)) leaves pmpaddr0 and pmpcfg_n out
    of Reg. A read of an excluded register becomes an unconstrained value of the
    register's type, a write a no-op (the written value is still computed).
-   pmpcfg_n is a vector of bitvectors, a register type that Reg cannot hold
-   yet (as CHERIoT's PMP registers); excluding it is the only way to get Reg
-   through Rocq.
+   pmpcfg_n is a vector register; with (split-vector-registers) it would be
+   split into one register per element (see vector-registers), and excluding
+   it keeps it whole.
 */
 
 register pmpaddr0 : bits(32)

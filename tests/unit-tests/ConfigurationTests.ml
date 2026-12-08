@@ -199,6 +199,48 @@ let test_enumerate_runtime_sizes =
     end
 
 
+(*
+   (exclude (registers ...)) takes register names, and ranges of the element registers that a vector
+   register is split into (see Sail_katamaran_rewrites.VectorRegisters): cfgs__2..4 is cfgs__2, cfgs__3, cfgs__4.
+*)
+let test_excluded_register_ranges =
+  "excluded register ranges" >:: fun _ -> begin
+      let original = Configuration.(get excluded_registers)
+      in
+      Exn.protect ~finally:(fun () -> Configuration.(set excluded_registers) original) ~f:(fun () ->
+          let excluded name = Configuration.is_excluded_register name
+          and contains message part = check_bool (Printf.sprintf "%S contains %S" message part) true (String.is_substring message ~substring:part)
+          in
+          load_configuration "(exclude (registers cfg_plain cfg_vec__2..4))";
+          check_bool "a name" true (excluded "cfg_plain");
+          check_bool "the first of the range" true (excluded "cfg_vec__2");
+          check_bool "inside the range" true (excluded "cfg_vec__3");
+          check_bool "the last of the range" true (excluded "cfg_vec__4");
+          check_bool "below the range" false (excluded "cfg_vec__1");
+          check_bool "above the range" false (excluded "cfg_vec__5");
+          check_bool "the range itself is not a name" false (excluded "cfg_vec__2..4");
+          load_configuration "(exclude (registers cfg_one__7..7))";
+          check_bool "a range of one element" true (excluded "cfg_one__7");
+          contains (failure_message (fun () -> load_configuration "(exclude (registers cfg_bad__5..3))")) "cfg_bad__5..3";
+          contains (failure_message (fun () -> load_configuration "(exclude (registers cfg_bad__a..3))")) "cfg_bad__a..3";
+          contains (failure_message (fun () -> load_configuration "(exclude (registers cfg_bad..3))")) "cfg_bad..3")
+    end
+
+
+(* Splitting vector registers is opt-in: off by default, on with (split-vector-registers) *)
+let test_split_vector_registers =
+  "split vector registers" >:: fun _ -> begin
+      let original = Configuration.(get split_vector_registers)
+      in
+      Exn.protect ~finally:(fun () -> Configuration.(set split_vector_registers) original) ~f:(fun () ->
+          check_bool "off by default" false original;
+          load_configuration "(split-vector-registers)";
+          check_bool "turned on" true Configuration.(get split_vector_registers);
+          load_configuration "(split-vector-registers false)";
+          check_bool "turned off" false Configuration.(get split_vector_registers))
+    end
+
+
 let test_suite =
   "configuration" >::: [
     test_patterns;
@@ -209,4 +251,6 @@ let test_suite =
     test_errors;
     test_polymorphic_function_max_copies;
     test_enumerate_runtime_sizes;
+    test_excluded_register_ranges;
+    test_split_vector_registers;
   ]

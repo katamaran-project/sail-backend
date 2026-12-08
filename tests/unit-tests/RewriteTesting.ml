@@ -14,9 +14,12 @@ module R        = Libsail.Rewrites
 module Rewriter = Libsail.Rewriter
 
 
-(* Parses and type-checks the definitions, each given as source; the result is the AST and its environment *)
-let type_check (sources : string list) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t =
-  let definitions, _ =
+(*
+   Parses and type-checks the definitions, each given as source; the result is the AST, its environment,
+   and the parsing context, which knows the type synonyms of the definitions
+*)
+let type_check_with_context (sources : string list) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t * Libsail.Initial_check.ctx =
+  let definitions, context =
     List.fold sources ~init:([], Libsail.Initial_check.initial_ctx) ~f:(fun (definitions, context) source ->
         let definitions', context' = Libsail.Initial_check.defs_of_string Stdlib.__POS__ context source
         in
@@ -27,18 +30,26 @@ let type_check (sources : string list) : Libsail.Type_check.typed_ast * Libsail.
     | Libsail.Type_error.Type_error (location, error) ->
        assert_failure (Printf.sprintf "%s: %s" (Libsail.Reporting.loc_to_string location) (fst (Libsail.Type_error.string_of_type_error error)))
   in
-  ({ Libsail.Ast_defs.defs = typed_definitions; comments = [] }, env)
+  ({ Libsail.Ast_defs.defs = typed_definitions; comments = [] }, env, context)
+
+
+(* Parses and type-checks the definitions, each given as source; the result is the AST and its environment *)
+let type_check (sources : string list) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t =
+  let ast, env, _ = type_check_with_context sources
+  in
+  (ast, env)
 
 
 (* Runs the rewrites on the AST, as the plugin runs its own (see sail_plugin/Rewrites.ml) *)
 let run_rewrites
+    ?(context : Libsail.Initial_check.ctx = Libsail.Initial_check.initial_ctx)
     (rewrites : R.rewrite_sequence           )
     (ast      : Libsail.Type_check.typed_ast )
     (env      : Libsail.Type_check.Env.t     ) : Libsail.Type_check.typed_ast * Libsail.Type_check.Env.t
   =
   let effect_info = Libsail.Effects.infer_side_effects true ast
   in
-  let _, ast, _, env = R.rewrite Libsail.Initial_check.initial_ctx effect_info env rewrites ast
+  let _, ast, _, env = R.rewrite context effect_info env rewrites ast
   in
   (ast, env)
 
@@ -175,6 +186,53 @@ let test_rewrite
     ~(expected: string            ) : test
   =
   name >:: fun _ -> assert_rewritten rewrites ~prelude ~source ~expected
+
+
+(* Each definition as Sail prints it, on one line *)
+let definitions_to_strings (ast : Libsail.Type_check.typed_ast) : string list =
+  List.map ast.defs ~f:(fun definition ->
+      one_line @@ Libsail.Pretty_print_sail.Document.to_string @@ Libsail.Pretty_print_sail.doc_def (Libsail.Type_check.strip_def definition))
+
+
+(*
+   The definitions that follow the prelude, after the rewrites and Sail's recheck_defs,
+   which type checks the whole program again as the plugin does after its first rewrites
+   (see sail_plugin/Rewrites.ml): a rewrite that adds or removes definitions must leave a program
+   that type checks.
+*)
+let rewritten_definitions
+    (rewrites : R.rewrite_sequence)
+    ~(prelude : string list       )
+    (sources  : string list       ) : string list
+  =
+  let prelude_length = List.length (fst (type_check prelude)).defs
+  in
+  let ast, env, context = type_check_with_context (prelude @ sources)
+  in
+  let ast, _ = run_rewrites ~context (R.instantiate_rewrites [ ("attach_effects", []) ] @ rewrites @ R.instantiate_rewrites [ ("recheck_defs", []) ]) ast env
+  in
+  List.drop (definitions_to_strings ast) prelude_length
+
+
+(* The definitions that follow the prelude, type-checked, as Sail prints them *)
+let checked_definitions
+    ~(prelude : string list)
+    (sources  : string list) : string list
+  =
+  let prelude_length = List.length (fst (type_check prelude)).defs
+  in
+  List.drop (definitions_to_strings (fst (type_check (prelude @ sources)))) prelude_length
+
+
+(* The rewrites turn the definitions in source into those in expected; prelude is added to both *)
+let assert_definitions_rewritten
+    (rewrites : R.rewrite_sequence)
+    ~(prelude : string list       )
+    ~(source  : string list       )
+    ~(expected: string list       ) : unit
+  =
+  Libsail.Parmap.toplevel_handler @@ fun () ->
+    assert_equal ~printer:(String.concat ~sep:"\n") (checked_definitions ~prelude expected) (rewritten_definitions rewrites ~prelude source)
 
 
 (* The rewrites leave the function f defined by source as it is *)

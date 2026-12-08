@@ -56,6 +56,7 @@ val pretty_print_let : bool Setting.t
 val pretty_print_match_enum : bool Setting.t
 val pretty_print_binary_operators : bool Setting.t
 val pretty_print_function_calls : bool Setting.t
+val split_vector_registers : bool Setting.t
 val show_generation_blocks : bool Setting.t
 val bitvectors_zeros_ones_as_literal : bool Setting.t
 val inline_definitions_in_notations : bool Setting.t

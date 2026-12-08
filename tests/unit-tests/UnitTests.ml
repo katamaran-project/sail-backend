@@ -23,6 +23,7 @@ let tests =
     ParameterPatternsTests.test_suite;
     TupleParametersTests.test_suite;
     RegisterSettersTests.test_suite;
+    VectorRegistersTests.test_suite;
     AssertMessagesTests.test_suite;
     ExcludedCallsTests.test_suite;
     SolvedIndicesTests.test_suite;

@@ -365,6 +365,14 @@ let pretty_print_function_calls = Setting.mk false
    Outputs extra debug info.
    Superseded by HTML generation.
 *)
+(*
+   Split each register whose type is a vector into one register per element (docs/usage.md#vector-registers).
+   Off by default: a vector register stays whole, as a hole in Reg.
+
+     (split-vector-registers)
+*)
+let split_vector_registers = Setting.mk false
+
 let show_generation_blocks = Setting.mk false
 
 (* Use bv 0 instead of Bitvector.bv.zero, analogously for ones *)
@@ -495,8 +503,48 @@ module Reader = struct
   let add_names (setting : NameFilter.t Setting.t) (arguments : Node.t list) : unit =
     Setting.update setting ~f:(fun filter -> NameFilter.union filter (name_filter arguments))
 
-  let add_name_set (setting : Base.Set.M(Base.String).t Setting.t) (arguments : Node.t list) : unit =
-    Setting.update setting ~f:(fun names' -> Base.Set.union names' (Base.Set.of_list (module Base.String) (names arguments)))
+  let add_name_set (setting : Base.Set.M(Base.String).t Setting.t) (added : string list) : unit =
+    Setting.update setting ~f:(fun names' -> Base.Set.union names' (Base.Set.of_list (module Base.String) added))
+
+  (*
+     Register names, where cfgs__2..4 stands for cfgs__2, cfgs__3 and cfgs__4: the registers that
+     a vector register cfgs is split into (see Sail_katamaran_rewrites.VectorRegisters)
+  *)
+  let register_names (nodes : Node.t list) : string list =
+    let expand (node : Node.t) : string list =
+      let text = name node
+      in
+      match String.substr_index text ~pattern:".." with
+      | None              -> [ text ]
+      | Some range_start  -> begin
+          let invalid () =
+            error (Node.location node) @@ Printf.sprintf "expected a register name or a range <register>__<first>..<last>, not %s" text
+          in
+          let first_part = String.prefix text range_start
+          and last       = String.drop_prefix text (range_start + 2)
+          in
+          match String.substr_index_all first_part ~may_overlap:false ~pattern:"__" |> List.last with
+          | None                  -> invalid ()
+          | Some separator -> begin
+              let register = String.prefix first_part separator
+              and first    = String.drop_prefix first_part (separator + 2)
+              in
+              let is_number (digits : string) = not (String.is_empty digits) && String.for_all digits ~f:Char.is_digit
+              in
+              if
+                String.is_empty register || not (is_number first) || not (is_number last)
+              then
+                invalid ()
+              else
+                let first = Int.of_string first
+                and last  = Int.of_string last
+                in
+                if first > last then invalid ();
+                List.init (last - first + 1) ~f:(fun offset -> Printf.sprintf "%s__%d" register (first + offset))
+            end
+        end
+    in
+    List.concat_map nodes ~f:expand
 
   let add_template (template_filename : string) (location : ConfigurationFile.Location.t) : unit =
     (* The output file is named after the template, without ".template" *)
@@ -607,6 +655,7 @@ module Reader = struct
       ("annotate-functions-with-ast"     , annotate_functions_with_ast     );
       ("dump-nanosail-ast"               , dump_nanosail_ast               );
       ("preserve-file-structure"         , preserve_file_structure         );
+      ("split-vector-registers"          , split_vector_registers          );
     ]
 
   let apply (node : Node.t) : unit =
@@ -671,7 +720,7 @@ module Reader = struct
                 | "as-failure"       -> excluded_as Failure
                 | "as-unconstrained" -> excluded_as Unconstrained
                 | "as-value"         -> add_exclusions part_location @@ List.map part_arguments ~f:(fun node -> let name, value = pair node in (name, FunctionExclusion.Value value))
-                | "registers"        -> add_name_set excluded_registers part_arguments
+                | "registers"        -> add_name_set excluded_registers (register_names part_arguments)
                 | _                  -> unknown_part option part part_location known)
           end
         | "foreign-functions" -> begin
