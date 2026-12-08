@@ -855,7 +855,7 @@ function wX_bits (Regidx(i) : regidx, data : bits(32)) = sail_zero_extend(i, 32)
 ```coq
 Definition fun_wX_bits : Stm [ "arg#0" ∷ ty.union Uregidx; "data" ∷ ty.bvec 32 ] (ty.bvec 32) :=
   stm_match_union_alt_list Uregidx (stm_exp (exp_var "arg#0"))
-    [ existT Kregidx (MkAlt (pat_var "i") (* the body *)) ]
+    [ existT KRegidx (MkAlt (pat_var "i") (* the body *)) ]
     Logic.I.
 ```
 

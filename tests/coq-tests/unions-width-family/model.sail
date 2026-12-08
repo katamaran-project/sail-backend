@@ -7,7 +7,7 @@ $include <prelude.sail>
    is one Rocq family indexed by the width, like Katamaran's RiscvPmp memory_op_result:
 
      Inductive Res_bits (kid__n : nat) : Set := Val_bits : bv kid__n -> ... | Exc_bits : bv 4 -> ...
-     | Ures_bits (n : nat)                                   (in Unions)
+     | URes_bits (n : nat)                                   (in Unions)
 
    Its uses at closed widths (Res(bits(32))) are the family at that width.
    Its uses at other types (Res(bool)) are monomorphic copies, as before.

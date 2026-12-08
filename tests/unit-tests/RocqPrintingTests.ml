@@ -97,10 +97,10 @@ let test_value_types =
       ~ty:(lines [ "ty.tuple ["; "           ty.int;"; "           ty.bool;"; "           ty.unit"; "         ]" ])
       ~value_type:"(unit * Z * Datatypes.bool * Datatypes.unit)%type";
     test "a record family at the index 4" (Record { identifier = id "S"; index = Some (Size (Constant (Z.of_int 4))) })
-      ~ty:"ty.record (Rs 4)" ~value_type:"S (4)";
+      ~ty:"ty.record (RS 4)" ~value_type:"S (4)";
     test "a list of ints" (List Int) ~ty:"(ty.list (ty.int))" ~value_type:"list (Z)";
     test "a list of records: the element is one argument of ty.list" (List (Record { identifier = id "S"; index = None }))
-      ~ty:"(ty.list (ty.record Rs))" ~value_type:"list (S)";
+      ~ty:"(ty.list (ty.record RS))" ~value_type:"list (S)";
     test "a list of lists" (List (List Bool)) ~ty:"(ty.list ((ty.list (ty.bool))))" ~value_type:"list (list (Datatypes.bool))";
   ]
 
@@ -128,10 +128,49 @@ let test_argument_bounds =
   ]
 
 
+(*
+   The name of a union constructor's kind (its entry in the union's Constructor enum).
+   Rocq constructor names share one namespace, so constructors of different unions whose names
+   differ only in case, such as Load and LOAD, need different kinds.
+*)
+let test_constructor_kinds =
+  let kind (constructor : string) : string =
+    Ast.Identifier.to_string @@ Microsail.Rocq.RocqIdentifier.reified_variant_constructor_name (id constructor)
+  in
+  let test (description : string) (constructor : string) (expected : string) =
+    description >:: fun _ -> assert_equal ~printer:Fn.id expected (kind constructor)
+  in
+  "constructor kinds" >::: [
+    test "K before the name" "Regidx" "KRegidx";
+    test "capitals kept" "LOAD" "KLOAD";
+    test "a lowercase name" "some" "Ksome";
+    "Load and LOAD get different kinds" >:: (fun _ ->
+        assert_bool "the kinds of Load and LOAD are equal" (not (String.equal (kind "Load") (kind "LOAD"))));
+  ]
+
+
+(*
+   The names of the reified enums, records and unions (the entries of Enums, Records and Unions):
+   E, R or U followed by the Sail name, its case kept, since Sail names are case-sensitive
+*)
+let test_reified_type_names =
+  let test (description : string) (reify : Ast.Identifier.t -> Ast.Identifier.t) (name : string) (expected : string) =
+    description >:: fun _ -> assert_equal ~printer:Fn.id expected (Ast.Identifier.to_string @@ reify (id name))
+  in
+  "reified type names" >::: [
+    test "an enum"                          Microsail.Rocq.RocqIdentifier.reified_enum_name    "Privilege"        "EPrivilege";
+    test "a record"                         Microsail.Rocq.RocqIdentifier.reified_record_name  "Mstatus"          "RMstatus";
+    test "a union"                          Microsail.Rocq.RocqIdentifier.reified_variant_name "MemoryAccessType" "UMemoryAccessType";
+    test "a lowercase name stays lowercase" Microsail.Rocq.RocqIdentifier.reified_variant_name "instruction"      "Uinstruction";
+  ]
+
+
 let test_suite =
   "Rocq printing" >::: [
     test_cast;
     test_decisions;
     test_value_types;
     test_argument_bounds;
+    test_constructor_kinds;
+    test_reified_type_names;
   ]

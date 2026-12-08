@@ -6,7 +6,7 @@ $include <prelude.sail>
    A struct with a numeric parameter is one Rocq record family indexed by it:
 
      Record S (kid__m : nat) : Set := MkS { S_value : bv (8 * kid__m); S_tag : bool }.
-     | Rs (kid__m : nat)                                     (in Records)
+     | RS (kid__m : nat)                                     (in Records)
 
    Its uses at closed widths (S(4)) are the family at that width.
 */

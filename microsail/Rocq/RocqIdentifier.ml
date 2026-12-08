@@ -5,24 +5,30 @@ let pp (identifier : Identifier.t) : PP.t =
 
 (* todo make functions below configurable *)
 
+(*
+   The reified names below put a letter in front of the Sail name and keep its case: Sail names are case-sensitive
+   (mode and MODE can be two different types), and Rocq constructor names share one namespace
+*)
+
 let reified_enum_name (identifier : Identifier.t) : Identifier.t =
-  Identifier.update (fun x -> "E" ^ String.lowercase x) identifier
+  Identifier.add_prefix "E" identifier
 
 
 let reified_record_name (identifier : Identifier.t) : Identifier.t =
-  Identifier.update (fun x -> "R" ^ String.lowercase x) identifier
+  Identifier.add_prefix "R" identifier
 
 
 let reified_variant_name (identifier : Identifier.t) : Identifier.t =
-  Identifier.update (fun x -> "U" ^ String.lowercase x) identifier
+  Identifier.add_prefix "U" identifier
 
 
 let reified_variant_constructors_collection_name (variant_identifier : Identifier.t) : Identifier.t =
   Identifier.add_suffix "Constructor" variant_identifier
 
 
+(* K followed by the constructor's name: Load and LOAD can be constructors of different unions *)
 let reified_variant_constructor_name (identifier : Identifier.t) : Identifier.t =
-  Identifier.update (fun x -> "K" ^ String.lowercase x) identifier
+  Identifier.add_prefix "K" identifier
 
 
 let record_constructor_name (identifier : Identifier.t) : Identifier.t =

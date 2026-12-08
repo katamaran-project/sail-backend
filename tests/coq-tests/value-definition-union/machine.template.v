@@ -12,5 +12,5 @@ Example zreg_value    : zreg = Regidx (bv.of_N 0) := eq_refl.
 Example sp_value      : sp = Regidx (bv.of_N 2) := eq_refl.
 
 (* Functions refer to the constants with exp_val *)
-Check (fun_succeed : Stm _ (ty.union Uresult)).
+Check (fun_succeed : Stm _ (ty.union UResult)).
 Check (fun_stack_pointer : Stm _ (ty.union Uregidx)).
