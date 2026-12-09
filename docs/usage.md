@@ -886,6 +886,21 @@ Definition fun_wX_bits : Stm [ "arg#0" ∷ ty.union Uregidx; "data" ∷ ty.bvec 
 
 See the tests `tests/coq-tests/parameter-pattern-*`.
 
+### Matches whose first case always applies
+
+A `match` whose first case is a variable or a wildcard is that case, whatever the type of the matched value: the case always applies, and the cases after it are never reached.
+`match v { s => Wrap(s) }` becomes `let s = v in Wrap(s)`, and `match v { _ => false }` becomes `false`.
+Other matches on a bitvector, a bit, an `int`, a `nat`, a range, a `string` or a struct are not supported; matches on literals usually do not reach the translation, as Sail turns them into `if`s.
+
+Sail's mappings produce such matches on bitvectors:
+
+- A mapping that wraps bits in a `newtype`, such as `mapping encdec_reg : regidx <-> bits(5) = { Regidx(r) <-> r }`:
+  backwards, its only case takes any bits.
+- The last case of a decoder, such as `Illegal(s) <-> s`, when it comes right after a case that decodes a field with another mapping (`encdec_reg(rs1)`).
+  Sail splits a decoder at each such case, so the last case ends up alone in a match that Sail does not turn into an `if`.
+
+See the tests `tests/coq-tests/match-single-case`, `mapping-newtype-field` and `mapping-fallback-after-mapping-field`.
+
 ### Source locations
 
 Sail puts the paths of its files into strings, as it got them on its command line: `__FILE__`, `__LOC__`, the message of an `assert` without one,

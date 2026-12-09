@@ -3494,8 +3494,42 @@ let expand_whole_tuple_cases
 
 (*
    Translates a match on matched_identifier, whose cases have been translated to our own patterns.
+
+   A match whose first case is a variable or a wildcard, whatever the type, is that case: it always applies,
+   and the cases after it are never reached.
+
+     match v { s => Wrap(s), ... }   becomes   let s = v in Wrap(s)
+     match v { _ => false, ... }     becomes   false
 *)
 let rec translate_cases
+    (location           : S.l                               )
+    (matched_identifier : Ast.Identifier.t                  )
+    (matched_type       : Ast.Type.t                        )
+    (cases              : (Pattern.t * Ast.Statement.t) list)
+    (output_type        : Ast.Type.t                        ) : Ast.Statement.t TC.t
+  =
+  match cases with
+  | (Binder { identifier; wildcard = false }, statement) :: _ -> begin
+      TC.return @@ Ast.Statement.Let {
+        binder                 = identifier;
+        binding_statement_type = matched_type;
+        binding_statement      = Ast.Statement.Expression (Ast.Expression.Variable (matched_identifier, matched_type));
+        body_statement         = statement;
+      }
+    end
+  | (Binder { identifier = _; wildcard = true }, statement) :: _ -> TC.return statement
+  | (ListCons (_, _)   , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (ListNil           , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (Tuple _           , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (EnumCase _        , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (VariantCase (_, _), _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (SumCase (_, _)    , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (BoolCase _        , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | (Unit              , _) :: _ -> translate_cases_by_type location matched_identifier matched_type cases output_type
+  | []                           -> translate_cases_by_type location matched_identifier matched_type cases output_type
+
+(* A match whose first case can fail, translated according to the type of the matched value *)
+and translate_cases_by_type
     (location           : S.l                               )
     (matched_identifier : Ast.Identifier.t                  )
     (matched_type       : Ast.Type.t                        )
