@@ -136,7 +136,7 @@ let to_string (body : 'a S.exp) : string =
 let with_setting
     (setting : 'a Configuration.Setting.t)
     (value   : 'a                        )
-    (test    : unit -> unit              ) : unit
+    (test    : unit -> 'b                ) : 'b
   =
   let saved = Configuration.get setting
   in

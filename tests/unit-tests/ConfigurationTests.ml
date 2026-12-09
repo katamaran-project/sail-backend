@@ -241,6 +241,25 @@ let test_split_vector_registers =
     end
 
 
+(* The setting is global: the test restores its value *)
+let test_translate_reachable_from =
+  "translate-reachable-from" >:: fun _ -> begin
+      let original = Configuration.(get reachability_roots)
+      in
+      Exn.protect ~finally:(fun () -> Configuration.(set reachability_roots) original) ~f:(fun () ->
+          let roots () = Option.map Configuration.(get reachability_roots) ~f:(String.concat ~sep:" ")
+          and contains message part = check_bool (Printf.sprintf "%S contains %S" message part) true (String.is_substring message ~substring:part)
+          in
+          assert_equal ~printer:(Option.value ~default:"(none)") ~msg:"off by default" None (roots ());
+          load_configuration "(translate-reachable-from step \"init_model\")";
+          assert_equal ~printer:(Option.value ~default:"(none)") ~msg:"set" (Some "step init_model") (roots ());
+          load_configuration "(translate-reachable-from fetch)";
+          assert_equal ~printer:(Option.value ~default:"(none)") ~msg:"a second option adds roots" (Some "step init_model fetch") (roots ());
+          contains (failure_message (fun () -> load_configuration "(translate-reachable-from)")) "translate-reachable-from";
+          contains (failure_message (fun () -> load_configuration "(translate-reachable-from \"execute_*\")")) "pattern")
+    end
+
+
 let test_suite =
   "configuration" >::: [
     test_patterns;
@@ -253,4 +272,5 @@ let test_suite =
     test_enumerate_runtime_sizes;
     test_excluded_register_ranges;
     test_split_vector_registers;
+    test_translate_reachable_from;
   ]

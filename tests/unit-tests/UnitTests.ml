@@ -26,6 +26,7 @@ let tests =
     VectorRegistersTests.test_suite;
     AssertMessagesTests.test_suite;
     ExcludedCallsTests.test_suite;
+    ReachableDefinitionsTests.test_suite;
     SolvedIndicesTests.test_suite;
     ConstantConditionsTests.test_suite;
     RuntimeWidthsTests.test_suite;

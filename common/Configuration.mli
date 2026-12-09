@@ -62,6 +62,11 @@ val bitvectors_zeros_ones_as_literal : bool Setting.t
 val inline_definitions_in_notations : bool Setting.t
 val annotate_functions_with_ast : bool Setting.t
 val dump_nanosail_ast : bool Setting.t
+val ignored_functions : NameFilter.t Setting.t
+val ignored_values : NameFilter.t Setting.t
+val reachability_roots : string list option Setting.t
+val unreachable_functions : Base.Set.M(Base.String).t Setting.t
+val unreachable_values : Base.Set.M(Base.String).t Setting.t
 val excluded_functions : FunctionExclusion.t Base.Map.M(Base.String).t Setting.t
 val excluded_registers : Base.Set.M(Base.String).t Setting.t
 val foreign_function_semantics : ForeignFunctionSemantics.t Base.Map.M(Base.String).t Setting.t

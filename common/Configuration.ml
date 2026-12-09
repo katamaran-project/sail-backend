@@ -398,6 +398,19 @@ let ignored_function_definitions = Setting.mk NameFilter.empty
 let ignored_type_constraints     = Setting.mk NameFilter.empty
 
 (*
+   The functions from which the translation starts; see the option translate-reachable-from below.
+   None translates every definition.
+*)
+let reachability_roots = Setting.mk (None : string list option)
+
+(*
+   The functions and values that the roots do not reach (Sail_katamaran_rewrites.ReachableDefinitions
+   computes them after the rewrites); they are ignored as if the option ignore listed them.
+*)
+let unreachable_functions = Setting.mk (Base.Set.empty (module Base.String))
+let unreachable_values    = Setting.mk (Base.Set.empty (module Base.String))
+
+(*
    Definitions removed together with their uses; see the option exclude below.
 *)
 let excluded_functions = Setting.mk (Base.Map.empty (module Base.String) : FunctionExclusion.t Base.Map.M(Base.String).t)
@@ -708,6 +721,18 @@ module Reader = struct
                 | "type-constraints"     -> add_names ignored_type_constraints part_arguments
                 | _                      -> unknown_part option part part_location known)
           end
+        | "translate-reachable-from" -> begin
+            (*
+               (translate-reachable-from step init_model): translates only the functions and values that
+               these functions reach, directly or not, and the registers. Several options add up.
+            *)
+            let roots = names arguments
+            in
+            if List.is_empty roots then error location @@ Printf.sprintf "%s takes the names of the functions to start from" option;
+            List.iter roots ~f:(fun root ->
+                if String.contains root '*' then error location @@ Printf.sprintf "%s takes function names, not a pattern such as %s" option root);
+            Setting.update reachability_roots ~f:(fun earlier -> Some (Option.value earlier ~default:[] @ roots))
+          end
         | "exclude" -> begin
             let known = [ "as-no-op"; "as-failure"; "as-unconstrained"; "as-value"; "registers" ]
             in
@@ -775,20 +800,24 @@ let should_ignore_type_definition (identifier : string) : bool =
 
 (*
    Whether to ignore the definition with the given name: (ignore (functions ...)) or
-   (ignore (function-definitions ...)) selects it, or it is excluded.
+   (ignore (function-definitions ...)) selects it, it is excluded, or the roots of
+   translate-reachable-from do not reach it.
 *)
 let should_ignore_function_definition (identifier : string) : bool =
   NameFilter.matches (get ignored_functions) identifier
   || NameFilter.matches (get ignored_function_definitions) identifier
   || Base.Map.mem (get excluded_functions) identifier
+  || Base.Set.mem (get unreachable_functions) identifier
 
 let should_ignore_top_level_type_constraint (identifier : string) : bool =
   NameFilter.matches (get ignored_functions) identifier
   || NameFilter.matches (get ignored_type_constraints) identifier
   || Base.Map.mem (get excluded_functions) identifier
+  || Base.Set.mem (get unreachable_functions) identifier
 
 let should_ignore_value_definition (identifier : string) : bool =
   NameFilter.matches (get ignored_values) identifier
+  || Base.Set.mem (get unreachable_values) identifier
 
 
 (*

@@ -59,6 +59,13 @@ let katamaran_target
       let _context, ast, _effect_info, env =
         Libsail.Rewrites.rewrite state.ctx state.effect_info state.env Rewrites.plugin_rewrites state.ast
       in
+      (* with translate-reachable-from, ignore what its roots do not reach in the rewritten program *)
+      begin
+        match Sail_katamaran_rewrites.ReachableDefinitions.apply ast with
+        | Some unreachable -> Stdio.printf "Not translating what translate-reachable-from does not reach: %d functions and %d values\n"
+                                (Set.length unreachable.functions) (Set.length unreachable.values)
+        | None             -> ()
+      end;
       (* the translation writes the paths of the model's files relative to the model *)
       Sail_katamaran_common.SourcePaths.set_model (Sail_katamaran_common.SourcePaths.of_ast ast);
       (* translate the Sail code into nanosail *)

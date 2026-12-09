@@ -459,6 +459,27 @@ The names are Sail's names. Each form adds to the earlier ones; excluding the sa
 The CHERIoT loop generates these forms from the `[policy-excluded]` table of `tests/cheriot/scope.toml` ([loop](../case-studies/cheriot/docs/loop.md#policy-exclusions)).
 See the `tests/coq-tests/exclude-*` tests. `as-value` takes pairs of the function's name and the expression.
 
+### Translating only what is reachable
+
+A model holds much that a proof does not need: printing, extensions that are not built, helpers that nothing calls.
+Some of it may not translate, which breaks the generated Rocq although no proof would ever use it.
+`translate-reachable-from` names the functions the translation starts from; the functions and top-level values they do not reach are ignored, as if `(ignore (functions ...) (values ...))` listed them:
+
+```lisp
+(translate-reachable-from step init_model)
+```
+
+- **What is reached** follows Sail's call graph (`Libsail.Callgraph`) of the program after all rewrites, the program that is translated: a function reaches what its body calls or reads, and so on.
+- **Roots**: the functions named, and every register that is not excluded (a register's initial value can call a function).
+  A root must be a function with a body that is neither ignored nor excluded; otherwise the translation stops with an error. Patterns are not allowed.
+- **Cuts**: an ignored or excluded function or value is not translated, so what it calls is not reached through it.
+  With `(exclude (as-no-op print_insn))`, the functions that only `print_insn` calls are left out too.
+- **Types** are always kept, used or not.
+- The plugin reports how many functions and values it left out; `VERBOSE=3` lists them.
+
+Each form adds roots to the earlier ones. Without the option, everything is translated.
+See `tests/coq-tests/translate-reachable-from`.
+
 ### Vector registers
 
 Katamaran has no type for a vector of values. With `(split-vector-registers)` (off by default), a register whose type is a vector is split into one register per element:
