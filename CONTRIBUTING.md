@@ -45,7 +45,6 @@ Details in [tests](docs/tests.md).
 | `make test` | unit tests (OUnit2, `tests/unit-tests`, `tests/monad-tests`); `VERBOSE=N` shows logging |
 | `make e2e` | end-to-end tests: translate each `tests/coq-tests/*/model.sail` (and `tests/coq-tests/expected-failing/*/model.sail`), compile with `coqc` |
 | `make template-tests` | template tests |
-| `make cheriot-lib-tests` | unit tests of the CHERIoT loop's library |
 | `make msp430-tests` | MSP430 tests |
 
 - A new unit test suite is registered in the top-level list in `UnitTests.ml`.

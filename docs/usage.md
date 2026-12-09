@@ -16,7 +16,7 @@ $ sail --katamaran --katamaran-config configuration.sexp SAILFILE...
 ## Worked example: CHERIoT from scratch
 
 From nothing to Rocq files for the [CHERIoT Sail model](https://github.com/CHERIoT-Platform/cheriot-sail).
-Needs opam, git, Python 3.11 or later, make, GNU make 4 or later for cheriot-sail's Makefile (macOS: install it as `gmake`), and Sail's system dependencies (GMP, Z3; see [installation](installation.md)).
+Needs opam, git, make, GNU make 4 or later for cheriot-sail's Makefile (macOS: install it as `gmake`), and Sail's system dependencies (GMP, Z3; see [installation](installation.md)).
 
 ### 1. Create an opam switch with the dependencies
 
@@ -56,9 +56,9 @@ make cheriot-translate CHERIOT_SAIL_DIR=$PWD/../cheriot-sail
 ```
 
 - About a minute. Output in `case-studies/cheriot/output/`: `base.v` (types, registers) and `machine.v` (functions).
-- Translates the core: 147 instructions and what they reach ([scope](../case-studies/cheriot/docs/design.md#scope)).
-  `CHERIOT_ARGS=--no-scope` translates the whole model, which has holes (`NYI`) outside the core.
-- The output directory also holds the inputs: the configuration and templates from [`case-studies/cheriot`](../case-studies/cheriot/README.md), `sources.txt` (the model's Sail files, in order), and `scope-ignores.sexp` (what is outside the core).
+- Translates the core: what the fetch-decode-execute step, the decoders and the initialisation reach ([scope](../case-studies/cheriot/docs/design.md#scope)).
+  The [configuration](../case-studies/cheriot/configuration.sexp) alone says what that is, with [`translate-reachable-from`](#translating-only-what-is-reachable) and its exclusions.
+- The output directory also holds the inputs: the configuration and templates from [`case-studies/cheriot`](../case-studies/cheriot/README.md), and `sources.txt` (the model's Sail files, in order).
 - `log.txt` is large (about 80 MB): the configuration's `(dump-nanosail-ast)` prints every definition's AST.
 
 ### 5. Compile with Rocq
@@ -73,7 +73,7 @@ coqc machine.v
 
 - Both compile: `base.v` in about 7 seconds, `machine.v` in about a minute.
   What is covered: [completeness](../case-studies/cheriot/docs/completeness.md).
-- `make cheriot CHERIOT_SAIL_DIR=...` does steps 4 and 5 and measures the result: [the loop](../case-studies/cheriot/docs/loop.md).
+- `make cheriot CHERIOT_SAIL_DIR=...` does steps 4 and 5.
 
 ## Configuration File
 
@@ -403,7 +403,7 @@ The option `ignore` selects them by name, in parts by kind of definition:
 - `(default-order false)` keeps Sail's `default Order` line, which is ignored by default.
 
 Each form adds to the earlier ones.
-The CHERIoT loop (`tests/cheriot/run.py`) uses `(ignore (functions ...) (values ...))` to ignore everything outside its scope.
+To leave out everything that some functions do not reach, see [`translate-reachable-from`](#translating-only-what-is-reachable).
 See `tests/coq-tests/ignore-functions-by-name`.
 
 ### Renaming identifiers
@@ -456,7 +456,7 @@ Ignoring a function only drops its definition: its callers still call it, so the
 
 An excluded function's definition and its `val` specification are not translated, as with `(ignore (functions ...))`.
 The names are Sail's names. Each form adds to the earlier ones; excluding the same function in two different ways is an error.
-The CHERIoT loop generates these forms from the `[policy-excluded]` table of `tests/cheriot/scope.toml` ([loop](../case-studies/cheriot/docs/loop.md#policy-exclusions)).
+The CHERIoT case study's [configuration](../case-studies/cheriot/configuration.sexp) uses each of them, with the reason for each exclusion.
 See the `tests/coq-tests/exclude-*` tests. `as-value` takes pairs of the function's name and the expression.
 
 ### Translating only what is reachable

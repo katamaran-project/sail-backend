@@ -11,7 +11,7 @@ export DUNE_ROOT := $(CURDIR)
 
 
 .PHONY: all
-all: build test cheriot-lib-tests template-tests end-to-end-tests
+all: build test template-tests end-to-end-tests
 
 
 .PHONY: full
@@ -33,28 +33,17 @@ test:
 	dune test
 
 
-.PHONY: cheriot-lib-tests
-cheriot-lib-tests:
-	python3 -m unittest discover -s tests/cheriot/tests -t tests/cheriot
-
-
-# The CHERIoT progress loop (case-studies/cheriot/docs/loop.md). Needs a cheriot-sail
-# checkout; the case study is case-studies/cheriot (CHERIOT_CASE_STUDY overrides it), e.g.
+# The CHERIoT case study (case-studies/cheriot/README.md). Needs a cheriot-sail checkout with its
+# sail-riscv submodule. make cheriot translates the core and compiles it with coqc;
+# make cheriot-translate only translates. Both write to CHERIOT_OUTPUT, e.g.
 #   make cheriot CHERIOT_SAIL_DIR=/path/to/cheriot-sail
-# CHERIOT_ARGS passes extra options to tests/cheriot/run.py, e.g. CHERIOT_ARGS=--keep-dumps.
-.PHONY: cheriot
-cheriot: build
-	tests/cheriot/run.py $(CHERIOT_ARGS)
-
-
-# Translate the CHERIoT core to Rocq (base.v, machine.v) in CHERIOT_OUTPUT, replacing what is there, e.g.
-#   make cheriot-translate CHERIOT_SAIL_DIR=/path/to/cheriot-sail
-# CHERIOT_ARGS=--no-scope translates the whole model.
 CHERIOT_OUTPUT := case-studies/cheriot/output
-.PHONY: cheriot-translate
+.PHONY: cheriot cheriot-translate
+cheriot: build
+	$(MAKE) -C case-studies/cheriot rocq CHERIOT_SAIL_DIR=$(abspath $(CHERIOT_SAIL_DIR)) OUTPUT=$(abspath $(CHERIOT_OUTPUT))
+
 cheriot-translate: build
-	rm -rf $(CHERIOT_OUTPUT)
-	tests/cheriot/run.py --translate-to $(CHERIOT_OUTPUT) $(CHERIOT_ARGS)
+	$(MAKE) -C case-studies/cheriot translate CHERIOT_SAIL_DIR=$(abspath $(CHERIOT_SAIL_DIR)) OUTPUT=$(abspath $(CHERIOT_OUTPUT))
 
 
 # Side-by-side HTML of the translation in CHERIOT_OUTPUT and the Sail it came from, written to

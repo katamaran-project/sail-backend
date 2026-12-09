@@ -1,18 +1,18 @@
 # CHERIoT translation: design
 
 The choices behind the CHERIoT translation, and why each keeps the µSail model faithful enough to prove things about.
-Configuration options are described in [`docs/usage.md`](../../../docs/usage.md); the loop in [loop.md](loop.md).
+Configuration options are described in [`docs/usage.md`](../../../docs/usage.md); the case study's choices are all in its [`configuration.sexp`](../configuration.sexp).
 
 ## Scope
 
 - **The core only**: RV32I/E, M, Zicsr, C (compressed, with the compressed hints), bit manipulation (Zba, Zbb, Zbc, Zbs, Zbkb, Zbkx), the CHERIoT capability instructions and their compressed forms, and the decoders' fallbacks for illegal or reserved encodings (147 `execute` clauses).
-  - Selected by source file, or one by one, in [`tests/cheriot/scope.toml`](../../../tests/cheriot/scope.toml); everything they reach is in scope too.
+  - These are the instructions that cheriot-sail's build includes: the model's sources are its `Makefile`'s `SAIL_SRCS`, so nothing else is decoded or executed.
   - The fallbacks (`ILLEGAL`, `C_ILLEGAL`, `FENCE_RESERVED`, `FENCEI_RESERVED`, `NOT_CAPMODE`, `NOT_C_CAPMODE`) are always reachable: they raise the illegal-instruction trap.
   - Out: vector.
-- **The scope is computed, not listed**: from the model's call graph (Sail's AST after the rewrites).
-  - In scope: the roots (`step`, `fetch`, `ext_decode`, `encdec_backwards`, `init_model`), all registers, and `execute_<C>` for each in-scope instruction `C`.
-  - `execute` is a *dispatcher*: only its calls for in-scope instructions are followed; a call for an out-of-scope instruction would be a failure (`exclude-functions-as-failure`). With Zb\* in, there is none.
-  - Everything else is ignored by a generated configuration (`ignore-functions`, `ignore-values`). Types are never ignored: an unused type is harmless.
+- **The scope is computed, not listed**: `(translate-reachable-from step fetch ext_decode encdec_backwards init_model)` ([usage](../../../docs/usage.md#translating-only-what-is-reachable)).
+  - In scope: what these roots and the registers reach in Sail's call graph after the rewrites, without going through an excluded definition.
+  - Left out: what they do not reach, such as assembly printing, the encoders (`encdec_forwards`), most of the accessors Sail generates for each bitfield, and vector and virtual-memory code.
+  - Types are never left out: an unused type is harmless.
 - **Compressed instructions** expand to a 32-bit instruction: `execute(C_ADDI(nzi, rsd)) = execute(ITYPE(sign_extend(nzi), rsd, rsd, RISCV_ADDI))`.
   - Sail's rewrites turn `execute` of a known constructor into a call to that clause (`execute_ITYPE`), so there is no recursion through `execute`.
   - C is always on: `sys_enable_rvc()` (`misa.C` at reset, `legalize_misa`) is the value `true` ([platform settings](#platform-settings)).
@@ -37,7 +37,7 @@ Configuration options are described in [`docs/usage.md`](../../../docs/usage.md)
   - `pmpCheck` and the PMP CSR accessors: failures. `pmp_mem_read`/`write` skip `pmpCheck` when the count is 0,
     and `is_CSR_defined` refuses the PMP CSRs (0x3A0–0x3EF) unless `sys_pmp_count() > idx`.
   - `init_pmp`: no-op. The registers `pmpcfg_n`, `pmpaddr_n`: left out of `Reg`.
-  - Exact for a CHERIoT without PMP. Removing the PMP lines from `scope.toml` turns PMP back on.
+  - Exact for a CHERIoT without PMP. Removing the PMP exclusions from `configuration.sexp` turns PMP back on.
 - **Printing and tracing are excluded**, together with their uses (below).
 
 ## Platform settings
@@ -48,8 +48,8 @@ Translated as-is they are unconstrained foreign functions, so every call may ret
 - **The rule**: a setting that CHERIoT's configuration fixes is a value exclusion with CHERIoT's value; a setting it leaves open stays unconstrained.
   - Why: a proof is about the platform being verified, CHERIoT, not about every platform the model allows; the same mechanism as `sys_pmp_count` (value exclusions, [scope](#scope)).
   - Why not more: a value CHERIoT does not fix (the simulator's memory map, say) would let a proof rely on what the hardware does not promise; unconstrained is the weakest assumption.
-  - What counts as fixed: a source in cheriot-sail (its ISA document, its build, its changes to sail-riscv), cited next to the value in `scope.toml`.
-- **Fixed** (value exclusions in `scope.toml`):
+  - What counts as fixed: a source in cheriot-sail (its ISA document, its build, its changes to sail-riscv), cited next to the value in `configuration.sexp`.
+- **Fixed** (value exclusions, `as-value` in `configuration.sexp`):
 
   | setting | value | why (cheriot-sail) |
   |---|---|---|
@@ -113,8 +113,8 @@ Translated as-is they are unconstrained foreign functions, so every call may ret
   stm_foreign (unconstrained ty.bool) env.nil
   ```
 - The same mechanism serves unconstrained externs and excluded definitions (below).
-- `undefined_*` is policy-excluded as `unconstrained` by a pattern (`"undefined_*"` in `scope.toml`): each one in-scope code reaches is excluded by name, so each call is `stm_foreign (unconstrained τ)`.
-  No in-scope code reaches one yet. Test `undefined-as-unconstrained`.
+- `undefined_*` is ignored: after the rewrites, no in-scope code calls one.
+  One that did would be a call to a missing function, which Rocq rejects; it should then be excluded as `unconstrained` by name, so that each call is `stm_foreign (unconstrained τ)` (test `undefined-as-unconstrained`).
 
 ## No monomorphisation
 
@@ -229,15 +229,15 @@ ty.union (Umemoryopresult_bits kid__p8_times_n)               (* the type of mem
 
 ## Policy exclusions
 
-Code that in-scope code reaches but the core does not want is removed **together with its uses** (`[policy-excluded]` in `scope.toml`).
-The scope does not follow edges into an excluded definition, so what only it reaches leaves the scope.
+Code that in-scope code reaches but the core does not want is removed **together with its uses** (the `exclude` forms in `configuration.sexp`).
+`translate-reachable-from` does not follow calls into an excluded definition, so what only it reaches leaves the scope.
 
 | policy | a use becomes | used for | why sound |
 |---|---|---|---|
 | no-op | `stm_exp (exp_val ty.unit tt)` | printing (`print_reg`, ...), `flush_TLB`, `init_vmem`, `init_pmp` | only for `unit` functions whose effects the model never reads back |
 | failure | `stm_fail τ "f is excluded by the configuration"` | `translate32`, `translationException`, `pmpCheck`, PMP CSR accessors | the call is unreachable; a contract must show it (or `fail_rule_pre` makes it vacuous) |
 | unconstrained | `stm_foreign (unconstrained τ) env.nil` | strings for printing (`bits_str`, `RegStr`, ...), `get_config_print_*` | any value is allowed, so nothing is assumed; the values only feed no-op printing |
-| value | the given Sail expression, type-checked in place | `sys_pmp_count = "0"`, `sys_enable_rvc = "true"` ([platform settings](#platform-settings)) | a configuration the model allows; fixes the platform being verified |
+| value | the given Sail expression, type-checked in place | `(sys_pmp_count "0")`, `(sys_enable_rvc "true")` ([platform settings](#platform-settings)) | a configuration the model allows; fixes the platform being verified |
 | registers | left out of `Reg`; a read is unconstrained, a write a no-op | `tlb32`, `pmpcfg_n`, `pmpaddr_n` | only excluded code uses them meaningfully |
 
 Example, a failure:
@@ -249,5 +249,5 @@ stm_fail (ty.sum (ty.union Uexceptiontype) ty.unit) "pmpCheck is excluded by the
 
 - Overloads and pragmas are ignored: Sail's type checker has resolved them.
 - Types no in-scope code uses are ignored: Sail's concurrency interface (`Access_kind`, ...), `regfp.sail`, the TLB entries.
-- Generated helpers are skipped: `*_of_num`, `num_of_*` (except the model's own `num_of_ExceptionType`, `num_of_ext_exc_type`), `regval_of_*`, `undefined_*` (those that in-scope code calls are excluded as unconstrained, above).
+- Generated helpers are skipped: `*_of_num`, `num_of_*` (except the model's own `num_of_ExceptionType`, `num_of_ext_exc_type`), `regval_of_*`, `undefined_*` (no in-scope code calls one, above).
 - `option` and `result` translate to µSail's `ty.sum` (`translate-union-as-sum`).

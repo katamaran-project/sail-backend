@@ -77,7 +77,7 @@ Definition store_tag (m : Memory) (a : Z) (t : bool) : Memory :=
    (sail-riscv/c_emulator/riscv_platform_impl.c defaults, riscv_sim.c flags);
    ELF layout of validation/scripts/mk-test-elf.py (entry = RAM base, tohost).
    The settings that the translation fixes (sys_enable_rvc, sys_enable_fdext, ...:
-   value exclusions in tests/cheriot/scope.toml) are no foreign functions. *)
+   value exclusions in case-studies/cheriot/configuration.sexp) are no foreign functions. *)
 Definition c_ram_base  : Z := 0x80000000.
 Definition c_ram_size  : Z := 0x4000000.
 Definition c_rom_base  : Z := 0x1000.

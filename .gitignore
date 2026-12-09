@@ -18,16 +18,12 @@ tests/**/base.v
 tests/**/base.html
 tests/**/machine.v
 tests/**/machine.html
-# ... except the excerpts that the CHERIoT analysis library's tests read
-!tests/cheriot/tests/fixtures/run/base.v
-!tests/cheriot/tests/fixtures/run/machine.v
 # ... and the expected outputs of the template tests
 !tests/template-tests/*/expected/**
 katamaran
 .claude
 ocamldoc.out
 tests/coq-tests/test-output/
-tests/cheriot/output/
 case-studies/cheriot/output/
 sail_smt_cache
 

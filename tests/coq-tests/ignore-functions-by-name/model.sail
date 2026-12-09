@@ -7,8 +7,8 @@ $include <prelude.sail>
    names that ../shared-configuration.sexp ignores: the two forms add up.
    low_bits slices a bitvector with a width known only at run time,
    which generates NYI holes (see ../expected-failing/assert-flow-typing-runtime-width), so this
-   test passes only if low_bits is ignored. The CHERIoT loop (tests/cheriot/run.py)
-   ignores the definitions outside its scope this way.
+   test passes only if low_bits is ignored. The option translate-reachable-from
+   ignores the definitions its roots do not reach in the same way.
 */
 
 register vlenb : bits(8)

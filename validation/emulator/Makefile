@@ -27,7 +27,7 @@ RENAME = -Dplatform_write_mem=dump_platform_write_mem -Dwrite_tag_bool=dump_writ
 MODEL    = $(BUILD)/riscv_model_RV32
 OBJ      = $(BUILD)/obj
 SIM      = $(BUILD)/cheriot_sim_dump
-# As validate.py (EMU_ARGS): the platform settings of tests/cheriot/scope.toml.
+# As validate.py (EMU_ARGS): the platform settings of case-studies/cheriot/configuration.sexp.
 SIM_ARGS = -F -W --insns-per-tick 1000000000
 
 all: $(SIM)

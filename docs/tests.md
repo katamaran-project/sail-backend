@@ -22,13 +22,13 @@ $ make test
   Test both: what a rewrite changes, and what it must leave as it is.
   A test that needs a configuration setting changes it with `RewriteTesting.with_setting`, which restores it afterwards.
 
-## CHERIoT Loop
+## CHERIoT
 
-`tests/cheriot` translates the CHERIoT core with this checkout's plugin, compiles it with `coqc` and reports progress; see [the loop's manual](../case-studies/cheriot/docs/loop.md).
+`gmake cheriot` translates the CHERIoT core with this checkout's plugin and compiles it with `coqc`; it fails if either fails.
+It needs a cheriot-sail checkout, so CI does not run it; see [the case study](../case-studies/cheriot/README.md).
 
 ```bash
 $ gmake cheriot CHERIOT_SAIL_DIR=/path/to/cheriot-sail
-$ make cheriot-lib-tests        # unit tests of tests/cheriot/lib and run.py, on a small fixture run
 ```
 
 ## End to End Tests

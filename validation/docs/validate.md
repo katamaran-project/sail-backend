@@ -251,7 +251,7 @@ validation/scripts/coverage.py [CASE...] [-j N] [--no-cache] [--cache-dir DIR]  
 | instructions | the live `execute_*` (one per `ast` constructor in scope) |
 
 - Over-counted: functions dead on this configuration but not in `DEAD` (e.g. `haveZmmul`: only in `haveMulDiv() | haveZmmul()`, and `misa.M` stays 1).
-- Under-counted: a function is counted once, whatever its widths (no monomorphisation); excluded definitions (`scope.toml`) are not in `machine.v`.
+- Under-counted: a function is counted once, whatever its widths (no monomorphisation); excluded definitions (`case-studies/cheriot/configuration.sexp`) are not in `machine.v`.
 - Function coverage only, no branches: a called function may have arms no case takes. The `←` lists in the report point at such arms: the called functions that call an uncalled one.
 
 Output: `validation/build/coverage/<case>/` (`prog.s`, `prog.elf`, `Cov.v`, `cov.out`: `call <name> <count>`, `foreign <name> <count>`, `end <stop> <steps>`), and `validation/build/coverage/report.md`: totals, per case (functions only that case calls), the live functions not called per area, the dead ones per reason.

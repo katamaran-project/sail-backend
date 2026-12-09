@@ -23,7 +23,7 @@ cheriot: StepADDI.vo dumps
 	$(COQC) $(FLAGS) $<
 
 # gmake validate and validate-coverage use .vos files (coqc -vos): definitions
-# are checked, Qed proofs skipped (gmake cheriot checks them).  The interpreter
+# are checked, Qed proofs skipped (gmake cheriot compiles them with coqc).  The interpreter
 # never unfolds a Qed proof, so the runs are the same; machine.v compiles in half the time.
 %.vos: %.v
 	$(COQC) -vos $(FLAGS) $<
@@ -63,16 +63,15 @@ DumpADDI.vo: DumpADDI.v Dump.vo StepADDI.vo ../compare/statefile.py
 	    | diff -u $(DUMPS)/addi/step1.delta -
 	$(STATEFILE) undelta $(DUMPS)/addi-add-sw/run.delta | diff -u $(DUMPS)/addi-add-sw/run.states -
 
-# The model: tests/cheriot/run.py --translate-to (scope.toml, configuration,
-# templates; no typecheck, analysis or history line).
+# The model: the CHERIoT case study's translation (case-studies/cheriot/Makefile).
 # The .v files are copied only when they changed, so the model recompiles only then.
 model:
 	@test -n "$(CHERIOT_SAIL_DIR)" || { echo "set CHERIOT_SAIL_DIR" >&2; exit 2; }
 	cd $(ROOT) && dune build
 	mkdir -p $(MODEL)
 	rm -rf $(RUN)
-	cd $(ROOT) && tests/cheriot/run.py \
-	    --cheriot-sail $(CHERIOT_SAIL_DIR) --translate-to $(RUN)
+	$(MAKE) -C $(ROOT)/case-studies/cheriot translate \
+	    CHERIOT_SAIL_DIR=$(abspath $(CHERIOT_SAIL_DIR)) OUTPUT=$(RUN)
 	for f in base.v machine.v; do \
 	    cmp -s $(RUN)/$$f $(MODEL)/$$f || cp $(RUN)/$$f $(MODEL)/$$f; done
 

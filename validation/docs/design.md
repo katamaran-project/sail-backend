@@ -38,7 +38,7 @@ Running it: [validate.md](validate.md).
   | Zba, Zbb, Zbc, Zbs, Zbkb, Zbkx | on (`haveZb*()` are `true` in the model) | on (cheriot-sail's instruction list) |
   | PMP | `sys_pmp_count = 0` | `--pmp-count 0` (default) |
 
-  The µSail column is value exclusions in `tests/cheriot/scope.toml` ([platform settings](../../case-studies/cheriot/docs/design.md#platform-settings)): fixed in the model, not answered by the harness.
+  The µSail column is value exclusions (`as-value`) in `case-studies/cheriot/configuration.sexp` ([platform settings](../../case-studies/cheriot/docs/design.md#platform-settings)): fixed in the model, not answered by the harness.
   Only CHERIoT's configuration is validated: C on, no configuration with C off.
 
 - **The same start state**: registers before `init_model` as Sail's C backend initialises them (zeros, `false`, first constructor), then `init_model`, then `PC` at the ELF entry.

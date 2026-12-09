@@ -1,7 +1,7 @@
 # CHERIoT translation: completeness
 
 What of CHERIoT the µSail model covers, how faithfully, and how that is checked.
-The choices and why: [design](design.md); running the loop and its numbers: [loop](loop.md).
+The choices and why: [design](design.md); running the translation: [README](../README.md).
 The progress history, roadmap and translator bugs from the way here are in [archive/](archive/).
 
 ## In short
@@ -60,7 +60,7 @@ Some translated clauses are never decoded on CHERIoT: the RV64-only forms, and `
 
 ## How it is checked
 
-- **The loop** (`gmake cheriot`, [loop](loop.md)): translates the scope and compiles it; fails if anything is worse than the baseline.
+- **The translation** (`gmake cheriot`, [README](../README.md)): translates the core and compiles it with `coqc`; fails if either fails.
 - **End-to-end tests** (`tests/coq-tests`): one or more per translator feature.
 - **Translation validation** (`gmake validate`, [validation](../../../validation/docs/validate.md)): short programs run from reset in a Rocq interpreter of the model and in Sail's C emulator, the full state compared after each step.
   - 70 programs: 66 reach the same states, 4 stop on both sides at the same assertion or exception (CHERIoT's `set_mtvec` and `set_xret_target` are `internal_error`, an `MRET` into the absent U-mode, an untagged `MTCC`).
