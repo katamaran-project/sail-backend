@@ -1,3 +1,7 @@
+(*<
+  program-requires
+>*)
+
 Require Export base.
 
 (* Building these inhabitants takes about a second; reducing the width made it minutes. *)

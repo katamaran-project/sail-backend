@@ -9,8 +9,9 @@ end
 
 (*
 
-    From Stdlib Require Import Classes.EquivDec
-                            Strings.String.
+    From Stdlib Require Import Lists.List
+                               Classes.EquivDec
+                               Strings.String.
 
     From stdpp Require finite.
 
@@ -19,11 +20,15 @@ end
     From Katamaran Require Import Base
                                   Bitvector.
 
+   The libraries come before the generated definitions, so that a generated name hides a library's name
+   and not the other way around (stdpp has size, Half and Empty; Stdlib's lists have In).
+   stdpp is not imported anywhere in base: its few names used are qualified, as in finite.Finite.
+   Lists.List is required for its ListNotations, which base imports for the list notation [a; b].
 *)
 let generate_base_prelude () : PP.t GC.t =
   GC.generation_block [%here] "Base Prelude" begin
       GC.return @@ PP.paragraphs [
-                       Coq.pp_require ~from:(Some "Stdlib"   ) ~mode:(Some Coq.Import) [ "Classes.EquivDec"; "Strings.String"; "ZArith" ];
+                       Coq.pp_require ~from:(Some "Stdlib"   ) ~mode:(Some Coq.Import) [ "Lists.List"; "Classes.EquivDec"; "Strings.String"; "ZArith" ];
                        Coq.pp_require ~from:(Some "stdpp"    ) ~mode:None [ "finite" ];
                        Coq.pp_require ~from:(Some "Equations") ~mode:(Some Coq.Import) [ "Equations" ];
                        Coq.pp_require ~from:(Some "Katamaran") ~mode:(Some Coq.Import) [ "Base"; "Bitvector" ];
@@ -36,8 +41,11 @@ let generate_base_prelude () : PP.t GC.t =
   Import ctx.notations.
   Import ctx.resolution.
   Import env.notations.
-  Import stdpp.finite.
+  Import List.ListNotations.
 
+  stdpp is not imported: its names (such as size, Half and Empty) would hide the generated ones of the same name.
+  The few stdpp names used are qualified, as in finite.Finite. ListNotations brings only the list notation [a; b],
+  which stdpp used to bring after env.notations.
 *)
 let pp_imports () : PP.t GC.t =
   GC.generation_block [%here] "Module Imports" begin
@@ -45,7 +53,7 @@ let pp_imports () : PP.t GC.t =
       Coq.pp_imports ["ctx.notations"];
       Coq.pp_imports ["ctx.resolution"];
       Coq.pp_imports ["env.notations"];
-      Coq.pp_imports ["stdpp.finite"];
+      Coq.pp_imports ["List.ListNotations"];
     ]
   end
 
@@ -1019,8 +1027,8 @@ let pp_varkit_instance () : PP.t GC.t =
     Local Obligation Tactic :=
       finite_from_eqdec.
 
-    #[export,program] Instance 𝑹𝑬𝑮_finite : Finite (sigT Reg) :=
-      {| enum := [ existT _ pc; existT _ reg1; existT _ reg2; existT _ reg3 ] |}.
+    #[export,program] Instance 𝑹𝑬𝑮_finite : finite.Finite (sigT Reg) :=
+      {| finite.enum := [ existT _ pc; existT _ reg1; existT _ reg2; existT _ reg3 ] |}.
 
   End RegDeclKit.
 

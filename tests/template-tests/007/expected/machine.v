@@ -1,5 +1,3 @@
-Require Export base.
-
 From Stdlib Require Import Classes.EquivDec
                            Strings.String
                            ZArith.BinInt.
@@ -11,6 +9,8 @@ From Katamaran Require Import Semantics.Registers
 From stdpp Require Import finite.
 
 From Equations Require Import Equations.
+
+Require Export base.
 
 Import ctx.notations
        ctx.resolution

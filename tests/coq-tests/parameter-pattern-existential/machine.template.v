@@ -1,3 +1,7 @@
+(*<
+  program-requires
+>*)
+
 Require Export base.
 
 (*<

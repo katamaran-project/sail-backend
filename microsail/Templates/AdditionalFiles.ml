@@ -30,6 +30,7 @@ type pending =
   {
     directory            : string;               (* the directory of machine.v *)
     declarations_library : string;               (* machine_decl *)
+    program_requires     : string;               (* the libraries, which come before the Require of the base library *)
     declarations         : string;               (* without the Require of the base library *)
     sail_files_directory : string;               (* Machine *)
     sail_files           : (Rocq.FileStructure.ModulePath.t * string) list (* contents without the Require of the base library *)
@@ -91,6 +92,7 @@ let generate_program_files
   pending := {
       directory    = Stdlib.Filename.dirname output_file;
       declarations_library;
+      program_requires = string_of_document @@ Rocq.ProgramModule.pp_program_requires ();
       declarations = string_of_document files.declarations;
       sail_files_directory = files.sail_files_directory;
       sail_files   = List.map files.sail_files ~f:(fun (module_path, document) -> (module_path, string_of_document document));
@@ -136,9 +138,12 @@ let write (pending : pending) : unit =
         library_name_of_output_file base_output_file
       end
   in
-  (* the generated documents do not end in a newline, unlike the outputs of templates *)
+  (*
+     The generated documents do not end in a newline, unlike the outputs of templates.
+     The program's libraries come first: imported after the base library, they would hide its generated names.
+  *)
   let with_require (mode : string) (libraries : string list) (contents : string) : string =
-    Printf.sprintf "Require %s %s.\n\n%s\n" mode (String.concat ~sep:" " libraries) contents
+    Printf.sprintf "%s\n\nRequire %s %s.\n\n%s\n" pending.program_requires mode (String.concat ~sep:" " libraries) contents
   in
   Stdio.Out_channel.write_all
     (Stdlib.Filename.concat pending.directory (pending.declarations_library ^ ".v"))

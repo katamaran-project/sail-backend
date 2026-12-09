@@ -922,7 +922,8 @@ A block contains S-expressions, as in the configuration file, and generates thei
 
 * an output name, replaced by that output:
   * `base-translation`, `program-translation`: the translation of the base module and of the program module;
-  * `base-html-translation`, `program-html-translation`: the same, as HTML ([HTML generation](./html-generation.md));
+  * `program-requires`: the libraries the program module needs (see below); `program-translation` must come after it in the same template;
+  * `base-html-translation`, `program-html-requires`, `program-html-translation`: the same, as HTML ([HTML generation](./html-generation.md));
   * `untranslated-definitions`: the untranslated definitions (their Sail source and locations), escaped so that they are valid inside a Rocq comment;
   * `ignored-definitions`: the ignored definitions;
   * `argument-types-of-polymorphic-function-calls`: see [monomorphization](./monomorphization.md);
@@ -942,6 +943,31 @@ The templates of the tests and case studies, such as `case-studies/cheriot/base.
 ```
 
 The outputs and conditions are defined in `Templates.Outputs`; a finer-grained output needs a new name there.
+
+A Sail name can also be the name of a definition in a library the generated Rocq imports, such as a type `size` or a constructor `Half` (stdpp),
+or a constructor `In` (Stdlib's lists). In Rocq, the name imported last wins, so the libraries must be imported before the generated definitions:
+
+* `base-translation` imports its libraries before its definitions, and writes stdpp's names in full (`finite.Finite`).
+* The program module needs more libraries. `program-translation` does not import them: the output `program-requires` does,
+  and the template puts it above its `Require` of the base library:
+
+  ```coq
+  (*<
+    program-requires
+  >*)
+
+  Require Export base.
+
+  (*<
+    program-translation
+  >*)
+  ```
+
+  A template with `program-translation` but without `program-requires` before it is an error.
+  A template with both translations puts `program-requires` above `base-translation`; after it, it is an error.
+  With [`preserve-file-structure`](#preserve-file-structure), the files the translator writes besides the template's output start with these libraries.
+
+See `tests/coq-tests/names-of-library-definitions`.
 
 ## Verbosity Level
 

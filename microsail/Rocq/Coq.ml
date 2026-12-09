@@ -550,8 +550,10 @@ let pp_record_value (fields : (PP.t * PP.t) list) : PP.t =
 
 (*
 
-  #[export,program] Instance <identifier>_finite : Finite <type_name> :=
-    {| enum := [ <values> ] |}.
+  #[export,program] Instance <identifier>_finite : finite.Finite <type_name> :=
+    {| finite.enum := [ <values> ] |}.
+
+  stdpp's names are qualified: stdpp is not imported, so that it cannot hide generated names (such as a type size)
 
  *)
 let pp_finite_instance
@@ -573,14 +575,14 @@ let pp_finite_instance
           string "Instance";
           horizontal [identifier; string "_finite"];
           colon;
-          string "Finite";
+          string "finite.Finite";
           type_name;
           string ":=";
         ];
         PP.indent begin
           PP.horizontal [
             string "{|";
-            string "enum";
+            string "finite.enum";
             string ":=";
             enum_values;
             string "|}"

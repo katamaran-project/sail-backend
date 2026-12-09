@@ -37,6 +37,7 @@ let tests =
     FileStructureTests.test_suite;
     SourcePathsTests.test_suite;
     AdditionalFilesTests.test_suite;
+    TemplateOutputsTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;
     StatementEqualityTests.test_suite;
     FExprTests.test_suite;

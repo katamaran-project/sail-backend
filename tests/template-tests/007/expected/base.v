@@ -1,4 +1,5 @@
-From Stdlib Require Import Classes.EquivDec
+From Stdlib Require Import Lists.List
+                           Classes.EquivDec
                            Strings.String
                            ZArith.
 
@@ -97,22 +98,22 @@ Definition Enums_eqdec_of_N (n : BinNums.N) : Enums :=
   fun x => match x with end.
 
 Section Finite.
-  Import stdpp.finite.
+  Import List.ListNotations.
   
   Local Obligation Tactic :=
     finite_from_eqdec.
   
-  #[export,program] Instance RegName_finite : Finite RegName :=
-    {|enum:=[
-              
-            ]|}.
+  #[export,program] Instance RegName_finite : finite.Finite RegName :=
+    {|finite.enum:=[
+                     
+                   ]|}.
 End Finite.
 
 Module Export UntitledBase <: Base.
   Import ctx.notations.
   Import ctx.resolution.
   Import env.notations.
-  Import stdpp.finite.
+  Import List.ListNotations.
   
   Local Open Scope string_scope.
   
@@ -226,9 +227,9 @@ Module Export UntitledBase <: Base.
     Local Obligation Tactic :=
       finite_from_eqdec.
     
-    Program Instance 𝑹𝑬𝑮_finite : Finite (sigT Reg) :=
+    Program Instance 𝑹𝑬𝑮_finite : finite.Finite (sigT Reg) :=
       {|
-        enum := []
+        finite.enum := []
       |}.
   End RegDeclKit.
   

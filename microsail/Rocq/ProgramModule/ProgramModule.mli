@@ -1,3 +1,6 @@
+(* The libraries the program needs: the template output program-requires, which must come before the Require of base *)
+val pp_program_requires : unit -> PP.t
+
 val generate_program_prelude : unit -> PP.t GenerationContext.t
 
 val pp_program_module : Ast.Program.t -> PP.t GenerationContext.t

@@ -173,10 +173,10 @@ let pp_reg_finite (register_names : PP.t list) : PP.t GC.t =
         PP.(
           Coq.pp_sentence @@ vertical (
             [
-              string "Program Instance 𝑹𝑬𝑮_finite : Finite (sigT Reg) :=";
+              string "Program Instance 𝑹𝑬𝑮_finite : finite.Finite (sigT Reg) :=";
               PP.indent begin
                 Coq.pp_record_value [
-                  (string "enum", enum_values)
+                  (string "finite.enum", enum_values)
                 ]
               end
             ]

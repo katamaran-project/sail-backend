@@ -28,12 +28,34 @@ let output_names : string list =
   [
     "base-translation";
     "base-html-translation";
+    "program-requires";
+    "program-html-requires";
     "program-translation";
     "program-html-translation";
     "ignored-definitions";
     "untranslated-definitions";
     "argument-types-of-polymorphic-function-calls";
   ]
+
+
+(*
+   Whether the template being processed has generated program-requires: program-translation needs it
+   earlier in the same template, before the template's Require of base (see ProgramModule.pp_program_requires)
+*)
+let program_requires_generated : bool ref = ref false
+
+
+(*
+   Whether the template being processed has generated base-translation: program-requires after it, in a template
+   with both translations, would import the libraries after the generated definitions
+*)
+let base_translation_generated : bool ref = ref false
+
+
+(* Called before each template *)
+let start_template () : unit =
+  program_requires_generated := false;
+  base_translation_generated := false
 
 
 let condition_names : string list =
@@ -56,9 +78,15 @@ let output
   | "base-translation"         -> begin
       (* the files of preserve-file-structure Require the library this generates into (see AdditionalFiles) *)
       AdditionalFiles.record_base_translation ();
+      base_translation_generated := true;
       Some (string_of translation#pp_base)
     end
   | "base-html-translation"    -> Some (html_of translation#pp_base)
+  | "program-requires"         -> begin
+      program_requires_generated := true;
+      Some (string_of translation#pp_program_requires)
+    end
+  | "program-html-requires"    -> Some (html_of translation#pp_program_requires)
   | "program-translation"      -> begin
       (* with preserve-file-structure, only the program module; the other files are written later (see AdditionalFiles) *)
       if
@@ -128,6 +156,12 @@ let render
   let rec render_node (node : Node.t) : string =
     match node with
     | Atom { text; quoted = true; _ } -> text
+    | Atom { text = "program-translation"; quoted = false; location } when not !program_requires_generated -> begin
+        error location "program-translation needs program-requires earlier in the same template, above the template's Require of base"
+      end
+    | Atom { text = "program-requires"; quoted = false; location } when !base_translation_generated -> begin
+        error location "program-requires must come before base-translation in the same template"
+      end
     | Atom { text; quoted = false; location } -> begin
         match output translation text with
         | Some text -> text

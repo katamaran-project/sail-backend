@@ -8,7 +8,13 @@ let genblock loc label doc =
   GC.generation_block loc label doc
 
 
-let pp_require_imports () : PP.t =
+(*
+   The libraries the program needs, the output program-requires. They must come before the Require of base:
+   a library imported after base hides the generated names of the same name (stdpp has size, Half and Empty;
+   Stdlib's lists have In). So the program prelude does not require them; a template puts program-requires
+   above its Require of base, and the files of preserve-file-structure start with them (see AdditionalFiles).
+*)
+let pp_program_requires () : PP.t =
   let coq_imports =
     List.build_list (fun { add; _ } ->
         if Configuration.(get pretty_print_lists) then add "Lists.List";
@@ -25,6 +31,7 @@ let pp_require_imports () : PP.t =
     ])
 
 
+(* The modules imported here hold only notations, so they cannot hide generated names *)
 let pp_imports () : PP.t =
   let imports =
     List.build_list (fun { add; _ } ->
@@ -56,7 +63,6 @@ let generate_program_prelude () : PP.t GC.t =
   GC.return begin
       PP.annotate [%here] begin
           PP.paragraphs [
-              pp_require_imports ();
               pp_imports ();
               pp_open_scopes ();
               pp_import_base ();

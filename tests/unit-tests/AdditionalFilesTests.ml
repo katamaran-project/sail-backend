@@ -16,6 +16,7 @@ let pending ?(sail_files_directory : string = "Machine") (directory : string) (s
   {
     directory;
     declarations_library = "machine_decl";
+    program_requires     = "(* requires *)";
     declarations         = "(* declarations *)";
     sail_files_directory;
     sail_files;
@@ -40,21 +41,22 @@ let test_library_name_of_output_file =
     end
 
 
+(* The program's libraries come first: imported after base, they would hide its generated names *)
 let test_writes_files =
-  "writes the declarations and the files of the Sail files" >:: fun _ -> begin
+  "writes the declarations and the files of the Sail files, the libraries before base" >:: fun _ -> begin
       with_output_directory @@ fun directory -> begin
         AdditionalFiles.pending := [ pending directory [ ("a", "(* a *)"); ("src/sub/b", "(* b *)") ] ];
         AdditionalFiles.write_all ();
         let machine_directory = Stdlib.Filename.concat directory "Machine"
         in
         assert_equal ~printer:Fn.id
-          "Require Export base.\n\n(* declarations *)\n"
+          "(* requires *)\n\nRequire Export base.\n\n(* declarations *)\n"
           (read @@ Stdlib.Filename.concat directory "machine_decl.v");
         assert_equal ~printer:Fn.id
-          "Require Import base machine_decl.\n\n(* a *)\n"
+          "(* requires *)\n\nRequire Import base machine_decl.\n\n(* a *)\n"
           (read @@ Stdlib.Filename.concat machine_directory "a.v");
         assert_equal ~printer:Fn.id
-          "Require Import base machine_decl.\n\n(* b *)\n"
+          "(* requires *)\n\nRequire Import base machine_decl.\n\n(* b *)\n"
           (read @@ Stdlib.Filename.concat machine_directory "src/sub/b.v");
         assert_bool "write_all forgets what it wrote" (List.is_empty !AdditionalFiles.pending)
       end
@@ -86,7 +88,7 @@ let test_configured_directory =
         AdditionalFiles.pending := [ pending ~sail_files_directory:"Model" directory [ ("src/a", "(* a *)") ] ];
         AdditionalFiles.write_all ();
         assert_equal ~printer:Fn.id
-          "Require Import base machine_decl.\n\n(* a *)\n"
+          "(* requires *)\n\nRequire Import base machine_decl.\n\n(* a *)\n"
           (read @@ Stdlib.Filename.concat directory "Model/src/a.v");
         assert_bool "nothing in Machine" (not @@ Stdlib.Sys.file_exists @@ Stdlib.Filename.concat directory "Machine")
       end

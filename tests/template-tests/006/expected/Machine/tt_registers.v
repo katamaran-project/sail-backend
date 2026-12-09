@@ -1,7 +1,3 @@
-Require Import base machine_decl.
-
-(*The functions of tt_registers.sail*)
-
 From Stdlib Require Import Classes.EquivDec
                            Strings.String
                            ZArith.BinInt.
@@ -13,6 +9,10 @@ From Katamaran Require Import Semantics.Registers
 From stdpp Require Import finite.
 
 From Equations Require Import Equations.
+
+Require Import base machine_decl.
+
+(*The functions of tt_registers.sail*)
 
 Import ctx.notations
        ctx.resolution

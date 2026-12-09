@@ -25,6 +25,14 @@ class katamaran (program : Ast.Program.t) =
         end
       end
 
+  (* The libraries the program needs, which a template must put before its Require of base *)
+  method pp_program_requires : PP.t GC.t =
+    GC.block begin
+        GC.generation_block [%here] "Program Requires" @@ begin
+          GC.return @@ ProgramModule.pp_program_requires ()
+        end
+      end
+
   method pp_program_prelude : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Prelude" @@ begin
@@ -115,7 +123,8 @@ class katamaran (program : Ast.Program.t) =
     let parts =
       List.build_list @@
       fun { add; addall; _ } -> begin
-        add    @@ PP.annotate [%here] @@ Coq.pp_imports [ "stdpp.finite" ];
+        (* Only the list notation: importing stdpp.finite would hide generated names such as a type size *)
+        add    @@ PP.annotate [%here] @@ Coq.pp_imports [ "List.ListNotations" ];
         add    @@ PP.annotate [%here] @@ Coq.pp_local_obligation_tactic (PP.string "finite_from_eqdec");
         addall @@ finite_definitions;
       end

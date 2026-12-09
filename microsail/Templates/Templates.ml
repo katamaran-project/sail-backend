@@ -52,6 +52,7 @@ let process_template
   =
   Logging.info [%here] @@ lazy (PP.format "Processing template %s -> %s" input_file output_file);
   AdditionalFiles.current_output_file := Some output_file;
+  Outputs.start_template ();
   Stdio.In_channel.with_file ~binary:false input_file ~f:begin fun input_stream ->
     Stdio.Out_channel.with_file output_file ~f:begin fun output_stream ->
       process_template_streams translation ~template_name:input_file input_stream output_stream
