@@ -37,13 +37,22 @@ let model : string list = [
 ]
 
 
+
+(*
+   The model, type-checked. Sail's type checker can call the SMT solver, which it starts through an
+   effect that only Parmap's handler handles; without it, a test passes only if an earlier test in the
+   same process left the solver's answer in Sail's cache.
+*)
+let type_checked_model () : Libsail.Type_check.typed_ast =
+  Libsail.Parmap.toplevel_handler @@ fun () -> fst (RewriteTesting.type_check model)
+
 let unreachable
     ?(ignored  : string list                         = [])
     ?(excluded : (string * FunctionExclusion.t) list = [])
     ?(excluded_registers : string list               = [])
     (roots     : string list                              ) : ReachableDefinitions.t
   =
-  let ast, _ = RewriteTesting.type_check model
+  let ast = type_checked_model ()
   in
   RewriteTesting.with_setting Configuration.ignored_functions (NameFilter.of_patterns ~patterns:ignored ~exceptions:[]) @@ fun () ->
   RewriteTesting.with_setting Configuration.excluded_functions (Map.of_alist_exn (module String) excluded) @@ fun () ->
@@ -155,7 +164,7 @@ let test_apply =
     RewriteTesting.with_setting Configuration.unreachable_values (Set.empty (module String)) test
   in
   let apply () : ReachableDefinitions.t option =
-    ReachableDefinitions.apply (fst (RewriteTesting.type_check model))
+    ReachableDefinitions.apply (type_checked_model ())
   in
   "apply" >::: [
     "without the option, nothing is ignored" >:: (fun _ ->
