@@ -81,7 +81,7 @@ class katamaran (program : Ast.Program.t) =
   method pp_base_module : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Base Module" begin
-            BaseModule.pp_base_module ~registers:(List.map ~f:snd self#musail.registers) self#musail.type_definitions
+            BaseModule.pp_base_module ~registers:self#musail.registers self#musail.type_definitions
           end
       end
 
@@ -246,7 +246,7 @@ class katamaran (program : Ast.Program.t) =
     end
 
   method pp_value_definitions : PP.t GC.t =
-    ValueDefinitions.generate (List.map ~f:snd self#musail.value_definitions)
+    ValueDefinitions.generate self#musail.value_definitions
 
   method pp_base : PP.t GC.t =
     let* sections = GC.sequence [

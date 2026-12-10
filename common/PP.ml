@@ -21,8 +21,9 @@ module Annotation = struct
 
   let empty : t = { ocaml_locations = []; origins = [] }
 
-  let is_empty (annotation : t) : bool =
-    List.is_empty annotation.ocaml_locations && List.is_empty annotation.origins
+  (* only the OCaml locations are shown: an annotation with only origins has no tooltip *)
+  let has_tooltip (annotation : t) : bool =
+    not @@ List.is_empty annotation.ocaml_locations
 
   let combine
       (annotation_1 : t)

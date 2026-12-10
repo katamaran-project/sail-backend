@@ -12,7 +12,7 @@ module Labels = struct
 
   let empty : t = []
 
-  let is_empty : t -> bool = List.is_empty
+  let has_tooltip (_ : t) : bool = false
 
   let combine (labels_1 : t) (labels_2 : t) : t = List.append labels_1 labels_2
 
@@ -46,29 +46,8 @@ let spans_to_string (spans : int Span.t list) : string =
   String.concat ~sep:"; " @@ List.map spans ~f:(Span.to_string Int.to_string)
 
 
-(*
-   The text of a span: from its start to its stop, without the indentation up to the span's start
-   column on the lines after its first. All the lines of a part start at the column of its first.
-*)
-let text_of_span (text : string) (span : 'origin Span.t) : string =
-  let lines = Array.of_list @@ String.split text ~on:'\n'
-  in
-  List.range span.start.line span.stop.line ~stop:`inclusive
-  |> List.map ~f:(fun index ->
-      let line = lines.(index)
-      in
-      let from = span.start.column
-      and upto = if Int.equal index span.stop.line then span.stop.column else String.length line
-      in
-      if Int.equal index span.start.line
-      then String.sub line ~pos:from ~len:(upto - from)
-      else begin
-        let indentation = String.sub line ~pos:0 ~len:from
-        in
-        assert_bool (Printf.sprintf "line %d is indented to column %d" index from) (String.for_all indentation ~f:(Char.equal ' '));
-        String.sub line ~pos:from ~len:(upto - from)
-      end)
-  |> String.concat ~sep:"\n"
+
+let text_of_span = Shared.text_of_span
 
 
 let test_spans =
@@ -259,7 +238,7 @@ let test_random_documents =
 (* PP's annotations: the OCaml locations give no spans, the origins do *)
 let test_pp_origins =
   "PP.to_string_with_origins" >:: fun _ -> begin
-      let origin : SourceOrigin.t = { role = Statement; location = Libsail.Parse_ast.Unknown }
+      let origin : SourceOrigin.t = Statement Libsail.Parse_ast.Unknown
       in
       let document =
         PP.annotate [%here] @@ PP.horizontal [ PP.string "let x := "; PP.annotate_origin origin (PP.annotate [%here] (PP.string "f a")); PP.string " in" ]
@@ -269,7 +248,7 @@ let test_pp_origins =
       assert_equal ~printer:Fn.id (PP.to_string document) text;
       match spans with
       | [ span ] -> begin
-          assert_bool "the role" (SourceOrigin.Role.equal span.origin.role Statement);
+          assert_bool "the origin" (SourceOrigin.equal span.origin origin);
           assert_equal ~printer:Fn.id "f a" (text_of_span text span)
         end
       | spans -> assert_failure (Printf.sprintf "expected one span, got %d" (List.length spans))

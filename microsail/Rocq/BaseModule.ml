@@ -136,7 +136,7 @@ let pp_alias_notations (pairs : (Sail.sail_definition * (Identifier.t * (Ast.Typ
         GC.block begin
           let* () = GC.add_original_definition sail_definition
           in
-          GC.return @@ Coq.pp_notation ~modifiers notation expression
+          GC.return @@ PP.annotate_origin (Definition { kind = Type; originals = [ sail_definition ] }) @@ Coq.pp_notation ~modifiers notation expression
         end
       end
     in
@@ -1033,7 +1033,7 @@ let pp_varkit_instance () : PP.t GC.t =
   End RegDeclKit.
 
 *)
-let pp_regdeclkit (registers : Ast.Reg.t list) : PP.t GC.t =
+let pp_regdeclkit (registers : (Sail.sail_definition * Ast.Reg.t) list) : PP.t GC.t =
   GC.generation_block [%here] "RegDeclKit" begin
     Registers.pp_regdeclkit registers
   end
@@ -1080,7 +1080,7 @@ let pp_include_mixin () : PP.t GC.t =
 
 
 let pp_base_module
-    ~(registers        : Ast.Reg.t list                                     )
+    ~(registers        : (Sail.sail_definition * Ast.Reg.t) list            )
     (type_definitions  : (Sail.sail_definition * Ast.TypeDef.t) list) : PP.t GC.t
   =
   let enum_definitions : Ast.TypeDef.Enum.t list =

@@ -17,7 +17,7 @@ let regname_tag =
 
 
 (* todo improve name *)
-let pp_reg_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
+let pp_reg_inductive_type (registers : (Sail.sail_definition * Ast.Reg.t) list) : PP.t GC.t =
   let identifier =
     PP.annotate [%here] @@ PP.string "Reg"
   and typ =
@@ -27,7 +27,7 @@ let pp_reg_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
     GC.block begin
       GC.pp_annotate [%here] begin
         GC.pp_inductive_type identifier typ (fun add_constructor ->
-            let make_constructor (register : Ast.Reg.t) : unit GC.t =
+            let make_constructor ((sail_definition, register) : Sail.sail_definition * Ast.Reg.t) : unit GC.t =
               let identifier =
                 PP.annotate [%here] @@ RocqIdentifier.pp register.identifier
               in
@@ -41,7 +41,7 @@ let pp_reg_inductive_type (registers : Ast.Reg.t list) : PP.t GC.t =
                     [ PP.(surround parens) register_type ]
                 end
               in
-              add_constructor ~typ:typ identifier
+              add_constructor ~typ ~origin:(Definition { kind = Register; originals = [ sail_definition ] }) identifier
             in
             GC.iter ~f:make_constructor registers
           )
@@ -198,9 +198,9 @@ let pp_obligation_tactic () : PP.t GC.t =
   end
 
 
-let pp_regdeclkit (registers : Ast.Reg.t list) : PP.t GC.t =
+let pp_regdeclkit (registers : (Sail.sail_definition * Ast.Reg.t) list) : PP.t GC.t =
   let register_names =
-    List.map registers ~f:(fun (register : Ast.Reg.t) -> RocqIdentifier.pp register.identifier)
+    List.map registers ~f:(fun ((_, register) : Sail.sail_definition * Ast.Reg.t) -> RocqIdentifier.pp register.identifier)
   in
   let* section_contents =
     let* items = GC.sequence [

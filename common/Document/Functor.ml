@@ -4,10 +4,10 @@ open ExtBase
 module type ANNOTATION = sig
   type t
 
-  val empty    : t
-  val is_empty : t -> bool
-  val combine  : t -> t -> t
-  val to_html  : t -> Html.t
+  val empty       : t
+  val has_tooltip : t -> bool     (* whether the HTML output shows it, with to_html, as a tooltip *)
+  val combine     : t -> t -> t
+  val to_html     : t -> Html.t
 end
 
 module type DOCUMENT = sig
@@ -403,7 +403,7 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
       match s with
       | AnnotatedString {string; annotation; undecorated_length = _} -> begin
           if
-            Annotation.is_empty annotation
+            not @@ Annotation.has_tooltip annotation
           then
             Html.escape_string string
           else

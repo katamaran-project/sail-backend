@@ -143,7 +143,7 @@ let pp_concrete_function_definition (definition : Ast.Fun.definition) : PP.t GC.
             identifier, result type and body (which are all PP.t) to
             Coq.definition. *)
           GC.return begin
-            PP.annotate [%here] begin
+            PP.annotate_origin (Definition { kind = Body; originals = definition.originals }) @@ PP.annotate [%here] begin
               Coq.pp_definition
                 ~identifier:pp_identifier
                 ~implicit_parameters:(TypeLevelParameterPrinting.signature_as_definition_parameters declaration.signature)

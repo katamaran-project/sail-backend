@@ -15,6 +15,7 @@ let tests =
     ListTests.test_suite;
     DocumentTests.test_suite;
     DocumentSpanTests.test_suite;
+    RocqOriginsTests.test_suite;
     SequenceTests.test_suite;
     RenamingTests.test_suite;
     BlockTests.test_suite;

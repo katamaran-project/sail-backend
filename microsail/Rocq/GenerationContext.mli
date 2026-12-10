@@ -34,7 +34,7 @@ val pp_inductive_type :
   PP.t ->
   ?parameters : (PP.t * PP.t) list ->
   PP.t ->
-  ((?parameters:PP.t -> ?typ:PP.t -> ?comment:PP.t -> PP.t -> unit t) -> 'a t) ->
+  ((?parameters:PP.t -> ?typ:PP.t -> ?comment:PP.t -> ?origin:SourceOrigin.t -> PP.t -> unit t) -> 'a t) ->
   PP.t t
 
 val add_original_definition  : Sail.sail_definition -> unit t
