@@ -11,7 +11,8 @@
 open ExtBase
 
 
-module Span = Span
+module Span        = Span
+module SpannedText = SpannedText
 
 
 module Make(Annotation : Functor.ANNOTATION) = struct

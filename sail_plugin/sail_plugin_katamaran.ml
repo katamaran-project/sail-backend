@@ -84,7 +84,10 @@ let katamaran_target
       in
       (* how many statements have a Sail location, for the source map (logged at info level) *)
       Microsail.SourceMap.LocationCoverage.log source_paths musail;
-      Microsail.Templates.process musail;
+      let outputs = Microsail.Templates.process musail
+      in
+      (* the source map, if the configuration asks for one (source-map) *)
+      Microsail.SourceMap.Writer.write_if_configured source_paths musail outputs;
       Stdio.print_endline "Done with translation from nanoSail to muSail"
     end
   | None -> begin

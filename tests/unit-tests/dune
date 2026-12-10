@@ -13,5 +13,6 @@
             sail_katamaran_backend.common
             sail_katamaran_backend.sail_rewrites
             sail_katamaran_backend.nanosail
-            sail_katamaran_backend.microsail)
+            sail_katamaran_backend.microsail
+            yojson)
  (name UnitTests))

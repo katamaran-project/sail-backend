@@ -7,12 +7,14 @@ module AdditionalFiles = AdditionalFiles
 type katamaran = Rocq.Katamaran.katamaran
 
 
-(* Processes a single template, given the input and output as channels *)
-let process_template_streams
-    (translation    : katamaran          )
-    ~(template_name : string             )
-    (input_channel  : Stdio.In_channel.t )
-    (output_channel : Stdio.Out_channel.t) : unit
+(*
+   The text of a template, given as a channel, with the spans of the origins in it: the lines outside
+   blocks are copied, and each block is replaced by its text; each is followed by a line break
+*)
+let render_template
+    (translation    : katamaran         )
+    ~(template_name : string            )
+    (input_channel  : Stdio.In_channel.t) : Outputs.text
   =
   let module Input = struct
     let next_line () =
@@ -31,44 +33,55 @@ let process_template_streams
       String.equal (String.rstrip line) right_delimiter
   end
   in
-  let output_line line =
-    Stdio.Out_channel.output_lines output_channel [line]
+  (* the pieces of the output, last first *)
+  let pieces : Outputs.text list ref = ref []
+  in
+  let add_line (line : Outputs.text) : unit =
+    pieces := Document.SpannedText.of_string "\n" :: line :: !pieces
   in
   let process_out_of_block_line line =
-    output_line line
+    add_line @@ Document.SpannedText.of_string line
   and process_block lines =
     let contents = String.concat ~sep:"\n" lines
     in
-    output_line @@ Outputs.render translation ~file:template_name contents
+    add_line @@ Outputs.render translation ~file:template_name contents
   in
-  Blocks.process_lines (module Input) ~process_out_of_block_line ~process_block
+  Blocks.process_lines (module Input) ~process_out_of_block_line ~process_block;
+  Document.SpannedText.concat @@ List.rev !pieces
 
 
-(* Processes a single template, given the names of the input and output files *)
+(* Processes a single template, given the names of the input and output files; returns the output with its spans *)
 let process_template
     (translation : katamaran)
     (input_file  : string   )
-    (output_file : string   ) : unit
+    (output_file : string   ) : SourceMap.OutputFile.t
   =
   Logging.info [%here] @@ lazy (PP.format "Processing template %s -> %s" input_file output_file);
   AdditionalFiles.current_output_file := Some output_file;
   Outputs.start_template ();
-  Stdio.In_channel.with_file ~binary:false input_file ~f:begin fun input_stream ->
-    Stdio.Out_channel.with_file output_file ~f:begin fun output_stream ->
-      process_template_streams translation ~template_name:input_file input_stream output_stream
+  let output =
+    Stdio.In_channel.with_file ~binary:false input_file ~f:begin fun input_stream ->
+      render_template translation ~template_name:input_file input_stream
     end
-  end;
-  AdditionalFiles.current_output_file := None
+  in
+  Stdio.Out_channel.write_all output_file ~data:output.text;
+  AdditionalFiles.current_output_file := None;
+  { path = output_file; spans = output.spans }
 
 
-(* Processes all templates defined in the configuration *)
-let process (translation : Ast.Program.t) =
+(* Processes all templates defined in the configuration; returns the files written, with their spans *)
+let process (translation : Ast.Program.t) : SourceMap.OutputFile.t list =
   let sanitized_translation =
     new Rocq.Katamaran.katamaran translation
   in
   let templates = Configuration.(get template_translations)
   in
   AdditionalFiles.reset ();
-  List.iter ~f:(fun { template_filename; output_filename } -> process_template sanitized_translation template_filename output_filename) templates;
+  let template_outputs =
+    List.map ~f:(fun { template_filename; output_filename } -> process_template sanitized_translation template_filename output_filename) templates
+  in
   (* the files of preserve-file-structure, which need to know the outputs of all templates *)
-  AdditionalFiles.write_all ()
+  let additional_files =
+    AdditionalFiles.write_all ()
+  in
+  template_outputs @ additional_files

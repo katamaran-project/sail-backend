@@ -260,6 +260,29 @@ let test_translate_reachable_from =
     end
 
 
+(* The settings are global: the test restores their values *)
+let test_source_map =
+  "source map" >:: fun _ -> begin
+      let original_file       = Configuration.(get source_map)
+      and original_statements = Configuration.(get source_map_statements)
+      in
+      Exn.protect
+        ~finally:(fun () -> Configuration.(set source_map) original_file; Configuration.(set source_map_statements) original_statements)
+        ~f:(fun () ->
+            let file () = Option.value ~default:"(none)" Configuration.(get source_map)
+            in
+            assert_equal ~printer:Fn.id ~msg:"off by default" "(none)" (file ());
+            check_bool "statements by default" true original_statements;
+            load_configuration "(source-map katamaran.map.json)";
+            assert_equal ~printer:Fn.id ~msg:"set" "katamaran.map.json" (file ());
+            load_configuration "(source-map-statements false)";
+            check_bool "statements turned off" false Configuration.(get source_map_statements);
+            let message = failure_message (fun () -> load_configuration "(source-map)")
+            in
+            check_bool (Printf.sprintf "%S names the option" message) true (String.is_substring message ~substring:"source-map"))
+    end
+
+
 let test_suite =
   "configuration" >::: [
     test_patterns;
@@ -273,4 +296,5 @@ let test_suite =
     test_excluded_register_ranges;
     test_split_vector_registers;
     test_translate_reachable_from;
+    test_source_map;
   ]

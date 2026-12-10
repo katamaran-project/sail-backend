@@ -25,7 +25,7 @@ let empty_translation () : Rocq.Katamaran.katamaran =
 (* The text of a template block, as the first block of a fresh template *)
 let render (contents : string) : string =
   Outputs.start_template ();
-  Outputs.render (empty_translation ()) ~file:"machine.template.v" contents
+  (Outputs.render (empty_translation ()) ~file:"machine.template.v" contents).text
 
 
 (*
@@ -50,9 +50,9 @@ let test_program_requires =
         Outputs.start_template ();
         let translation = empty_translation ()
         in
-        let _ : string = Outputs.render translation ~file:"machine.template.v" "program-requires"
+        let _ : Outputs.text = Outputs.render translation ~file:"machine.template.v" "program-requires"
         in
-        let text = Outputs.render translation ~file:"machine.template.v" "program-translation"
+        let text = (Outputs.render translation ~file:"machine.template.v" "program-translation").text
         in
         assert_bool text (not @@ String.is_substring text ~substring:"Require"));
 
@@ -66,12 +66,12 @@ let test_program_requires =
         Outputs.start_template ();
         let translation = empty_translation ()
         in
-        let _ : string = Outputs.render translation ~file:"all.template.v" "base-translation"
+        let _ : Outputs.text = Outputs.render translation ~file:"all.template.v" "base-translation"
         in
         match Outputs.render translation ~file:"all.template.v" "program-requires" with
         | exception Failure message ->
           assert_bool message (String.is_substring message ~substring:"base-translation")
-        | text -> assert_failure @@ "expected a failure, got " ^ text);
+        | text -> assert_failure @@ "expected a failure, got " ^ text.text);
 
     "program-requires of an earlier template does not count" >:: (fun _ ->
         let _ : string = render "program-requires"
@@ -83,7 +83,44 @@ let test_program_requires =
   ]
 
 
+(* The text of a whole template: lines outside blocks are copied, each block is replaced by its text and a newline *)
+let process_template (template : string) : string =
+  let directory = Stdlib.Filename.temp_dir "templates" ""
+  in
+  let input_file  = Stdlib.Filename.concat directory "machine.template.v"
+  and output_file = Stdlib.Filename.concat directory "machine.v"
+  in
+  Stdio.Out_channel.write_all input_file ~data:template;
+  ignore (Templates.process_template (empty_translation ()) input_file output_file : SourceMap.OutputFile.t);
+  Stdio.In_channel.read_all output_file
+
+
+let test_templates =
+  "templates" >::: [
+    "text before, between and after blocks" >:: (fun _ ->
+        assert_equal ~printer:Fn.id
+          "before\nfirst\nbetween\nsecond\nafter\n"
+          (process_template "before\n(*<\n\"first\"\n>*)\nbetween\n(*<\n\"second\"\n>*)\nafter\n"));
+
+    "a block's strings are concatenated, and may hold line breaks" >:: (fun _ ->
+        assert_equal ~printer:Fn.id
+          "ab\nc\n"
+          (process_template "(*<\n\"a\" \"b\\nc\"\n>*)\n"));
+
+    "when: its contents only if the condition holds" >:: (fun _ ->
+        assert_equal ~printer:Fn.id
+          "\nend\n"
+          (process_template "(*<\n(when untranslated-definitions \"none\")\n>*)\nend\n"));
+
+    "a template without a final line break gets one" >:: (fun _ ->
+        assert_equal ~printer:Fn.id
+          "only\n"
+          (process_template "only"));
+  ]
+
+
 let test_suite =
   "template outputs" >::: [
     test_program_requires;
+    test_templates;
   ]

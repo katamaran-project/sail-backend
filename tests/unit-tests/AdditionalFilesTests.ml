@@ -11,13 +11,13 @@ let read (path : string) : string =
 
 (* The files of the Sail files are given by their paths below Machine/, e.g. "src/a" for Machine/src/a.v *)
 let pending ?(sail_files_directory : string = "Machine") (directory : string) (sail_files : (string * string) list) : AdditionalFiles.pending =
-  let sail_files = List.map sail_files ~f:(fun (module_path, contents) -> (String.split module_path ~on:'/', contents))
+  let sail_files = List.map sail_files ~f:(fun (module_path, contents) -> (String.split module_path ~on:'/', Document.SpannedText.of_string contents))
   in
   {
     directory;
     declarations_library = "machine_decl";
     program_requires     = "(* requires *)";
-    declarations         = "(* declarations *)";
+    declarations         = Document.SpannedText.of_string "(* declarations *)";
     sail_files_directory;
     sail_files;
   }
@@ -46,7 +46,7 @@ let test_writes_files =
   "writes the declarations and the files of the Sail files, the libraries before base" >:: fun _ -> begin
       with_output_directory @@ fun directory -> begin
         AdditionalFiles.pending := [ pending directory [ ("a", "(* a *)"); ("src/sub/b", "(* b *)") ] ];
-        AdditionalFiles.write_all ();
+        ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list);
         let machine_directory = Stdlib.Filename.concat directory "Machine"
         in
         assert_equal ~printer:Fn.id
@@ -69,10 +69,10 @@ let test_removes_stale_files =
         let in_machine (path : string) : string = Stdlib.Filename.concat (Stdlib.Filename.concat directory "Machine") path
         in
         AdditionalFiles.pending := [ pending directory [ ("a", "(* a *)"); ("old", "(* old *)"); ("src/b", "(* b *)"); ("src/old", "(* old *)") ] ];
-        AdditionalFiles.write_all ();
+        ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list);
         Stdio.Out_channel.write_all (in_machine "src/notes.txt") ~data:"kept";
         AdditionalFiles.pending := [ pending directory [ ("a", "(* a *)"); ("src/b", "(* b *)") ] ];
-        AdditionalFiles.write_all ();
+        ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list);
         assert_bool "a.v is still there"      (Stdlib.Sys.file_exists @@ in_machine "a.v");
         assert_bool "src/b.v is still there"  (Stdlib.Sys.file_exists @@ in_machine "src/b.v");
         assert_bool "old.v is removed"        (not @@ Stdlib.Sys.file_exists @@ in_machine "old.v");
@@ -86,7 +86,7 @@ let test_configured_directory =
   "writes the files of the Sail files into the configured directory" >:: fun _ -> begin
       with_output_directory @@ fun directory -> begin
         AdditionalFiles.pending := [ pending ~sail_files_directory:"Model" directory [ ("src/a", "(* a *)") ] ];
-        AdditionalFiles.write_all ();
+        ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list);
         assert_equal ~printer:Fn.id
           "(* requires *)\n\nRequire Import base machine_decl.\n\n(* a *)\n"
           (read @@ Stdlib.Filename.concat directory "Model/src/a.v");
@@ -113,12 +113,12 @@ let test_failures =
       in
       AdditionalFiles.reset ();
       AdditionalFiles.pending := [ pending directory [ ("a", "(* a *)") ] ];
-      Exn.protect ~f:AdditionalFiles.write_all ~finally:AdditionalFiles.reset
+      Exn.protect ~f:(fun () -> ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list)) ~finally:AdditionalFiles.reset
     end;
     fails_with "base.v in another directory" "same directory" begin fun () ->
       with_output_directory @@ fun directory -> begin
         AdditionalFiles.pending := [ pending (Stdlib.Filename.concat directory "elsewhere") [ ("a", "(* a *)") ] ];
-        AdditionalFiles.write_all ()
+        ignore (AdditionalFiles.write_all () : SourceMap.OutputFile.t list)
       end
     end;
   ]
