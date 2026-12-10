@@ -34,10 +34,10 @@ MAP_NAME = 'source-map.json'
 # The keywords that start the Sail text of a definition of each kind. A function that
 # Sail generates from a mapping (foo_forwards) has the mapping's range, and a scattered function
 # that of its `scattered function` declaration; the val that Sail adds for a function without one
-# has the function's.
+# has the function's, and the val of an `instantiation` that of the instantiation.
 KEYWORDS = {
     'function':  ('function', 'mapping', 'scattered'),
-    'val':       ('val', 'function', 'mapping'),
+    'val':       ('val', 'function', 'mapping', 'instantiation'),
     'scattered': ('scattered',),
     'register': ('register',),
     'value':    ('let',),

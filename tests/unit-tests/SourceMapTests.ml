@@ -216,7 +216,8 @@ let translate ~(statements : bool) : Yojson.Safe.t * SourceMap.OutputFile.t list
       needs_hypothesis_support   = false;
       specialised_functions      = [];
       polymorphic_argument_types = [];
-      ignored_definitions        = [ default_sail ];
+      (* twice: the map lists a definition once *)
+      ignored_definitions        = [ default_sail; default_sail ];
       untranslated_definitions   = [];
     }
   in
@@ -327,10 +328,20 @@ let test_without_statements =
     end
 
 
+let test_names =
+  "names as the Sail code spells them" >:: fun _ -> begin
+      let id (id : Libsail.Ast.id_aux) : Libsail.Ast.id = Libsail.Ast.Id_aux (id, Libsail.Parse_ast.Unknown)
+      in
+      assert_equal ~printer:Fn.id "flag" (SourceMap.Writer.string_of_id @@ id (Id "flag"));
+      assert_equal ~printer:Fn.id "operator >_u" (SourceMap.Writer.string_of_id @@ id (Operator ">_u"))
+    end
+
+
 let test_suite =
   "source map" >::: [
     test_spanned_text;
     test_additional_files;
     test_end_to_end;
     test_without_statements;
+    test_names;
   ]

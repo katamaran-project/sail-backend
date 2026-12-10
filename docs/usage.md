@@ -923,6 +923,22 @@ stm_assert (exp_var "ga#3328") (exp_string "sail-riscv/model/riscv_insts_zbkb.sa
 
 See `tests/template-tests/007` (Sail runs on an absolute path), `tests/coq-tests/source-locations-relative` and `tests/unit-tests/SourcePathsTests.ml`.
 
+### Source maps
+
+`(source-map FILE)` writes a source map to `FILE`, relative to the directory in which Sail runs: a JSON file that links the generated Rocq to the Sail code,
+for tools such as an editor extension. The generated Rocq is the same with or without it. Off by default.
+
+```lisp
+(source-map katamaran.map.json)
+(source-map-statements false)      ; only definitions, no statements
+```
+
+For each function body, type, register and value in the outputs, the map says which Sail definitions it is translated from,
+and for each statement of a body, which Sail code it comes from.
+`(source-map-statements false)` leaves the statements out, which makes the map smaller; they are in by default.
+
+[Source maps](source-map.md) describes the format, and what has no span (references such as `Fun` constructors, the text of templates, comments).
+
 ## Template Files
 
 The option [`templates`](#templates) names the template files; each one produces an output file.

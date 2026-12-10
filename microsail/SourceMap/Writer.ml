@@ -73,11 +73,18 @@ let kind_of_sail_definition (definition : Sail.sail_definition) : string =
   | DEF_pragma _               -> "pragma"
 
 
+(* A name as the Sail code spells it: operator >_u, where Sail's string_of_id gives (operator >_u) *)
+let string_of_id (Libsail.Ast.Id_aux (id, _) : Libsail.Ast.id) : string =
+  match id with
+  | Id name       -> name
+  | Operator name -> "operator " ^ name
+
+
 (* The names a Sail definition defines, such as x, y for let (x, y) = ...; None if it defines none *)
 let name_of_sail_definition (definition : Sail.sail_definition) : string option =
   match Libsail.Ast_compare.IdSet.elements @@ Libsail.Ast_util.ids_of_def definition with
   | []  -> None
-  | ids -> Some (String.concat ~sep:", " @@ List.map ids ~f:Libsail.Ast_util.string_of_id)
+  | ids -> Some (String.concat ~sep:", " @@ List.map ids ~f:string_of_id)
 
 
 let location_of_sail_definition (definition : Sail.sail_definition) : Libsail.Parse_ast.l =
@@ -364,7 +371,14 @@ let to_json
               add ("at", `String (Printf.sprintf "%s:%d" untranslated.filename untranslated.line_number)))
         end)
   and ignored_json =
-    List.map program.ignored_definitions ~f:(fun (original : Sail.sail_definition) -> `Int (definition_index [ original ]))
+    (* several ignored Sail definitions can be one definition of the map, such as Sail's own without a location *)
+    let indices =
+      List.fold program.ignored_definitions ~init:[] ~f:(fun (indices : int list) (original : Sail.sail_definition) ->
+          let index = definition_index [ original ]
+          in
+          if List.mem indices index ~equal:Int.equal then indices else index :: indices)
+    in
+    List.map (List.rev indices) ~f:(fun (index : int) -> `Int index)
   in
   `Assoc [
     ("version",             `Int version);
