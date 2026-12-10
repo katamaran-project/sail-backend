@@ -2184,7 +2184,8 @@ let rec statement_of_aexp
       TC.return @@ {
         Ast.Definition.Function.function_name = helper_identifier;
         function_type    = { parameters; return_type = result_type };
-        function_body;
+        (* the statements the helper adds around the loop's body (the test, the recursive call) are the loop's *)
+        function_body    = Ast.Statement.Located (location, function_body);
         polymorphic      = false;
         monomorphs       = [];
         type_constraints = [];
