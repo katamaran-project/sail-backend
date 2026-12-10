@@ -67,7 +67,9 @@ let katamaran_target
         | None             -> ()
       end;
       (* the translation writes the paths of the model's files relative to the model *)
-      Sail_katamaran_common.SourcePaths.set_model (Sail_katamaran_common.SourcePaths.of_ast ast);
+      let source_paths : Sail_katamaran_common.SourcePaths.t = Sail_katamaran_common.SourcePaths.of_ast ast
+      in
+      Sail_katamaran_common.SourcePaths.set_model source_paths;
       (* translate the Sail code into nanosail *)
       let translation : Nanosail.Ast.Program.t =
         Nanosail.SailToNanosail.translate ast env
@@ -80,6 +82,8 @@ let katamaran_target
         in
         Nanosail.NanosailToMicrosail.of_program ~inline_abbreviations translation
       in
+      (* how many statements have a Sail location, for the source map (logged at info level) *)
+      Microsail.SourceMap.LocationCoverage.log source_paths musail;
       Microsail.Templates.process musail;
       Stdio.print_endline "Done with translation from nanoSail to muSail"
     end
