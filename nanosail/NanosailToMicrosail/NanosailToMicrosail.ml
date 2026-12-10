@@ -1057,8 +1057,10 @@ let of_program
   {
     type_definitions           = List.map (select Ast.Definition.Select.(with_sail_definition @@ type_definition of_anything)) ~f:(fun (sail_definition, type_definition) ->
         (sail_definition, of_type_definition ~context type_definition));
-    registers                  = List.map ~f:(of_register ~context) @@ select Ast.Definition.Select.(without_sail_definition register_definition);
-    value_definitions          = List.map ~f:(of_value_definition ~context) @@ select Ast.Definition.Select.(without_sail_definition value_definition);
+    registers                  = List.map (select Ast.Definition.Select.(with_sail_definition register_definition)) ~f:(fun (sail_definition, register) ->
+        (sail_definition, of_register ~context register));
+    value_definitions          = List.map (select Ast.Definition.Select.(with_sail_definition value_definition)) ~f:(fun (sail_definition, value) ->
+        (sail_definition, of_value_definition ~context value));
     functions;
     declarations               = function_declarations ~context nanosail_functions;
     foreign_functions          = begin

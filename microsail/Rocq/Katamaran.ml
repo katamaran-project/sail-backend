@@ -43,7 +43,7 @@ class katamaran (program : Ast.Program.t) =
   method pp_register_definitions : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Register Definitions" @@ begin
-          Registers.pp_regname_inductive_type self#musail.registers
+          Registers.pp_regname_inductive_type (List.map ~f:snd self#musail.registers)
         end
       end
 
@@ -81,7 +81,7 @@ class katamaran (program : Ast.Program.t) =
   method pp_base_module : PP.t GC.t =
     GC.block begin
         GC.generation_block [%here] "Base Module" begin
-            BaseModule.pp_base_module ~registers:self#musail.registers self#musail.type_definitions
+            BaseModule.pp_base_module ~registers:(List.map ~f:snd self#musail.registers) self#musail.type_definitions
           end
       end
 
@@ -110,7 +110,7 @@ class katamaran (program : Ast.Program.t) =
         List.map ~f:(PP.annotate [%here]) @@ Types.Variants.generate_finiteness @@ Ast.Program.variants self#musail
       in
       let* finite_registers =
-        GC.pp_annotate [%here] @@ Registers.pp_register_finiteness self#musail.registers
+        GC.pp_annotate [%here] @@ Registers.pp_register_finiteness (List.map ~f:snd self#musail.registers)
       in
       GC.return begin
         List.build_list @@ fun { addall; add; _ } -> begin
@@ -185,7 +185,7 @@ class katamaran (program : Ast.Program.t) =
       let enum_definitions    = List.map ~f:snd @@ Ast.Program.enums self#musail
       and variant_definitions = List.map ~f:snd @@ Ast.Program.variants self#musail
       and record_definitions  = List.map ~f:snd @@ Ast.Program.records self#musail
-      and register_identifiers = List.map ~f:(fun (register : Ast.Reg.t) -> register.identifier) self#musail.registers
+      and register_identifiers = List.map ~f:(fun ((_, register) : Sail.sail_definition * Ast.Reg.t) -> register.identifier) self#musail.registers
       in
       let union_tags  = Ast.EqDecPlan.Tags.of_variants variant_definitions
       and record_tags = Ast.EqDecPlan.Tags.of_records record_definitions
@@ -246,7 +246,7 @@ class katamaran (program : Ast.Program.t) =
     end
 
   method pp_value_definitions : PP.t GC.t =
-    ValueDefinitions.generate self#musail.value_definitions
+    ValueDefinitions.generate (List.map ~f:snd self#musail.value_definitions)
 
   method pp_base : PP.t GC.t =
     let* sections = GC.sequence [
