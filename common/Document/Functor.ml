@@ -23,6 +23,14 @@ module type DOCUMENT = sig
 
   val to_string      : t -> string
   val to_strings     : t -> string list   (* the lines; to_string writes them joined with newlines *)
+
+  (*
+     The text of to_string, with a span for each origin of each annotated part: keep says which
+     origins an annotation holds (none for most). A part that writes no text has no span.
+     Only for undecorated documents, as the outputs write them (see render_undecorated);
+     raises Invalid_argument for a decorated one or a horizontal one with a part without lines.
+  *)
+  val to_string_with_spans : keep:(annotation -> 'origin list) -> t -> string * 'origin Span.t list
   val to_html        : t -> Html.t
 
   val empty          : t
@@ -274,10 +282,22 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
      decorates the indentation inside the decorated part (but not outside it), and for the
      horizontal documents with a part that has no lines, on which to_annotated_strings fails.
   *)
-  let render_undecorated (document : t) : string =
+  (*
+     The spans of the annotated parts are recorded while the text is written, so they cannot disagree
+     with it (see to_string_with_spans). A part's span starts where its first string is written (after
+     a pending line break, at the start of the new line) and stops after its last string.
+  *)
+  let render_undecorated
+      ~(keep     : Annotation.t -> 'origin list)
+      (document  : t                           ) : string * 'origin Span.t list
+    =
     let buffer             : Buffer.t       = Buffer.create 1024
+    and line               : int ref        = ref 0
     and column             : int ref        = ref 0
     and pending_line_break : int option ref = ref None
+    (* the starts of the annotated parts that have not written a string yet *)
+    and awaiting_start     : Span.Position.t option ref list ref = ref []
+    and spans              : 'origin Span.t list ref = ref []
     in
     let write (string : string) : unit =
       begin
@@ -285,10 +305,21 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
         | Some indentation -> begin
             Buffer.add_char buffer '\n';
             Buffer.add_string buffer (String.make indentation ' ');
+            Int.incr line;
             column := indentation;
             pending_line_break := None
           end
         | None -> ()
+      end;
+      begin
+        match !awaiting_start with
+        | []      -> ()
+        | waiting -> begin
+            let position : Span.Position.t = { line = !line; column = !column }
+            in
+            List.iter waiting ~f:(fun start -> start := Some position);
+            awaiting_start := []
+          end
       end;
       Buffer.add_string buffer string;
       column := !column + String.length string
@@ -322,19 +353,49 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
           if top_has_lines && not bottom_has_lines then pending_line_break := None;
           top_has_lines || bottom_has_lines
         end
-      | Annotated (subdocument, _) -> render start_column subdocument
+      | Annotated (subdocument, annotation) -> begin
+          match keep annotation with
+          | []      -> render start_column subdocument
+          | origins -> begin
+              let start : Span.Position.t option ref = ref None
+              in
+              awaiting_start := start :: !awaiting_start;
+              let has_lines = render start_column subdocument
+              in
+              begin
+                match !start with
+                | Some start -> begin
+                    let stop : Span.Position.t = { line = !line; column = !column }
+                    in
+                    spans := List.rev_append (List.map origins ~f:(fun origin -> { Span.origin; start; stop })) !spans
+                  end
+                | None -> ()   (* the part wrote nothing *)
+              end;
+              has_lines
+            end
+        end
       | Decorated (_, _) -> raise Unsupported_by_render_undecorated
     in
     let _has_lines : bool = render 0 document
     in
-    Buffer.contents buffer
+    (Buffer.contents buffer, List.stable_sort (List.rev !spans) ~compare:Span.compare_positions)
 
 
   let to_string (document : t) : string =
     try
-      render_undecorated document
+      fst @@ render_undecorated ~keep:(fun (_ : Annotation.t) -> ([] : unit list)) document
     with Unsupported_by_render_undecorated ->
       to_string_via_lines document
+
+
+  let to_string_with_spans
+      ~(keep     : Annotation.t -> 'origin list)
+      (document  : t                           ) : string * 'origin Span.t list
+    =
+    try
+      render_undecorated ~keep document
+    with Unsupported_by_render_undecorated ->
+      invalid_arg "to_string_with_spans: a decorated document, or a horizontal one with a part without lines"
 
 
   let to_html (document : t) : Html.t =

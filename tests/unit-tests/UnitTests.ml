@@ -14,6 +14,7 @@ let tests =
     SimplificationTests.test_suite;
     ListTests.test_suite;
     DocumentTests.test_suite;
+    DocumentSpanTests.test_suite;
     SequenceTests.test_suite;
     RenamingTests.test_suite;
     BlockTests.test_suite;
