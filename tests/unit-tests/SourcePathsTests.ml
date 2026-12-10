@@ -85,6 +85,19 @@ let test_relative =
   ]
 
 
+let test_root_directory =
+  let test (description : string) (files : string list) (expected : string) =
+    description >:: fun _ -> begin
+        assert_equal ~printer:Fn.id expected (SourcePaths.root_directory (paths files))
+      end
+  in
+  "root_directory" >::: [
+    test "the common directory of the model's files, without the library's" cheriot_files            "/work/cheriot-sail";
+    test "relative to the current directory"                                [ "model/model.sail" ]   "/work/model";
+    test "no files"                                                         []                       "/";
+  ]
+
+
 let test_rewrite_text =
   let test (description : string) (text : string) (expected : string) =
     description >:: fun _ -> begin
@@ -118,5 +131,6 @@ let test_suite =
     test_components_of_path;
     test_file_of_location;
     test_relative;
+    test_root_directory;
     test_rewrite_text;
   ]

@@ -6,6 +6,7 @@ Unit tests can be found under
 
 * `tests/monad-tests`, which test the functionality provided by the monads library
 * `tests/unit-tests`, which test the other libraries (`common`, `sail_rewrites`, `nanosail`, `microsail`) and the templates
+* `tests/coq-tests/test_source_map_check.py`, which tests the source map checker of the end-to-end tests (see [Source Maps](#source-maps))
 
 To run all these tests
 
@@ -54,8 +55,8 @@ and takes every other `.v` file in the sandbox as generated: a test's inputs con
 When there are files in subdirectories, it passes `-Q . ""` to `coqc`, since the other files refer to them as `Machine.foo`.
 `preserve-file-structure-scattered` uses other names (`types.v`, `program.v`, `program_decl.v` and `Model/`).
 
-A test passes if all files compile.
-When the Coq phase is disabled (see `--no-coq` below), a test passes if Sail exits successfully.
+A test passes if all files compile and its source map has no problems (see [Source Maps](#source-maps)).
+When the Coq phase is disabled (see `--no-coq` below), a test passes if Sail exits successfully and its source map has no problems.
 
 The tests use the `sail` on `PATH`, but load the katamaran plugin built by `dune build` in this checkout
 (`_build/default/sail_plugin/sail_plugin_katamaran.cmxs`) instead of the one installed in the opam switch.
@@ -102,6 +103,23 @@ It lives in `~/.cache/sail-backend/coq-cache` (`$XDG_CACHE_HOME/sail-backend/coq
 * `--no-coq-cache` always runs `coqc`.
 * `--keep-vo` also always runs `coqc`, since a cache hit produces no `.vo` files.
 * The cache can be deleted at any time.
+
+#### Source Maps
+
+Every test also writes a source map: the runner adds `(source-map source-map.json)` to the sandbox's copy of the test's `configuration.sexp`
+(to the test's own, since not every test includes the shared configuration).
+`tests/coq-tests/source_map_check.py` then checks the map against the files it names, without expectations written by hand:
+
+* every span lies in its output, and every Sail range in its Sail file;
+* a `body` span is a `Definition fun_...`, a `register` span a constructor line `| r : Reg ...`, a `value` span a `Definition`;
+* a `statement` span lies inside a `body` span of the definition it points at;
+* the Sail text of each range of a definition starts with the keyword of the range's kind (`function`, `register`, ...) and contains the definition's name;
+* every `Definition fun_...` and every register constructor in the outputs has a span.
+
+A test whose translation succeeded fails if its map is missing or has a problem; `output.txt` lists the problems, and `result.json` has their number.
+The checker also runs on its own: `tests/coq-tests/source_map_check.py SANDBOX...`.
+
+* `--no-source-map` writes no maps and checks none. The generated Coq is the same either way.
 
 ### Expected Failures
 

@@ -270,15 +270,15 @@ let test_end_to_end =
         and texts =
           List.map (J.to_list @@ J.member "sail" definition) ~f:(fun (range : Yojson.Safe.t) ->
               assert_equal ~printer:Int.to_string 0 (J.to_int @@ J.member "source" range);
-              text_between sail_file_contents (J.member "start" range) (J.member "end" range))
+              Printf.sprintf "(%s) %s" (J.to_string @@ J.member "kind" range) (text_between sail_file_contents (J.member "start" range) (J.member "end" range)))
         in
         Printf.sprintf "%s %s: %s" kind name (String.concat ~sep:" + " texts)
       in
       assert_equal ~printer:(String.concat ~sep:"\n")
         [
-          "default : default Order dec";
-          "register flag: register flag : bool";
-          "function f: val f : unit -> bool + function f() = flag";
+          "default : (default) default Order dec";
+          "register flag: (register) register flag : bool";
+          "function f: (val) val f : unit -> bool + (function) function f() = flag";
         ]
         (List.map definitions ~f:describe);
       assert_equal ~printer:Yojson.Safe.to_string (`List [ `Assoc [ ("path", `String "model.sail") ] ]) (J.member "sources" map);
@@ -286,7 +286,7 @@ let test_end_to_end =
       assert_equal ~printer:Yojson.Safe.to_string
         (`List (List.map outputs ~f:(fun (output : SourceMap.OutputFile.t) -> `String output.path)))
         (J.member "outputs" map);
-      ignore directory;
+      assert_equal ~printer:Yojson.Safe.to_string ~msg:"the model's root" (`String directory) (J.member "root" map);
       (* the spans: each with its text in its output *)
       let describe_span (span : Yojson.Safe.t) : string =
         let output = J.to_int @@ J.member "output" span

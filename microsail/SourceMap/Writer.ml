@@ -8,12 +8,14 @@
      {
        "version": 1,
        "generator": { "sail": "0.20.3" },
+       "root": "/home/me/model",
        "library_directories": [ ".../sail/lib" ],
        "sources": [ { "path": "model/insts.sail" }, { "path": "<vector.sail>", "library": true } ],
        "outputs": [ "base.v", "machine.v" ],
        "definitions": [
          { "name": "execute_ADD", "kind": "function",
-           "sail": [ { "source": 0, "start": [120, 0], "end": [134, 1] } ] }
+           "sail": [ { "source": 0, "start": [110, 0], "end": [110, 40], "kind": "val" },
+                     { "source": 0, "start": [120, 0], "end": [134, 1], "kind": "function" } ] }
        ],
        "spans": [
          { "output": 1, "start": [512, 0], "end": [540, 0], "role": "body", "definition": 0 },
@@ -25,7 +27,12 @@
      }
 
    Positions are [line, column]: lines from 1, columns from 0 in bytes, ends exclusive. A Sail range
-   that a rewrite or Sail made from the code at that range has "generated": true.
+   that a rewrite or Sail made from the code at that range has "generated": true. A definition's kind
+   is that of its last Sail definition; each of its ranges has the kind of its own.
+
+   The path of a source is relative to root, the model's root directory (see SourcePaths.relative),
+   or <file> for a file of Sail's library, in one of library_directories; the paths of the outputs
+   are relative to the directory in which Sail ran.
 
    - Definitions are in Sail order (by their first Sail range; those without one last, in the order
      they first appear); a definition is its list of Sail definitions, such as a function's val and
@@ -96,10 +103,10 @@ let sail_range_of_location
   | Unknown         -> None
 
 
-(* A definition of the map: the Sail definitions it is translated from, with their ranges *)
+(* A definition of the map: the Sail definitions it is translated from, with their ranges and kinds *)
 type definition = {
   originals : Sail.sail_definition list;
-  ranges    : sail_range list;
+  ranges    : (string * sail_range) list;
 }
 
 
@@ -140,7 +147,9 @@ module Definitions = struct
       let definition =
         {
           originals;
-          ranges = List.filter_map originals ~f:(fun original -> sail_range_of_location definitions.paths (location_of_sail_definition original));
+          ranges = List.filter_map originals ~f:(fun original ->
+              Option.map (sail_range_of_location definitions.paths (location_of_sail_definition original)) ~f:(fun range ->
+                  (kind_of_sail_definition original, range)));
         }
       in
       Base.Hashtbl.set definitions.table ~key ~data:definition;
@@ -154,7 +163,7 @@ module Definitions = struct
       | [],                 []                 -> 0
       | [],                 _ :: _             -> 1
       | _ :: _,             []                 -> -1
-      | range_1 :: _,       range_2 :: _       -> begin
+      | (_, range_1) :: _,  (_, range_2) :: _  -> begin
           match String.compare range_1.range.file range_2.range.file with
           | 0     -> SourceLocation.Position.compare range_1.range.start range_2.range.start
           | order -> order
@@ -209,8 +218,9 @@ let output_position_to_json (position : Document.Span.Position.t) : Yojson.Safe.
 
 
 let sail_range_to_json
-    (sources : Sources.t )
-    (range   : sail_range) : Sources.t * Yojson.Safe.t
+    ?(kind   : string option)
+    (sources : Sources.t    )
+    (range   : sail_range   ) : Sources.t * Yojson.Safe.t
   =
   let sources, index = Sources.index sources range.range
   in
@@ -220,6 +230,7 @@ let sail_range_to_json
           add ("source", `Int index);
           add ("start",  position_to_json range.range.start);
           add ("end",    position_to_json range.range.stop);
+          Option.iter kind ~f:(fun kind -> add ("kind", `String kind));
           if range.generated then add ("generated", `Bool true))
     end
   in
@@ -269,7 +280,7 @@ let to_json
   let sources, definitions_json =
     List.fold_map sorted_definitions ~init:(Sources.create ()) ~f:(fun sources (definition : definition) ->
         let sources, ranges_json =
-          List.fold_map definition.ranges ~init:sources ~f:sail_range_to_json
+          List.fold_map definition.ranges ~init:sources ~f:(fun sources ((kind, range) : string * sail_range) -> sail_range_to_json ~kind sources range)
         in
         let last_original = List.last_exn definition.originals
         in
@@ -339,6 +350,11 @@ let to_json
   let sources, spans_json =
     List.fold_mapi outputs ~init:sources ~f:(fun output_index sources output -> spans_of_output sources output_index output)
   in
+  (* Sail can name the same directory twice (SAIL_DIR and its installation) *)
+  let library_directories =
+    List.rev @@ List.fold (SourcePaths.library_directories ()) ~init:[] ~f:(fun (directories : string list) (directory : string) ->
+        if List.mem directories directory ~equal:String.equal then directories else directory :: directories)
+  in
   let untranslated_json =
     List.map program.untranslated_definitions ~f:(fun ((original, untranslated) : Sail.sail_definition * Ast.Untranslated.t) ->
         `Assoc begin
@@ -353,7 +369,8 @@ let to_json
   `Assoc [
     ("version",             `Int version);
     ("generator",           `Assoc [ ("sail", `String (Libsail.Version.to_string Libsail.Version.current)) ]);
-    ("library_directories", `List (List.map (SourcePaths.library_directories ()) ~f:(fun directory -> `String directory)));
+    ("root",                `String (SourcePaths.root_directory paths));
+    ("library_directories", `List (List.map library_directories ~f:(fun directory -> `String directory)));
     ("sources",             Sources.to_json sources);
     ("outputs",             `List (List.map outputs ~f:(fun (output : OutputFile.t) -> `String output.path)));
     ("definitions",         `List definitions_json);

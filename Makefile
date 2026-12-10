@@ -31,6 +31,7 @@ install: build
 .PHONY: test
 test:
 	dune test
+	python3 -m unittest discover -s tests/coq-tests -p 'test_*.py'
 
 
 # The CHERIoT case study (case-studies/cheriot/README.md). Needs a cheriot-sail checkout with its
