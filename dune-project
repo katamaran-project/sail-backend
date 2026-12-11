@@ -35,5 +35,6 @@
                  base
                  stdio
                  pprint
-                 parsexp)
+                 parsexp
+                 yojson)
 	(allow_empty))

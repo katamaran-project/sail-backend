@@ -169,6 +169,11 @@ let of_ast (ast : ('a, 'b) Libsail.Ast_defs.ast) : t =
     (files_of_ast ast)
 
 
+(* The model's root, as an absolute path: the directory that relative writes the model's paths relative to *)
+let root_directory (paths : t) : string =
+  "/" ^ String.concat ~sep:"/" paths.root
+
+
 (* A path relative to the model: <file> for a file of Sail's library, and otherwise relative to the root *)
 let relative
     (paths : t     )

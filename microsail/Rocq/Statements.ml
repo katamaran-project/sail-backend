@@ -639,7 +639,7 @@ and pp_stm (statement : Stm.t) : PP.t GC.t =
     | Unconstrained typ                                                      -> pp_unconstrained typ
     | DecideEquality { variable; value; when_equal; otherwise }              -> pp_decide_equality ~variable ~value ~when_equal ~otherwise
     | DecideFacts { facts; when_true; otherwise }                            -> pp_decide_facts ~facts ~when_true ~otherwise
-    | Located { location; statement }                                        -> GC.with_sail_location location @@ pp_stm statement
+    | Located { location; statement }                                        -> GC.lift ~f:(PP.annotate_origin (Statement location)) @@ GC.with_sail_location location @@ pp_stm statement
     | Hole { message }                                                       -> GC.not_yet_implemented ~message [%here]
     | Failure message                                                        -> GC.fail [%here] message
   end

@@ -5,6 +5,7 @@
 , pprint
 , ppx_here
 , sail
+, yojson
 }:
 
 # The plugin and the libraries it embeds (common, sail_rewrites, nanosail, microsail), one dune package
@@ -19,6 +20,7 @@ buildDunePackage {
     parsexp
     pprint
     ppx_here
+    yojson
   ];
 
   propagatedBuildInputs = [

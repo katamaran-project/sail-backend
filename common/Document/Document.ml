@@ -11,6 +11,10 @@
 open ExtBase
 
 
+module Span        = Span
+module SpannedText = SpannedText
+
+
 module Make(Annotation : Functor.ANNOTATION) = struct
   include Functor.Make(Annotation)
 

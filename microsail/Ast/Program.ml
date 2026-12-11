@@ -11,9 +11,10 @@
 type t =
   {
     type_definitions           : (Sail.sail_definition * TypeDef.t) list;
-    registers                  : Reg.t list;
-    (* the definitions of the top-level values; Error if a Rocq name is ambiguous (see NanosailToMicrosail.of_value_definition) *)
-    value_definitions          : (Val.definition, string) Result.t list;
+    (* the registers with their Sail definitions *)
+    registers                  : (Sail.sail_definition * Reg.t) list;
+    (* the definitions of the top-level values, with their Sail definitions; Error if a Rocq name is ambiguous (see NanosailToMicrosail.of_value_definition) *)
+    value_definitions          : (Sail.sail_definition * (Val.definition, string) Result.t) list;
     (* the functions with their Sail definitions, and the declarations of their concrete instances (the Fun constructors) *)
     functions                  : (Sail.sail_definition * Fun.t) list;
     declarations               : Fun.declaration list;

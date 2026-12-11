@@ -751,6 +751,53 @@ let test_module_layer =
       end);
   ]
 
+(*
+   of_program on a program with a register and a top-level value, whose Sail definitions come from
+   type checking  register flag : bool  and  let limit : int = 3
+*)
+let test_program =
+  "of_program" >:: fun _ ->
+    Libsail.Parmap.toplevel_handler @@ fun () ->
+      let ast, _ = RewriteTesting.type_check [ {| register flag : bool |}; {| let limit : int = 3 |} ]
+      in
+      let register_sail, value_sail =
+        match ast.defs with
+        | [ register_sail; value_sail ] -> (register_sail, value_sail)
+        | definitions                   -> assert_failure (Printf.sprintf "expected two definitions, got %d" (List.length definitions))
+      in
+      let program : Ast.Program.t =
+        {
+          definitions = [
+            (register_sail, RegisterDefinition { identifier = Identifier.mk "flag"; typ = Bool; initial_value = NoneSpecified });
+            (value_sail,    ValueDefinition { identifier = Identifier.mk "limit"; value = Int (Z.of_int 3) });
+          ];
+          polymorphic_argtypes = Identifier.Map.empty;
+        }
+      in
+      let microsail = Translation.of_program ~inline_abbreviations:false program
+      in
+      let identifiers (identifiers : Identifier.t list) : string = String.concat ~sep:", " @@ List.map ~f:Identifier.to_string identifiers
+      in
+      (* each register and value comes with its own Sail definition, the one the nanosail program pairs it with *)
+      begin
+        match microsail.registers with
+        | [ (sail_definition, register) ] -> begin
+            assert_equal ~printer:identifiers ~cmp:(List.equal Identifier.equal) [ Identifier.mk "flag" ] [ register.identifier ];
+            assert_bool "the register's Sail definition" (phys_equal sail_definition register_sail)
+          end
+        | registers -> assert_failure (Printf.sprintf "expected one register, got %d" (List.length registers))
+      end;
+      begin
+        match microsail.value_definitions with
+        | [ (sail_definition, Ok definition) ] -> begin
+            assert_equal ~printer:identifiers ~cmp:(List.equal Identifier.equal) [ Identifier.mk "limit" ] [ definition.identifier ];
+            assert_bool "the value's Sail definition" (phys_equal sail_definition value_sail)
+          end
+        | [ (_, Error message) ] -> assert_failure ("the value is not translated: " ^ message)
+        | definitions -> assert_failure (Printf.sprintf "expected one value, got %d" (List.length definitions))
+      end
+
+
 let test_suite =
   "NanosailToMicrosail" >::: [
     test_values;
@@ -767,4 +814,5 @@ let test_suite =
     test_statements;
     test_foreign_functions;
     test_module_layer;
+    test_program;
   ]

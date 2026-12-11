@@ -7,6 +7,9 @@
    A block contains output names, which are replaced by the outputs below, strings, which are
    copied, and (when <condition> <contents> ...), whose contents are generated only if the
    condition holds. The generated texts are concatenated.
+
+   A text comes with the spans of the origins in it, for the source map (see SourceOrigin and
+   Document.SpannedText): only the Rocq outputs have them, and only if a source map is asked for.
 *)
 open ExtBase
 
@@ -16,8 +19,33 @@ module GC = struct
 end
 
 
-let string_of_document =
-  PP.to_string <. PP.undecorate
+type text = SourceOrigin.t Document.SpannedText.t
+
+
+(*
+   The text of a document, as the outputs write it; with its spans if a source map is asked for.
+   A document that the span renderer cannot handle (see PP.to_string_with_origins) gets none:
+   the output stays the same, and the log says which output lacks them.
+*)
+let text_of_document (document : PP.t) : text =
+  let document = PP.undecorate document
+  in
+  match Configuration.(get source_map) with
+  | None   -> Document.SpannedText.of_string @@ PP.to_string document
+  | Some _ -> begin
+      try
+        let text, spans = PP.to_string_with_origins document
+        in
+        { text; spans }
+      with Invalid_argument message -> begin
+          Logging.warning [%here] @@ lazy (PP.format "No source map spans for a part of the output: %s" message);
+          Document.SpannedText.of_string @@ PP.to_string document
+        end
+    end
+
+
+let string_of_document (document : PP.t) : string =
+  PP.to_string @@ PP.undecorate document
 
 
 let html_of_document =
@@ -67,24 +95,24 @@ let condition_names : string list =
 (* The text of the output with the given name, if there is one *)
 let output
     (translation : Rocq.Katamaran.katamaran)
-    (name        : string                                 ) : string option
+    (name        : string                                 ) : text option
   =
-  let string_of (document : PP.t GC.t) : string =
-    string_of_document @@ GC.generate document
-  and html_of (document : PP.t GC.t) : string =
-    Html.to_string @@ html_of_document @@ GC.generate document
+  let text_of (document : PP.t GC.t) : text =
+    text_of_document @@ GC.generate document
+  and html_of (document : PP.t GC.t) : text =
+    Document.SpannedText.of_string @@ Html.to_string @@ html_of_document @@ GC.generate document
   in
   match name with
   | "base-translation"         -> begin
       (* the files of preserve-file-structure Require the library this generates into (see AdditionalFiles) *)
       AdditionalFiles.record_base_translation ();
       base_translation_generated := true;
-      Some (string_of translation#pp_base)
+      Some (text_of translation#pp_base)
     end
   | "base-html-translation"    -> Some (html_of translation#pp_base)
   | "program-requires"         -> begin
       program_requires_generated := true;
-      Some (string_of translation#pp_program_requires)
+      Some (text_of translation#pp_program_requires)
     end
   | "program-html-requires"    -> Some (html_of translation#pp_program_requires)
   | "program-translation"      -> begin
@@ -92,9 +120,9 @@ let output
       if
         Configuration.(get preserve_file_structure)
       then
-        Some (AdditionalFiles.generate_program_files ~string_of_document translation)
+        Some (AdditionalFiles.generate_program_files ~text_of_document translation)
       else
-        Some (string_of translation#pp_program)
+        Some (text_of translation#pp_program)
     end
   | "program-html-translation" -> Some (html_of translation#pp_program)
   | "ignored-definitions"      -> begin
@@ -112,7 +140,7 @@ let output
         in
         GC.generate result
       in
-      Some (string_of (GC.return formatted_ignored_definitions))
+      Some (text_of_document formatted_ignored_definitions)
     end
   | "untranslated-definitions" -> begin
       (* Each definition is escaped on its own, so that the listing is a valid Rocq comment *)
@@ -124,12 +152,14 @@ let output
         string_of_document @@
         Rocq.Untranslated.generate sail_definition untranslated_definition
       in
+      (* escaped after rendering: no spans (the source map lists untranslated definitions from the program instead) *)
       Some begin
+        Document.SpannedText.of_string @@
         String.concat ~sep:"\n\n" @@
         List.map ~f:(Fn.uncurry format_untranslated_definition) translation#untranslated_definitions
       end
     end
-  | "argument-types-of-polymorphic-function-calls" -> Some (string_of translation#pp_argument_types_of_polymorphic_function_calls)
+  | "argument-types-of-polymorphic-function-calls" -> Some (text_of translation#pp_argument_types_of_polymorphic_function_calls)
   | _ -> None
 
 
@@ -147,15 +177,15 @@ let condition
 let render
     (translation : Rocq.Katamaran.katamaran)
     ~(file       : string                                 )
-    (contents    : string                                 ) : string
+    (contents    : string                                 ) : text
   =
   let module Node = ConfigurationFile.Node
   in
   let error = ConfigurationFile.error
   in
-  let rec render_node (node : Node.t) : string =
+  let rec render_node (node : Node.t) : text =
     match node with
-    | Atom { text; quoted = true; _ } -> text
+    | Atom { text; quoted = true; _ } -> Document.SpannedText.of_string text
     | Atom { text = "program-translation"; quoted = false; location } when not !program_requires_generated -> begin
         error location "program-translation needs program-requires earlier in the same template, above the template's Require of base"
       end
@@ -169,10 +199,10 @@ let render
       end
     | List { elements = Atom { text = "when"; quoted = false; _ } :: Atom { text = name; quoted = false; location } :: contents; _ } -> begin
         match condition translation name with
-        | Some true  -> String.concat ~sep:"" @@ List.map contents ~f:render_node
-        | Some false -> ""
+        | Some true  -> Document.SpannedText.concat @@ List.map contents ~f:render_node
+        | Some false -> Document.SpannedText.of_string ""
         | None       -> error location @@ Printf.sprintf "unknown template condition %s; expected one of %s" name (String.concat ~sep:", " condition_names)
       end
     | List { location; _ } -> error location @@ Printf.sprintf "expected an output name, a string or (when <condition> ...), not %s" (Node.to_string node)
   in
-  String.concat ~sep:"" @@ List.map (ConfigurationFile.parse_string ~file contents) ~f:render_node
+  Document.SpannedText.concat @@ List.map (ConfigurationFile.parse_string ~file contents) ~f:render_node

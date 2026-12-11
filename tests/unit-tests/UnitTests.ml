@@ -14,6 +14,9 @@ let tests =
     SimplificationTests.test_suite;
     ListTests.test_suite;
     DocumentTests.test_suite;
+    DocumentSpanTests.test_suite;
+    RocqOriginsTests.test_suite;
+    SourceMapTests.test_suite;
     SequenceTests.test_suite;
     RenamingTests.test_suite;
     BlockTests.test_suite;
@@ -37,6 +40,8 @@ let tests =
     EarlyReturnsTests.test_suite;
     FileStructureTests.test_suite;
     SourcePathsTests.test_suite;
+    SourceLocationTests.test_suite;
+    LocationCoverageTests.test_suite;
     AdditionalFilesTests.test_suite;
     TemplateOutputsTests.test_suite;
     FunctionCallPrettyPrintingTests.test_suite;

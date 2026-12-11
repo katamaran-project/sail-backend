@@ -68,6 +68,50 @@ let test_unchanged (name : string) (source : string list) : test =
   name >:: fun _ -> RewriteTesting.assert_definitions_rewritten rewrites ~prelude ~source ~expected:source
 
 
+(*
+   The definitions that replace a register are parsed from strings, so Sail gives them locations in none
+   of the model's files. The rewrite makes them generated from the register's declaration instead,
+   which the source map can link: the definitions, and every expression of their bodies.
+*)
+let test_locations : test =
+  "locations generated from the register's declaration" >:: fun _ ->
+    Libsail.Parmap.toplevel_handler @@ fun () ->
+      let prelude_length = List.length (fst (RewriteTesting.type_check prelude)).defs
+      in
+      let ast, env, context = RewriteTesting.type_check_with_context (prelude @ [ cfgs ])
+      in
+      let register_location : Libsail.Parse_ast.l =
+        match List.drop ast.defs prelude_length with
+        | [ Libsail.Ast.DEF_aux (_, annotation) ] -> annotation.loc
+        | definitions -> assert_failure (Printf.sprintf "expected the register only, got %d definitions" (List.length definitions))
+      in
+      let ast, _ =
+        RewriteTesting.run_rewrites ~context
+          (Libsail.Rewrites.instantiate_rewrites [ ("attach_effects", []) ] @ rewrites @ Libsail.Rewrites.instantiate_rewrites [ ("recheck_defs", []) ])
+          ast env
+      in
+      let expected : string = StringOf.Sail.location_full (Libsail.Parse_ast.Generated register_location)
+      in
+      let split_definitions = List.drop ast.defs prelude_length
+      in
+      assert_equal ~printer:Int.to_string (List.length split_cfgs) (List.length split_definitions);
+      List.iter split_definitions ~f:(fun (Libsail.Ast.DEF_aux (_, annotation)) ->
+          assert_equal ~printer:Fn.id ~msg:"location of a definition" expected (StringOf.Sail.location_full annotation.loc));
+      let expression_locations : Libsail.Parse_ast.l list ref = ref []
+      in
+      let _ : Libsail.Type_check.tannot Libsail.Ast.exp =
+        Libsail.Rewriter.fold_exp
+          {
+            Libsail.Rewriter.id_exp_alg with
+            e_aux = (fun (expression, ((location, _) as annotation)) -> expression_locations := location :: !expression_locations; Libsail.Ast.E_aux (expression, annotation))
+          }
+          (RewriteTesting.body_of "cfgs__read" ast)
+      in
+      assert_bool "the body has expressions" (not (List.is_empty !expression_locations));
+      List.iter !expression_locations ~f:(fun location ->
+          assert_equal ~printer:Fn.id ~msg:"location of an expression" expected (StringOf.Sail.location_full location))
+
+
 let test_suite =
   "vector registers" >::: [
     "split" >::: [
@@ -208,4 +252,6 @@ let test_suite =
           RewriteTesting.with_setting Configuration.excluded_registers (Set.of_list (module String) [ "cfgs" ]) (fun () ->
               RewriteTesting.assert_definitions_rewritten rewrites ~prelude ~source ~expected:source));
     ];
+
+    test_locations;
   ]

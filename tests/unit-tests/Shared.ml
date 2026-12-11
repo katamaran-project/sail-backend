@@ -59,3 +59,28 @@ let assert_equal_statements
 
 let eqmod (normalize : 'a -> 'a) (equal : 'a -> 'a -> bool) (x : 'a) (y : 'a) =
   equal (normalize x) (normalize y)
+
+
+(*
+   The text of a span: from its start to its stop, without the indentation up to the span's start
+   column on the lines after its first. All the lines of a part start at the column of its first.
+*)
+let text_of_span (text : string) (span : 'origin Document.Span.t) : string =
+  let lines = Array.of_list @@ String.split text ~on:'\n'
+  in
+  List.range span.start.line span.stop.line ~stop:`inclusive
+  |> List.map ~f:(fun index ->
+      let line = lines.(index)
+      in
+      let from = span.start.column
+      and upto = if Int.equal index span.stop.line then span.stop.column else String.length line
+      in
+      if Int.equal index span.start.line
+      then String.sub line ~pos:from ~len:(upto - from)
+      else begin
+        let indentation = String.sub line ~pos:0 ~len:from
+        in
+        assert_bool (Printf.sprintf "line %d is indented to column %d" index from) (String.for_all indentation ~f:(Char.equal ' '));
+        String.sub line ~pos:from ~len:(upto - from)
+      end)
+  |> String.concat ~sep:"\n"

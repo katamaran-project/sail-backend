@@ -421,9 +421,10 @@ let pp_inductive_type
           ?(parameters  : PP.t = PP.empty)
           ?(typ         : PP.t = PP.empty)
           ?(comment     : PP.t = PP.empty)
+          ?(origin      : SourceOrigin.t option)
            (identifier  : PP.t           )
       =
-      result := (identifier, parameters, typ, comment) :: !result;
+      result := (identifier, parameters, typ, comment, origin) :: !result;
       return ()
     in
     let* _ = constructor_generator generate_case in
@@ -455,7 +456,7 @@ let pp_inductive_type
   in
   let constructor_lines =
     let pairs =
-      List.map constructors ~f:(fun (id, params, typ, _) ->
+      List.map constructors ~f:(fun (id, params, typ, _, _) ->
           PP.(
             separate_horizontally ~separator:space (
               List.build_list (fun { add; _ } ->
@@ -473,9 +474,15 @@ let pp_inductive_type
         ~default:0
         (List.max_elt ~compare:Int.compare @@ List.map ~f:(fun (x, _) -> fst @@ PP.measure x) pairs)
     in
-    let make_line (left, right) =
+    (* the line of a constructor with an origin is annotated with it, for the source map *)
+    let make_line (origin : SourceOrigin.t option) (left, right) =
+      let with_origin (line : PP.t) : PP.t =
+        match origin with
+        | Some origin -> PP.annotate_origin origin line
+        | None        -> line
+      in
       PP.(
-        indent @@ separate_horizontally ~separator:space (
+        indent @@ with_origin @@ separate_horizontally ~separator:space (
           List.build_list (fun { add; _ } ->
               add @@ string "|";
               add @@ pad_right longest_left_part left;
@@ -489,10 +496,10 @@ let pp_inductive_type
       )
     in
     (* a constructor's comment goes on the line above it *)
-    List.map2_exn constructors pairs ~f:(fun (_, _, _, comment) pair ->
+    List.map2_exn constructors pairs ~f:(fun (_, _, _, comment, origin) pair ->
         if PP.is_empty comment
-        then make_line pair
-        else PP.vertical [ PP.indent @@ Coq.pp_comment comment; make_line pair ]
+        then make_line origin pair
+        else PP.vertical [ PP.indent @@ Coq.pp_comment comment; make_line origin pair ]
       )
   in
   let result_lines =

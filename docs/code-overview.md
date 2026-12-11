@@ -83,6 +83,9 @@ Where things are:
 * `common/Configuration.ml`: the configuration options and how they are read; `ConfigurationFile.ml` reads the S-expression files (with `parsexp`), `NameFilter.ml` the name patterns of `ignore` ([configuration file](usage.md#configuration-file)).
 * `microsail/Templates/`: replaces the `(*< ... >*)` blocks in templates; `Outputs.ml` defines what a block can generate (`base-translation`, `program-translation`, ...).
   `AdditionalFiles.ml` writes the files of `preserve-file-structure` that no template produces (`machine_decl.v`, `Machine/*.v`), once all templates are processed.
+* `microsail/SourceMap/`: the [source map](source-map.md). `Writer.ml` writes it from the spans that rendering reports (`OutputFile.ml`: a file the templates wrote, with its spans);
+  `LocationCoverage.ml` logs how many statements have a Sail location. The printer annotates what it prints with origins (`common/SourceOrigin.ml`, `PP.annotate_origin`);
+  `common/Document/Span.ml` and `SpannedText.ml` say where they end up; `common/SourceLocation.ml` converts Sail's locations.
 * `common/ExtBase/`: extensions to Jane Street `Base`, which the code uses instead of the OCaml standard library.
 
 ## nanosail's `Ast` Module
@@ -264,6 +267,7 @@ Originally, the more powerful `PPrint` module was used, but we wanted to be able
 to annotate each generated piece of text with information about which
 functions were responsible for its generation.
 Later, we also added support for decoration: foreground/background colors, bold, underline, ...
+An annotation holds the OCaml locations that the HTML output shows, and the origins that the [source map](source-map.md) links to Sail (`PP.annotate_origin`, `PP.to_string_with_origins`).
 
 ```ocaml
 horizontal [

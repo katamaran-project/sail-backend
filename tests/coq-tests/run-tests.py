@@ -36,6 +36,11 @@ checkout, not the one installed in the opam switch, so that several checkouts
 or worktrees can be tested at the same time without overwriting each other's
 installed plugin.
 
+Each test also writes a source map (the plugin's `(source-map FILE)`, added to the
+sandbox's configuration.sexp), which source_map_check.py checks against the generated
+files and the Sail files; a test with a problem in its map fails.  --no-source-map
+turns this off: the generated Coq must be the same either way.
+
 Compiling the generated Coq is the slow part of a test.  Its verdict depends
 only on the generated Coq (the outputs of the templates, usually base.v and
 machine.v, and the other generated .v files) and on the Coq installation, so it
@@ -64,6 +69,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import source_map_check
 
 
 HERE = Path(__file__).resolve().parent
@@ -597,6 +604,12 @@ def run_test(name, source, run_directory, arguments):
 
     populate_sandbox(source, sandbox)
 
+    # the source map, which source_map_check checks below; added to the test's own configuration,
+    # since not every test includes the shared one
+    if arguments.source_map:
+        with open(sandbox / 'configuration.sexp', 'a') as configuration:
+            configuration.write(f'\n(source-map {source_map_check.MAP_NAME})\n')
+
     sail_command = [arguments.sail]
     sail_environment = None
     if arguments.plugin is not None:
@@ -619,6 +632,16 @@ def run_test(name, source, run_directory, arguments):
     if arguments.dump:
         process_rewrites(sandbox)
 
+    # a translation that succeeded must have written a source map without problems
+    source_map_problems = []
+    if arguments.source_map and sail_exit == 0:
+        if (sandbox / source_map_check.MAP_NAME).exists():
+            source_map_problems = source_map_check.check(sandbox)
+        else:
+            source_map_problems = [f'no {source_map_check.MAP_NAME}']
+        if source_map_problems:
+            log.append('$ source_map_check.py\n' + ''.join(f'{problem}\n' for problem in source_map_problems))
+
     coq_exits = {}
     coq_cached = False
     if arguments.coq:
@@ -629,6 +652,7 @@ def run_test(name, source, run_directory, arguments):
         passed = len(coq_exits) == len(coq_sources(sandbox)) and all(code == 0 for code in coq_exits.values())
     else:
         passed = sail_exit == 0
+    passed = passed and not source_map_problems
 
     duration = time.monotonic() - started
 
@@ -643,6 +667,7 @@ def run_test(name, source, run_directory, arguments):
         'sail_exit': sail_exit,
         'coq_exits': coq_exits,
         'coq_cached': coq_cached,
+        'source_map_problems': len(source_map_problems),
         'duration_s': round(duration, 2),
         'command': ' '.join(sail_command),
     }
@@ -765,6 +790,8 @@ def parse_arguments(argv):
                            help='pass --auto-mono --mono-rewrites (default: off; env MONOMO)')
     behaviour.add_argument('--coq', action=argparse.BooleanOptionalAction, default=None,
                            help='compile the generated Coq (default: on; env NO_COQ disables)')
+    behaviour.add_argument('--source-map', action=argparse.BooleanOptionalAction, default=True,
+                           help='write and check a source map for each test (default: on)')
     behaviour.add_argument('--coq-cache', action=argparse.BooleanOptionalAction, default=True,
                            help='reuse the coqc verdict of an earlier run whose generated Coq '
                                 'was identical (default: on)')

@@ -148,6 +148,22 @@ let preserve_file_structure_root = Setting.mk ""
 let preserve_file_structure_directory = Setting.mk "Machine"
 
 (*
+   The file to write the source map to, relative to the directory in which Sail runs: a JSON file
+   that links the generated Rocq to the Sail code it comes from (see Microsail.SourceMap).
+   No source map by default.
+
+     (source-map katamaran.map.json)
+*)
+let source_map : string option Setting.t = Setting.mk None
+
+(*
+   Whether the source map links statements, and not only definitions, to their Sail code.
+
+     (source-map-statements false)
+*)
+let source_map_statements = Setting.mk true
+
+(*
    Verbosity level.
 
    This can only be configured by setting an environment variable named "VERBOSE" to a certain number representing
@@ -669,6 +685,7 @@ module Reader = struct
       ("dump-nanosail-ast"               , dump_nanosail_ast               );
       ("preserve-file-structure"         , preserve_file_structure         );
       ("split-vector-registers"          , split_vector_registers          );
+      ("source-map-statements"           , source_map_statements           );
     ]
 
   let apply (node : Node.t) : unit =
@@ -683,6 +700,7 @@ module Reader = struct
         | "program-name"                  -> Setting.set program_name (name (single option location arguments))
         | "preserve-file-structure-root"      -> Setting.set preserve_file_structure_root (name (single option location arguments))
         | "preserve-file-structure-directory" -> Setting.set preserve_file_structure_directory (name (single option location arguments))
+        | "source-map"                    -> Setting.set source_map (Some (name (single option location arguments)))
         | "pattern-tree-max-permutations" -> Setting.set pattern_tree_maximum_permutations (integer option location arguments)
         | "polymorphic-function-max-copies" -> begin
             let maximum = integer option location arguments

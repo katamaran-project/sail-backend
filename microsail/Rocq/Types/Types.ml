@@ -26,5 +26,5 @@ let pp_type_definition
   GC.block begin
     let* () = GC.add_original_definition original
     in
-    GC.return @@ pp_type_def
+    GC.return @@ PP.annotate_origin (Definition { kind = Type; originals = [ original ] }) pp_type_def
   end

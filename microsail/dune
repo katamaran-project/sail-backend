@@ -17,4 +17,5 @@
             stdio
             libsail
             pprint
+            yojson
             monads))

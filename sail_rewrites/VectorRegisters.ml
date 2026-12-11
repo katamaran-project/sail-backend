@@ -61,6 +61,7 @@ type vector_register = {
   length        : int;
   element_type  : S.typ;
   initial_value : TypeCheck.tannot S.exp option;   (* the initial value of each element *)
+  location      : Libsail.Parse_ast.l;             (* of the register's declaration *)
 }
 
 
@@ -174,6 +175,9 @@ let vector_register_of
   | None                                     -> None
   | Some (typ, identifier, initial_value) -> begin
       let name = S.string_of_id identifier
+      and S.DEF_aux (_, definition_annotation) = definition
+      in
+      let location = definition_annotation.loc
       in
       match vector_type_arguments env typ with
       | None                         -> None
@@ -194,7 +198,7 @@ let vector_register_of
           | _, _ when length < 1  -> Some (Error (name, "it has no elements"))
           | Error reason, _       -> Some (Error (name, reason))
           | Ok _, Some taken      -> Some (Error (name, Printf.sprintf "the name %s is taken" (S.string_of_id taken)))
-          | Ok initial_value, None -> Some (Ok { identifier; length; element_type; initial_value })
+          | Ok initial_value, None -> Some (Ok { identifier; length; element_type; initial_value; location })
         end
     end
 
@@ -388,6 +392,25 @@ let split_definitions
   in
   let definitions, env = TypeCheck.check_defs env untyped_definitions
   in
+  (*
+     The definitions are parsed from strings, so their locations are in none of the model's files:
+     everything in them is generated from the register's declaration instead
+  *)
+  let relocate (definition : TypeCheck.typed_def) : TypeCheck.typed_def =
+    let generated (_ : Libsail.Parse_ast.l) : Libsail.Parse_ast.l =
+      Libsail.Parse_ast.Generated register.location
+    in
+    let rewriters =
+      {
+        Libsail.Rewriter.rewriters_base with
+        rewrite_exp = (fun _ expression -> S.locate generated expression);
+        rewrite_pat = (fun _ pattern -> S.locate_pat generated pattern);
+      }
+    in
+    let S.DEF_aux (unwrapped_definition, definition_annotation) = rewriters.rewrite_def rewriters definition
+    in
+    S.DEF_aux (unwrapped_definition, { definition_annotation with loc = generated definition_annotation.loc })
+  in
   (* the initial values, which the source leaves out, are those of the vector's elements *)
   let with_initial_value (definition : TypeCheck.typed_def) : TypeCheck.typed_def =
     let S.DEF_aux (unwrapped_definition, definition_annotation) = definition
@@ -397,7 +420,7 @@ let split_definitions
        S.DEF_aux (DEF_register (DEC_aux (DEC_reg (typ, identifier, Some value), annotation)), definition_annotation)
     | _, _ -> definition
   in
-  (List.map definitions ~f:with_initial_value, context, env)
+  (List.map definitions ~f:(fun definition -> with_initial_value @@ relocate definition), context, env)
 
 
 let split_registers

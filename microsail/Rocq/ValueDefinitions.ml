@@ -66,7 +66,7 @@ let rec pp_value (value : Ast.Val.t) : PP.t GC.t =
 
 
 (* Definition width_value : Z := 8%Z; the definition is an error if its Rocq name is ambiguous (see NanosailToMicrosail.ValueNames) *)
-let pp_value_definition (value_definition : (Ast.Val.definition, string) Result.t) : PP.t GC.t =
+let pp_value_definition ((sail_definition, value_definition) : Sail.sail_definition * (Ast.Val.definition, string) Result.t) : PP.t GC.t =
   GC.block begin
       match value_definition with
       | Error message -> GC.fail [%here] message
@@ -78,12 +78,15 @@ let pp_value_definition (value_definition : (Ast.Val.definition, string) Result.
           let* result_type =
             GC.lift_option (Some (Type.pp_value_type typ))
           in
-          GC.return @@ PP.annotate [%here] @@ Coq.pp_definition ~identifier ~result_type body
+          GC.return begin
+            PP.annotate_origin (Definition { kind = Value; originals = [ sail_definition ] }) @@
+              PP.annotate [%here] @@ Coq.pp_definition ~identifier ~result_type body
+          end
         end
     end
 
 
-let generate (value_definitions : (Ast.Val.definition, string) Result.t list) : PP.t GC.t =
+let generate (value_definitions : (Sail.sail_definition * (Ast.Val.definition, string) Result.t) list) : PP.t GC.t =
   let* coq_lines =
     GC.map ~f:pp_value_definition value_definitions
   in
