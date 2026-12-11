@@ -333,7 +333,9 @@ let test_names =
       let id (id : Libsail.Ast.id_aux) : Libsail.Ast.id = Libsail.Ast.Id_aux (id, Libsail.Parse_ast.Unknown)
       in
       assert_equal ~printer:Fn.id "flag" (SourceMap.Writer.string_of_id @@ id (Id "flag"));
-      assert_equal ~printer:Fn.id "operator >_u" (SourceMap.Writer.string_of_id @@ id (Operator ">_u"))
+      assert_equal ~printer:Fn.id "operator >_u" (SourceMap.Writer.string_of_id @@ id (Operator ">_u"));
+      assert_equal ~printer:Fn.id "and_bool" (SourceMap.Writer.string_of_id @@ id And_bool);
+      assert_equal ~printer:Fn.id "or_bool" (SourceMap.Writer.string_of_id @@ id Or_bool)
     end
 
 

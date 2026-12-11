@@ -78,6 +78,8 @@ let string_of_id (Libsail.Ast.Id_aux (id, _) : Libsail.Ast.id) : string =
   match id with
   | Id name       -> name
   | Operator name -> "operator " ^ name
+  | And_bool      -> "and_bool"   (* Sail's names for the builtins of && and || *)
+  | Or_bool       -> "or_bool"
 
 
 (* The names a Sail definition defines, such as x, y for let (x, y) = ...; None if it defines none *)
@@ -118,15 +120,16 @@ type definition = {
 
 
 (*
-   The key of a definition, to find it again: its Sail definitions, each by its range and names.
-   Two definitions without ranges with the same names share a key, which is rare and harmless.
+   The key of a definition, to find it again: its Sail definitions, each by its kind, range and names.
+   Two definitions of the same kind without ranges with the same names share a key, which is rare and harmless.
 *)
 let key_of_originals
     (paths     : SourcePaths.t            )
     (originals : Sail.sail_definition list) : string
   =
   String.concat ~sep:";" @@ List.map originals ~f:(fun (original : Sail.sail_definition) ->
-      Printf.sprintf "%s %s"
+      Printf.sprintf "%s %s %s"
+        (kind_of_sail_definition original)
         (SourceLocation.to_string @@ SourceLocation.of_sail paths @@ location_of_sail_definition original)
         (Option.value ~default:"" @@ name_of_sail_definition original))
 
@@ -148,7 +151,8 @@ module Definitions = struct
     =
     let key = key_of_originals definitions.paths originals
     in
-    if Base.Hashtbl.mem definitions.table key
+    (* a part without Sail definitions has no definition in the map *)
+    if List.is_empty originals || Base.Hashtbl.mem definitions.table key
     then definitions
     else begin
       let definition =
@@ -334,6 +338,7 @@ let to_json
             List.drop_while open_definitions ~f:(fun ((outer, _) : SourceOrigin.t Document.Span.t * int) -> not @@ encloses outer span)
           in
           match span.origin with
+          | Definition { originals = []; _ } -> ((sources, open_definitions), None)
           | Definition { originals; _ } -> begin
               let index = definition_index originals
               in
@@ -359,7 +364,7 @@ let to_json
   in
   (* Sail can name the same directory twice (SAIL_DIR and its installation) *)
   let library_directories =
-    List.rev @@ List.fold (SourcePaths.library_directories ()) ~init:[] ~f:(fun (directories : string list) (directory : string) ->
+    List.rev @@ List.fold paths.library_directories ~init:[] ~f:(fun (directories : string list) (directory : string) ->
         if List.mem directories directory ~equal:String.equal then directories else directory :: directories)
   in
   let untranslated_json =

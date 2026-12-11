@@ -103,6 +103,14 @@ def source_file(source_map, source):
 
 def check(directory):
     """The problems of the source map in directory, as messages; empty if there are none or there is no map."""
+    # a map that is not valid JSON, lacks a field or has an index out of range is one problem, not an exception
+    try:
+        return check_map(directory)
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        return [f'malformed {MAP_NAME}: {error!r}']
+
+
+def check_map(directory):
     directory = Path(directory)
     map_path = directory / MAP_NAME
     if not map_path.exists():

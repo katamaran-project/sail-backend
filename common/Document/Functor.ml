@@ -297,7 +297,9 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
     and pending_line_break : int option ref = ref None
     (* the starts of the annotated parts that have not written a string yet *)
     and awaiting_start     : Span.Position.t option ref list ref = ref []
-    and spans              : 'origin Span.t list ref = ref []
+    (* each span with the number of its part in the order the parts open, so that of two parts with the same extent the enclosing one comes first *)
+    and spans              : (int * 'origin Span.t) list ref = ref []
+    and opened_parts       : int ref = ref 0
     in
     let write (string : string) : unit =
       begin
@@ -358,7 +360,9 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
           | []      -> render start_column subdocument
           | origins -> begin
               let start : Span.Position.t option ref = ref None
+              and part  : int = !opened_parts
               in
+              Int.incr opened_parts;
               awaiting_start := start :: !awaiting_start;
               let has_lines = render start_column subdocument
               in
@@ -367,7 +371,7 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
                 | Some start -> begin
                     let stop : Span.Position.t = { line = !line; column = !column }
                     in
-                    spans := List.rev_append (List.map origins ~f:(fun origin -> { Span.origin; start; stop })) !spans
+                    spans := List.rev_append (List.map origins ~f:(fun origin -> (part, { Span.origin; start; stop }))) !spans
                   end
                 | None -> ()   (* the part wrote nothing *)
               end;
@@ -378,7 +382,12 @@ module Make(Annotation : ANNOTATION) : (DOCUMENT with type annotation = Annotati
     in
     let _has_lines : bool = render 0 document
     in
-    (Buffer.contents buffer, List.stable_sort (List.rev !spans) ~compare:Span.compare_positions)
+    let compare_spans ((part_1, span_1) : int * 'origin Span.t) ((part_2, span_2) : int * 'origin Span.t) : int =
+      match Span.compare_positions span_1 span_2 with
+      | 0     -> Int.compare part_1 part_2
+      | order -> order
+    in
+    (Buffer.contents buffer, List.map ~f:snd @@ List.stable_sort (List.rev !spans) ~compare:compare_spans)
 
 
   let to_string (document : t) : string =

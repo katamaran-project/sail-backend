@@ -185,12 +185,17 @@ let log
     (paths   : SourcePaths.t)
     (program : Ast.Program.t) : unit
   =
-  let per_function = of_functions paths program
+  (* computed only if the log shows it *)
+  let per_function = lazy (of_functions paths program)
   in
-  let total = Counts.sum @@ List.map ~f:snd per_function
-  in
-  Logging.info [%here] @@ lazy (PP.format "Statement locations: %s" (Counts.to_string total));
+  Logging.info [%here] @@ lazy begin
+    let total = Counts.sum @@ List.map ~f:snd @@ Lazy.force per_function
+    in
+    PP.format "Statement locations: %s" (Counts.to_string total)
+  end;
   Logging.debug [%here] @@ lazy begin
+    let per_function = Lazy.force per_function
+    in
     let without_range ((_, counts) : Identifier.t * Counts.t) : int =
       counts.statements - counts.range
     in

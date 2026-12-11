@@ -116,6 +116,24 @@ let test_templates =
         assert_equal ~printer:Fn.id
           "only\n"
           (process_template "only"));
+
+    "a template that fails: what was generated, then a command Rocq rejects; the failure is raised" >:: (fun _ ->
+        let directory = Stdlib.Filename.temp_dir "templates" ""
+        in
+        let input_file  = Stdlib.Filename.concat directory "machine.template.v"
+        and output_file = Stdlib.Filename.concat directory "machine.v"
+        in
+        Stdio.Out_channel.write_all input_file ~data:"before\n(*<\n\"first\"\n>*)\n(*<\nno-such-output\n>*)\nafter\n";
+        begin
+          match Templates.process_template (empty_translation ()) input_file output_file with
+          | exception Failure message -> assert_bool message (String.is_substring message ~substring:"no-such-output")
+          | (_ : SourceMap.OutputFile.t) -> assert_failure "expected the template to fail"
+        end;
+        let output = Stdio.In_channel.read_all output_file
+        in
+        assert_bool output (String.is_prefix output ~prefix:"before\nfirst\n");
+        assert_bool output (String.is_substring output ~substring:"no-such-output");
+        assert_bool output (String.is_suffix output ~suffix:"\nCheck translation_failed.\n"));
   ]
 
 

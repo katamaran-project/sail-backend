@@ -91,6 +91,11 @@ let test_spans =
       ~text:"abc"
       ~spans:[ span 1 (0, 0) (0, 3); span 2 (0, 0) (0, 2) ];
 
+    test "nested origins with the same extent: the enclosing first"
+      (label 1 (label 2 (D.horizontal [ D.string "a"; label 3 (D.string "b") ])))
+      ~text:"ab"
+      ~spans:[ span 1 (0, 0) (0, 2); span 2 (0, 0) (0, 2); span 3 (0, 1) (0, 2) ];
+
     test "two parts with the same origin next to each other are two spans"
       (D.horizontal [ label 1 (D.string "a"); label 1 (D.string "b") ])
       ~text:"ab"

@@ -1021,6 +1021,9 @@ or a constructor `In` (Stdlib's lists). In Rocq, the name imported last wins, so
 
 See `tests/coq-tests/names-of-library-definitions`.
 
+If generating a template's output fails (an error in a block, or in the translation), the output is still written, so that it shows what was generated,
+but it ends with a comment that gives the error and `Check translation_failed.`, so that Rocq does not compile it; Sail then stops with the error.
+
 ## Verbosity Level
 
 The verbosity level can be set using the environment variable `VERBOSE`:
