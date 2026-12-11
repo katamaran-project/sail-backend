@@ -8,7 +8,7 @@ type katamaran = Rocq.Katamaran.katamaran
 
 
 (* Rendering a template failed with the exception (and its backtrace), after the text so far *)
-exception Failed_rendering of Outputs.text * exn * Stdlib.Printexc.raw_backtrace
+exception Failed_rendering of Outputs.text * exn * Base.Backtrace.t
 
 
 (*
@@ -54,7 +54,7 @@ let render_template
     try
       Blocks.process_lines (module Input) ~process_out_of_block_line ~process_block
     with error -> begin
-        let backtrace = Stdlib.Printexc.get_raw_backtrace ()
+        let backtrace = Base.Backtrace.Exn.most_recent ()
         in
         raise (Failed_rendering (Document.SpannedText.concat @@ List.rev !pieces, error, backtrace))
       end
@@ -62,15 +62,37 @@ let render_template
   Document.SpannedText.concat @@ List.rev !pieces
 
 
+let is_rocq_file (file : string) : bool =
+  String.is_suffix file ~suffix:".v"
+
+
 (*
-   What the output of a template whose rendering failed ends with: a comment that says why, and a
-   command that Rocq rejects, so that the output, which shows what was generated, does not compile
+   What the output of a template ends with when the translation failed: a comment that says why and,
+   in a Rocq file (rocq), a command that Rocq rejects, so that the output does not compile.
+   what says when it failed, such as "while generating this file".
 *)
-let failure_lines (error : exn) : string =
-  (* a star followed by a closing parenthesis in the message would end the comment early *)
-  let message = String.substr_replace_all (Base.Exn.to_string error) ~pattern:"*)" ~with_:"* )"
+let failure_lines
+    ~(rocq  : bool  )
+    ~(what  : string)
+    (error  : exn   ) : string
+  =
+  let message = Base.Exn.to_string error
   in
-  Printf.sprintf "\n(* The translation failed while generating this file:\n   %s *)\nCheck translation_failed.\n" message
+  if rocq
+  then begin
+    (* Rocq comments nest and hold strings: comment delimiters and double quotes in the message would end the comment elsewhere *)
+    let message =
+      List.fold [ ("(*", "( *"); ("*)", "* )"); ("\"", "'") ] ~init:message ~f:(fun message (pattern, with_) ->
+          String.substr_replace_all message ~pattern ~with_)
+    in
+    Printf.sprintf "\n(* The translation failed %s:\n   %s *)\nCheck translation_failed.\n" what message
+  end
+  else begin
+    (* an HTML comment cannot hold -- *)
+    let message = String.substr_replace_all message ~pattern:"--" ~with_:"- -"
+    in
+    Printf.sprintf "\n<!-- The translation failed %s:\n     %s -->\n" what message
+  end
 
 
 (* Processes a single template, given the names of the input and output files; returns the output with its spans *)
@@ -89,9 +111,9 @@ let process_template
       end
     with Failed_rendering (partial, error, backtrace) -> begin
         (* the output shows what was generated, but does not compile; the translation still fails *)
-        Stdio.Out_channel.write_all output_file ~data:(partial.text ^ failure_lines error);
+        Stdio.Out_channel.write_all output_file ~data:(partial.text ^ failure_lines ~rocq:(is_rocq_file output_file) ~what:"while generating this file" error);
         AdditionalFiles.current_output_file := None;
-        Stdlib.Printexc.raise_with_backtrace error backtrace
+        Base.Exn.raise_with_original_backtrace error backtrace
       end
   in
   Stdio.Out_channel.write_all output_file ~data:output.text;
@@ -107,8 +129,28 @@ let process (translation : Ast.Program.t) : SourceMap.OutputFile.t list =
   let templates = Configuration.(get template_translations)
   in
   AdditionalFiles.reset ();
+  (*
+     If a template fails, the outputs after it, and the files of preserve-file-structure, would keep
+     the text of an earlier run: they are replaced by the failure, so that they do not compile either
+  *)
+  let rec process_templates (templates : Configuration.template_translation list) : SourceMap.OutputFile.t list =
+    match templates with
+    | [] -> []
+    | { template_filename; output_filename } :: rest -> begin
+        match process_template sanitized_translation template_filename output_filename with
+        | output -> output :: process_templates rest
+        | exception error -> begin
+            let backtrace = Base.Backtrace.Exn.most_recent ()
+            in
+            List.iter rest ~f:(fun ({ output_filename; _ } : Configuration.template_translation) ->
+                Stdio.Out_channel.write_all output_filename ~data:(failure_lines ~rocq:(is_rocq_file output_filename) ~what:"before generating this file" error));
+            AdditionalFiles.replace_earlier_files ~failure:(failure_lines ~rocq:true ~what:"before generating this file" error);
+            Base.Exn.raise_with_original_backtrace error backtrace
+          end
+      end
+  in
   let template_outputs =
-    List.map ~f:(fun { template_filename; output_filename } -> process_template sanitized_translation template_filename output_filename) templates
+    process_templates templates
   in
   (* the files of preserve-file-structure, which need to know the outputs of all templates *)
   let additional_files =

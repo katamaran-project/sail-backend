@@ -237,8 +237,26 @@ let test_html =
     assert_bool html (String.is_substring html ~substring:"tooltip")
 
 
+(* Origins compare their Sail definitions by location and names: without a location, the names tell them apart *)
+let test_equal_without_locations =
+  "origins of different definitions without a location differ" >:: fun _ -> begin
+      let register (name : string) : Sail.sail_definition =
+        let declaration =
+          Libsail.Ast.DEC_aux (DEC_reg (Libsail.Ast_util.bool_typ, Libsail.Ast_util.mk_id name, None), (Libsail.Parse_ast.Unknown, Libsail.Type_check.empty_tannot))
+        in
+        Libsail.Ast_util.mk_def (DEF_register declaration) Libsail.Type_check.Env.empty
+      in
+      let origin (name : string) : SourceOrigin.t =
+        Definition { kind = Register; originals = [ register name ] }
+      in
+      assert_bool "the same" (SourceOrigin.equal (origin "a") (origin "a"));
+      assert_bool "different names" (not @@ SourceOrigin.equal (origin "a") (origin "b"))
+    end
+
+
 let test_suite =
   "Rocq origins" >::: [
+    test_equal_without_locations;
     test_types_and_register;
     test_value;
     test_function;

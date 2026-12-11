@@ -84,6 +84,7 @@ let katamaran_target
       in
       (* how many statements have a Sail location, for the source map (logged at info level) *)
       Microsail.SourceMap.LocationCoverage.log source_paths musail;
+      Microsail.SourceMap.Writer.remove_if_configured ();
       let outputs = Microsail.Templates.process musail
       in
       (* the source map, if the configuration asks for one (source-map) *)

@@ -6,8 +6,8 @@ module Outputs = Templates.Outputs
 
 
 (* A translation of a program without definitions *)
-let empty_translation () : Rocq.Katamaran.katamaran =
-  new Rocq.Katamaran.katamaran {
+let empty_program () : Ast.Program.t =
+  {
     type_definitions           = [];
     registers                  = [];
     value_definitions          = [];
@@ -20,6 +20,10 @@ let empty_translation () : Rocq.Katamaran.katamaran =
     ignored_definitions        = [];
     untranslated_definitions   = [];
   }
+
+
+let empty_translation () : Rocq.Katamaran.katamaran =
+  new Rocq.Katamaran.katamaran (empty_program ())
 
 
 (* The text of a template block, as the first block of a fresh template *)
@@ -137,8 +141,71 @@ let test_templates =
   ]
 
 
+(* When the translation fails: what the outputs end with, and the outputs of an earlier run *)
+let test_failures =
+  let in_temporary_directory (f : string -> unit) : unit =
+    f @@ Stdlib.Filename.temp_dir "templates" ""
+  in
+  "failures" >::: [
+    "the message cannot end the Rocq comment early, or open a string in it" >:: (fun _ ->
+        assert_equal ~printer:Fn.id
+          "\n(* The translation failed while generating this file:\n   (Failure 'a ( * b * ) \\'c') *)\nCheck translation_failed.\n"
+          (Templates.failure_lines ~rocq:true ~what:"while generating this file" (Failure "a (* b *) \"c")));
+
+    "an HTML output gets an HTML comment" >:: (fun _ ->
+        let lines = Templates.failure_lines ~rocq:false ~what:"while generating this file" (Failure "a -- b")
+        in
+        assert_bool lines (String.is_prefix lines ~prefix:"\n<!-- The translation failed while generating this file:");
+        assert_bool lines (String.is_suffix lines ~suffix:" -->\n");
+        assert_equal ~printer:Int.to_string 2 (List.length @@ String.substr_index_all lines ~may_overlap:false ~pattern:"--"));
+
+    "the outputs after a failing template fail too" >:: (fun _ ->
+        in_temporary_directory @@ fun directory ->
+        let path (name : string) : string = Stdlib.Filename.concat directory name
+        in
+        Stdio.Out_channel.write_all (path "base.template.v") ~data:"(*<\nno-such-output\n>*)\n";
+        Stdio.Out_channel.write_all (path "machine.template.v") ~data:"machine\n";
+        Stdio.Out_channel.write_all (path "machine.v") ~data:"Definition from_an_earlier_run := 0.\n";
+        let templates : Configuration.template_translation list =
+          [
+            { template_filename = path "base.template.v"; output_filename = path "base.v" };
+            { template_filename = path "machine.template.v"; output_filename = path "machine.v" };
+          ]
+        in
+        RewriteTesting.with_setting Configuration.template_translations templates @@ fun () ->
+        begin
+          match Templates.process (empty_program ()) with
+          | exception Failure message -> assert_bool message (String.is_substring message ~substring:"no-such-output")
+          | (_ : SourceMap.OutputFile.t list) -> assert_failure "expected the templates to fail"
+        end;
+        let machine = Stdio.In_channel.read_all (path "machine.v")
+        in
+        assert_bool machine (not @@ String.is_substring machine ~substring:"from_an_earlier_run");
+        assert_bool machine (String.is_substring machine ~substring:"before generating this file");
+        assert_bool machine (String.is_suffix machine ~suffix:"\nCheck translation_failed.\n"));
+
+    "with preserve-file-structure, the files of an earlier run fail too" >:: (fun _ ->
+        in_temporary_directory @@ fun directory ->
+        let path (name : string) : string = Stdlib.Filename.concat directory name
+        in
+        Stdlib.Sys.mkdir (path "Machine") 0o755;
+        Stdlib.Sys.mkdir (path "Machine/src") 0o755;
+        List.iter [ "machine_decl.v"; "Machine/a.v"; "Machine/src/b.v" ] ~f:(fun name ->
+            Stdio.Out_channel.write_all (path name) ~data:"Definition from_an_earlier_run := 0.\n");
+        let templates : Configuration.template_translation list =
+          [ { template_filename = path "machine.template.v"; output_filename = path "machine.v" } ]
+        in
+        RewriteTesting.with_setting Configuration.preserve_file_structure true @@ fun () ->
+        RewriteTesting.with_setting Configuration.template_translations templates @@ fun () ->
+        Templates.AdditionalFiles.replace_earlier_files ~failure:"failed\n";
+        List.iter [ "machine_decl.v"; "Machine/a.v"; "Machine/src/b.v" ] ~f:(fun name ->
+            assert_equal ~printer:Fn.id ~msg:name "failed\n" (Stdio.In_channel.read_all (path name))));
+  ]
+
+
 let test_suite =
   "template outputs" >::: [
     test_program_requires;
     test_templates;
+    test_failures;
   ]

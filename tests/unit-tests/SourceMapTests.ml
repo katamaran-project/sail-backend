@@ -337,8 +337,26 @@ let test_names =
     end
 
 
+let test_remove_old_map =
+  "the map of an earlier run is removed before the outputs are written" >:: fun _ -> begin
+      let file = Stdlib.Filename.temp_file "old" ".map.json"
+      and original_file = Configuration.(get source_map)
+      in
+      Exn.protect ~finally:(fun () -> Configuration.(set source_map) original_file) ~f:(fun () ->
+          Configuration.(set source_map) None;
+          SourceMap.Writer.remove_if_configured ();
+          assert_bool "kept without source-map" (Stdlib.Sys.file_exists file);
+          Configuration.(set source_map) (Some file);
+          SourceMap.Writer.remove_if_configured ();
+          assert_bool "removed" (not @@ Stdlib.Sys.file_exists file);
+          (* no map yet: nothing to remove *)
+          SourceMap.Writer.remove_if_configured ())
+    end
+
+
 let test_suite =
   "source map" >::: [
+    test_remove_old_map;
     test_spanned_text;
     test_additional_files;
     test_end_to_end;

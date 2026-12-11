@@ -399,6 +399,16 @@ let to_json
   ]
 
 
+(*
+   Removes the source map of an earlier run, if the configuration asks for one (source-map), before
+   the outputs are written: a translation that fails then leaves no map that points into other text
+*)
+let remove_if_configured () : unit =
+  match Configuration.(get source_map) with
+  | None      -> ()
+  | Some file -> if Stdlib.Sys.file_exists file then Stdlib.Sys.remove file
+
+
 (* Writes the source map, if the configuration asks for one (source-map) *)
 let write_if_configured
     (paths   : SourcePaths.t    )

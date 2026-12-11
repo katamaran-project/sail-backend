@@ -85,7 +85,7 @@ let rec equal_location
   | Range _,     (Unknown | Unique _ | Generated _ | Hint _)   -> false
 
 
-(* Two Sail definitions are taken to be the same if they are at the same location *)
+(* Two Sail definitions are taken to be the same if they are at the same location and define the same names *)
 let equal_sail_definition
     (definition_1 : Sail.sail_definition)
     (definition_2 : Sail.sail_definition) : bool
@@ -94,6 +94,7 @@ let equal_sail_definition
   and Libsail.Ast.DEF_aux (_, annotation_2) = definition_2
   in
   equal_location annotation_1.loc annotation_2.loc
+  && Libsail.Ast_compare.IdSet.equal (Libsail.Ast_util.ids_of_def definition_1) (Libsail.Ast_util.ids_of_def definition_2)
 
 
 let equal
