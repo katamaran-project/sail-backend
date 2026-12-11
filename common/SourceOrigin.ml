@@ -45,17 +45,41 @@ module Kind = struct
 end
 
 
+(* What a reference refers to *)
+module Target = struct
+  type t =
+    | Function    (* a function of the program: a call, its Fun constructor, its case in FunDef *)
+    | Register    (* a register read or written *)
+
+  let equal
+      (target_1 : t)
+      (target_2 : t) : bool
+    =
+    match target_1, target_2 with
+    | Function, Function -> true
+    | Register, Register -> true
+    | Function, Register -> false
+    | Register, Function -> false
+end
+
+
 type t =
   | Definition of { kind : Kind.t; originals : Sail.sail_definition list }
     (* originals: the Sail definitions it is translated from, such as a function's val and function *)
   | Statement  of Libsail.Parse_ast.l
+  | Reference  of { target : Target.t; name : string }
+    (*
+       a name that refers to a definition: name is its muSail identifier (Identifier.to_string), which
+       the source map looks up in the program (a function's instance, or a register)
+    *)
 
 
-(* The role of the origin in the source map: body, type, register, value or statement *)
+(* The role of the origin in the source map: body, type, register, value, statement or reference *)
 let role (origin : t) : string =
   match origin with
   | Definition { kind; _ } -> Kind.to_string kind
   | Statement _            -> "statement"
+  | Reference _            -> "reference"
 
 
 let rec equal_location
@@ -105,5 +129,8 @@ let equal
   | Definition { kind = kind_1; originals = originals_1 }, Definition { kind = kind_2; originals = originals_2 } ->
     Kind.equal kind_1 kind_2 && List.equal equal_sail_definition originals_1 originals_2
   | Statement location_1, Statement location_2 -> equal_location location_1 location_2
-  | Definition _, Statement _  -> false
-  | Statement _,  Definition _ -> false
+  | Reference { target = target_1; name = name_1 }, Reference { target = target_2; name = name_2 } ->
+    Target.equal target_1 target_2 && String.equal name_1 name_2
+  | Definition _, (Statement _ | Reference _)  -> false
+  | Statement _,  (Definition _ | Reference _) -> false
+  | Reference _,  (Definition _ | Statement _) -> false

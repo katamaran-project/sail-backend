@@ -113,8 +113,9 @@ Every test also writes a source map: the runner adds `(source-map source-map.jso
 * every span lies in its output, and every Sail range in its Sail file;
 * a `body` span is a `Definition fun_...`, a `register` span a constructor line `| r : Reg ...`, a `value` span a `Definition`;
 * a `statement` span lies inside a `body` span of the definition it points at;
+* a `reference` span is a single name, and points at a function or a register;
 * the Sail text of each range of a definition starts with the keyword of the range's kind (`function`, `register`, ...) and contains the definition's name;
-* every `Definition fun_...` and every register constructor in the outputs has a span.
+* every `Definition fun_...` and every register constructor in the outputs has a span, and so has the register of every `stm_read_register` and `stm_write_register` in a body.
 
 A test whose translation succeeded fails if its map is missing or has a problem; `output.txt` lists the problems, and `result.json` has their number.
 The checker also runs on its own: `tests/coq-tests/source_map_check.py SANDBOX...`.

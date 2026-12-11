@@ -308,21 +308,81 @@ let test_end_to_end =
       assert_equal ~printer:(String.concat ~sep:"\n")
         [
           "0 register 1: | flag : Reg (ty.bool)";
+          "1 reference 2: f";
           "1 body 2: Definition fun_f : Stm []\n                       (ty.bool) :=\n  stm_seq (stm_read_register flag)\n          (stm_read_register flag).";
           "1 statement 2: stm_seq (stm_read_register flag)\n        (stm_read_register flag) <- function f() = flag";
           "1 statement 2: stm_read_register flag <- generated from function f() = flag";
+          "1 reference 1: flag";
+          "1 reference 1: flag";
+          "1 reference 2: f";
+          "1 reference 2: fun_f";
         ]
         (List.map (J.to_list @@ J.member "spans" map) ~f:describe_span)
     end
 
 
 let test_without_statements =
-  "source-map-statements false: no statement spans" >:: fun _ -> begin
+  "source-map-statements false: no statement spans, but references" >:: fun _ -> begin
       let map, _, _ = translate ~statements:false
       in
       assert_equal ~printer:(String.concat ~sep:", ")
-        [ "register"; "body" ]
+        [ "register"; "reference"; "body"; "reference"; "reference"; "reference"; "reference" ]
         (List.map (J.to_list @@ J.member "spans" map) ~f:(fun span -> J.to_string @@ J.member "role" span))
+    end
+
+
+(*
+   A reference finds the Sail definitions of the instance it names (a monomorph f_8 its own), or those of
+   the register; a name that the program does not define, or a name of the other target, finds nothing
+*)
+let test_reference_targets =
+  "references find the definitions of the instance or register they name" >:: fun _ -> begin
+      let _, definitions = parse_sail_file ()
+      in
+      let register_sail, val_sail, function_sail =
+        match written_definitions definitions with
+        | [ _; register_sail; val_sail; function_sail ] -> (register_sail, val_sail, function_sail)
+        | definitions -> assert_failure (Printf.sprintf "expected four definitions, got %d" (List.length definitions))
+      in
+      let instance (name : string) (originals : Sail.sail_definition list) : Ast.Fun.definition =
+        let declaration : Ast.Fun.declaration =
+          {
+            identifier  = id name;
+            signature   = { parameters = []; hypotheses = []; argument_bounds = [] };
+            parameters  = [];
+            result_type = Bool;
+          }
+        in
+        { declaration; body = Ast.Stm.Expression (Value { typ = Bool; value = Bool true }); originals; ast_dump = lazy [] }
+      in
+      let instances = [ instance "f_8" [ val_sail ]; instance "f_16" [ function_sail ] ]
+      in
+      let program : Ast.Program.t =
+        {
+          type_definitions           = [];
+          registers                  = [ (register_sail, { identifier = id "flag"; typ = Bool; initial_value = NoneSpecified }) ];
+          value_definitions          = [];
+          functions                  = [ (function_sail, { identifier = id "f"; original = function_sail; instances }) ];
+          declarations               = List.map instances ~f:(fun (instance : Ast.Fun.definition) -> instance.declaration);
+          foreign_functions          = [];
+          needs_hypothesis_support   = false;
+          specialised_functions      = [];
+          polymorphic_argument_types = [];
+          ignored_definitions        = [];
+          untranslated_definitions   = [];
+        }
+      in
+      let find = Writer.reference_targets program
+      in
+      let assert_finds (expected : Sail.sail_definition list option) (target : SourceOrigin.Target.t) (name : string) : unit =
+        assert_bool name (Option.equal (List.equal SourceOrigin.equal_sail_definition) expected (find target name))
+      in
+      assert_finds (Some [ val_sail ])      Function "f_8";
+      assert_finds (Some [ function_sail ]) Function "f_16";
+      assert_finds None                     Function "f";
+      assert_finds (Some [ register_sail ]) Register "flag";
+      assert_finds None                     Function "flag";
+      assert_finds None                     Register "f_8"
     end
 
 
@@ -361,5 +421,6 @@ let test_suite =
     test_additional_files;
     test_end_to_end;
     test_without_statements;
+    test_reference_targets;
     test_names;
   ]

@@ -49,3 +49,14 @@ let record_field_projection_name
     (field_identifier  : Identifier.t) : Identifier.t
   =
   Identifier.add_prefix (Identifier.to_string record_identifier ^ "_") field_identifier
+
+
+(*
+   The identifier, marked as a reference to the definition it names, for the source map: a function
+   (in a call, its Fun constructor or its case in FunDef) or a register (read or written)
+*)
+let pp_reference
+    ~(target    : SourceOrigin.Target.t)
+    (identifier : Identifier.t          ) : PP.t
+  =
+  PP.annotate_origin (Reference { target; name = Identifier.to_string identifier }) @@ pp identifier

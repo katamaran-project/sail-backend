@@ -456,7 +456,7 @@ and pp_sequence
 and pp_read_register (register_identifier : Identifier.t) : PP.t GC.t =
   GC.return begin
       PP.annotate [%here] begin
-          MuSail.Statement.pp_read_register @@ RocqIdentifier.pp register_identifier
+          MuSail.Statement.pp_read_register @@ RocqIdentifier.pp_reference ~target:Register register_identifier
         end
     end
 
@@ -465,7 +465,7 @@ and pp_write_register_statement
       ~(register_identifier : Identifier.t)
       ~(written_value       : Identifier.t) : PP.t GC.t
   =
-  let pp_register_identifier = RocqIdentifier.pp register_identifier
+  let pp_register_identifier = RocqIdentifier.pp_reference ~target:Register register_identifier
   and pp_written_value = RocqIdentifier.pp written_value
   in
   GC.return begin

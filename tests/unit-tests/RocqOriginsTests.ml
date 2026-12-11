@@ -67,6 +67,10 @@ let definition_origin (kind : SourceOrigin.Kind.t) (originals : Sail.sail_defini
   Definition { kind; originals }
 
 
+let reference_origin (target : SourceOrigin.Target.t) (name : string) : SourceOrigin.t =
+  Reference { target; name }
+
+
 (*
    Checks the spans of the output, as the plugin writes it (undecorated): their origins and texts, in
    order; and that the text is the one the plugin writes
@@ -168,7 +172,7 @@ let test_value =
 
 
 let test_function =
-  "a function's body and its statements" >:: fun _ ->
+  "a function's body, its statements and its references" >:: fun _ ->
     let register_sail, val_sail, function_sail =
       match sail_definitions [ "register flag : bool"; "val f : unit -> bool"; "function f() = flag" ] with
       | [ register_sail; val_sail; function_sail ] -> (register_sail, val_sail, function_sail)
@@ -208,6 +212,7 @@ let test_function =
     in
     assert_spans
       [
+        (reference_origin Function "f", "f");
         (definition_origin Body [ val_sail; function_sail ], lines [
             "Definition fun_f : Stm []";
             "                       (ty.bool) :=";
@@ -219,7 +224,12 @@ let test_function =
             "        (stm_read_register flag)";
           ]);
         (Statement first, "stm_read_register flag");
+        (reference_origin Register "flag", "flag");
         (Statement second, "stm_read_register flag");
+        (reference_origin Register "flag", "flag");
+        (* FunDef: the case f => fun_f *)
+        (reference_origin Function "f", "f");
+        (reference_origin Function "f", "fun_f");
       ]
       (Rocq.ProgramModule.pp_program_module program)
 

@@ -11,7 +11,7 @@ end
 let pp_fun_inductive_type (declarations : Ast.Fun.declaration list) : PP.t GC.t =
   let pp_function_declaration (declaration : Ast.Fun.declaration) : (PP.t * PP.t * PP.t) GC.t =
     let name =
-      RocqIdentifier.pp declaration.identifier
+      RocqIdentifier.pp_reference ~target:Function declaration.identifier
     in
     let* function_type =
       let* parameter_bindings =

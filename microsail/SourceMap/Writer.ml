@@ -39,6 +39,8 @@
      function, so the monomorphs of a function share one.
    - A statement span points at the definition whose span encloses it. A statement whose location
      is unknown gets no span: it falls back to the enclosing statement's, which the editor finds.
+   - A reference span (a called function, a register read or written, a function's Fun constructor
+     and FunDef case) points at the definition it refers to; a name the program does not define has none.
    - Spans are sorted by output, then by position, enclosing spans first.
 
 *)
@@ -248,6 +250,25 @@ let sail_range_to_json
   (sources, json)
 
 
+(*
+   The Sail definitions that the names of references refer to (see SourceOrigin.Reference): each
+   instance of a function (a monomorph f_8 has its own) and each register, by its muSail identifier
+*)
+let reference_targets (program : Ast.Program.t) : SourceOrigin.Target.t -> string -> Sail.sail_definition list option =
+  let functions = Base.Hashtbl.create (module String)
+  and registers = Base.Hashtbl.create (module String)
+  in
+  List.iter program.functions ~f:(fun ((_, function_) : Sail.sail_definition * Ast.Fun.t) ->
+      List.iter function_.instances ~f:(fun (instance : Ast.Fun.definition) ->
+          Base.Hashtbl.set functions ~key:(Identifier.to_string instance.declaration.identifier) ~data:instance.originals));
+  List.iter program.registers ~f:(fun ((sail_definition, register) : Sail.sail_definition * Ast.Reg.t) ->
+      Base.Hashtbl.set registers ~key:(Identifier.to_string register.identifier) ~data:[ sail_definition ]);
+  fun (target : SourceOrigin.Target.t) (name : string) ->
+    match target with
+    | Function -> Base.Hashtbl.find functions name
+    | Register -> Base.Hashtbl.find registers name
+
+
 (* The source map of the program, whose outputs are given with their spans *)
 let to_json
     ~(paths      : SourcePaths.t          )
@@ -255,10 +276,14 @@ let to_json
     (program     : Ast.Program.t          )
     (outputs     : OutputFile.t list      ) : Yojson.Safe.t
   =
+  let find_target = reference_targets program
+  in
+  (* a reference whose name is not in the program (a builtin, a foreign function) has none *)
   let originals_of_origin (origin : SourceOrigin.t) : Sail.sail_definition list option =
     match origin with
-    | Definition { originals; _ } -> Some originals
-    | Statement _                 -> None
+    | Definition { originals; _ }  -> Some originals
+    | Statement _                  -> None
+    | Reference { target; name }   -> find_target target name
   in
   (* the definitions: those printed, and those listed as untranslated or ignored *)
   let definitions =
@@ -338,6 +363,13 @@ let to_json
             List.drop_while open_definitions ~f:(fun ((outer, _) : SourceOrigin.t Document.Span.t * int) -> not @@ encloses outer span)
           in
           match span.origin with
+          (* a reference points at the definition it refers to; it encloses no statements *)
+          | Reference { target; name } -> begin
+              match find_target target name with
+              | Some (_ :: _ as originals) -> ((sources, open_definitions), Some (span_json span (Some (definition_index originals)) None))
+              | Some []                    -> ((sources, open_definitions), None)
+              | None                       -> ((sources, open_definitions), None)
+            end
           | Definition { originals = []; _ } -> ((sources, open_definitions), None)
           | Definition { originals; _ } -> begin
               let index = definition_index originals

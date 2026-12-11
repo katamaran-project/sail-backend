@@ -19,7 +19,7 @@ type callee = Ast.Stm.callee = {
    A size is decided by the translation (see Ast.Ty.size), so it can be a hole.
 *)
 let pp_callee (callee : callee) : PP.t GC.t =
-  let pp_name = RocqIdentifier.pp callee.name
+  let pp_name = RocqIdentifier.pp_reference ~target:Function callee.name
   in
   let pp_named_size_argument (named_size_argument : Ast.Stm.named_size_argument) : PP.t GC.t =
     let* pp_size = Numeric.Expression.pp_size named_size_argument.size

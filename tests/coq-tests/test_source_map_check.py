@@ -55,6 +55,8 @@ MAP = {
         {'output': 0, 'start': at(4, 0), 'end': at(6, 35), 'role': 'body', 'definition': 1},
         {'output': 0, 'start': at(5, 2), 'end': at(6, 34), 'role': 'statement', 'definition': 1,
          'sail': {'source': 0, 'start': at(6, 15), 'end': at(6, 19)}},
+        {'output': 0, 'start': at(5, 29), 'end': at(5, 33), 'role': 'reference', 'definition': 0},
+        {'output': 0, 'start': at(6, 29), 'end': at(6, 33), 'role': 'reference', 'definition': 0},
     ],
     'untranslated': [],
     'ignored': [],
@@ -121,6 +123,21 @@ class SourceMapCheckTests(unittest.TestCase):
         def change(source_map):
             source_map['spans'][2]['definition'] = 0
         self.assert_problem(self.changed(change), 'not inside a body of its definition')
+
+    def test_missing_register_reference(self):
+        def change(source_map):
+            del source_map['spans'][4]
+        self.assert_problem(self.changed(change), 'no reference span for the register')
+
+    def test_reference_not_a_name(self):
+        def change(source_map):
+            source_map['spans'][3]['start'] = at(5, 28)
+        self.assert_problem(self.changed(change), 'not a name')
+
+    def test_reference_to_another_kind(self):
+        def change(source_map):
+            source_map['definitions'][0]['kind'] = 'type'
+        self.assert_problem(self.changed(change), 'refers to a type')
 
     def test_sail_range_of_another_kind(self):
         def change(source_map):

@@ -210,9 +210,12 @@ let pp_fundef_inductive_type
       and cases =
         let case_of_declaration (declaration : Ast.Fun.declaration) =
           (
-            TypeLevelParameterPrinting.pp_signature_explicit_application (RocqIdentifier.pp declaration.identifier) declaration.signature,
+            TypeLevelParameterPrinting.pp_signature_explicit_application (RocqIdentifier.pp_reference ~target:Function declaration.identifier) declaration.signature,
             let pp_body_identifier =
-              let pp_identifier = RocqIdentifier.pp @@ Identifier.add_prefix "fun_" declaration.identifier
+              (* fun_f refers to the function f, whose body it names *)
+              let pp_identifier =
+                PP.annotate_origin (Reference { target = Function; name = Identifier.to_string declaration.identifier }) @@
+                  RocqIdentifier.pp @@ Identifier.add_prefix "fun_" declaration.identifier
               in
               match qualifier declaration.identifier with
               | Some library -> PP.horizontal [ PP.string library; PP.string "."; pp_identifier ]
