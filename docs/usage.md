@@ -935,10 +935,10 @@ The map of an earlier run is removed before the outputs are written, so a transl
 ```
 
 For each function body, type, register and value in the outputs, the map says which Sail definitions it is translated from,
-for each statement of a body, which Sail code it comes from, and for each called function and register read or written, which definition it refers to.
+for each statement of a body, which Sail code it comes from, and for each called function, register read or written, type and constructor, which definition it refers to.
 `(source-map-statements false)` leaves the statements out, which makes the map smaller; they are in by default.
 
-[Source maps](source-map.md) describes the format, and what has no span (references to types and constructors, the text of templates, comments).
+[Source maps](source-map.md) describes the format, and what has no span (record fields, the base module's declarations of types, the text of templates, comments).
 
 ## Template Files
 

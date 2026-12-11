@@ -11,11 +11,12 @@ that it is what the map says it is.
 - A body span is a `Definition fun_...`, a register span a constructor line
   `| r : Reg ...`, a value span a `Definition`.
 - A statement span lies inside a body span of the definition it points at.
-- A reference span is a single name, and points at a function or a register.
+- A reference span is a single name, and points at a function, a register or a type.
 - The Sail text of each range of a definition starts with the keyword of the
   range's kind (`function`, `register`, ...) and contains the definition's name.
 - Every `Definition fun_...` and every register constructor in the outputs has a span,
-  and so has the register of every `stm_read_register` and `stm_write_register` in a body.
+  and so has, in a body, the register of every `stm_read_register` and `stm_write_register`,
+  and the type of every `ty.enum`, `ty.union` and `ty.record`.
 
 The e2e runner (run-tests.py) runs it on every test; on its own:
 
@@ -56,12 +57,16 @@ MAPPING_SUFFIXES = ('_forwards_matches', '_backwards_matches', '_forwards', '_ba
 REGISTER_CONSTRUCTOR = re.compile(rb'^\s*\| \S+\s+: Reg ')
 FUNCTION_BODY = re.compile(rb'^\s*Definition fun_')
 
-# A reference is a Rocq name; it points at a definition of one of these kinds
-NAME = re.compile(rb"^[A-Za-z_][A-Za-z0-9_']*$")
-REFERENCED_KINDS = ('function', 'val', 'register')
+# A reference is a Rocq name (ty.word for a type abbreviation); it points at a definition of one of these kinds
+NAME = re.compile(rb"^[A-Za-z_][A-Za-z0-9_'.]*$")
+REFERENCED_KINDS = ('function', 'val', 'register', 'type')
 
-# The register that a register access names, which has a reference span
-REGISTER_ACCESS = re.compile(rb'\bstm_(?:read|write)_register\s+([A-Za-z_][A-Za-z0-9_\']*)')
+# The names in a body that have a reference span: the register of a register access, and the
+# type of ty.enum, ty.union and ty.record (of a family too, as in ty.union (Uu 8))
+REFERENCING = (
+    ('register', re.compile(rb'\bstm_(?:read|write)_register\s+([A-Za-z_][A-Za-z0-9_\']*)')),
+    ('type', re.compile(rb'\bty\.(?:enum|union|record)\s+\(?([A-Za-z_][A-Za-z0-9_\']*)')),
+)
 
 
 def position(position):
@@ -228,20 +233,21 @@ def check_map(directory):
                 if pattern.match(line) and (number, role) not in starts:
                     problems.append(f'{source_map["outputs"][index]}:{number}: no {role} span: {line.strip()[:60]!r}')
 
-    # every register access in a body names its register with a reference span (a template's own text,
-    # such as a Goal that repeats a body, has none)
+    # the names in a body that refer to a register or a type have a reference span (a template's own
+    # text, such as a Goal that repeats a body, has none)
     references = {(span['output'], span['start']['line'], span['start']['column'])
                   for span in source_map['spans'] if span['role'] == 'reference'}
     for index, lines in enumerate(outputs):
         if lines is None:
             continue
         for number, line in enumerate(lines, start=1):
-            for access in REGISTER_ACCESS.finditer(line):
-                at_access = (number, access.start(1))
-                in_body = any(position(body['start']) <= at_access < position(body['end']) for body in bodies.get(index, []))
-                if in_body and (index, number, access.start(1)) not in references:
-                    problems.append(f'{source_map["outputs"][index]}:{number}: no reference span for the register: '
-                                    f'{access.group(0).decode(errors="replace")!r}')
+            for what, pattern in REFERENCING:
+                for use in pattern.finditer(line):
+                    at_use = (number, use.start(1))
+                    in_body = any(position(body['start']) <= at_use < position(body['end']) for body in bodies.get(index, []))
+                    if in_body and (index, number, use.start(1)) not in references:
+                        problems.append(f'{source_map["outputs"][index]}:{number}: no reference span for the {what}: '
+                                        f'{use.group(0).decode(errors="replace")!r}')
 
     return problems
 

@@ -333,7 +333,9 @@ let test_without_statements =
 
 (*
    A reference finds the Sail definitions of the instance it names (a monomorph f_8 its own), or those of
-   the register; a name that the program does not define, or a name of the other target, finds nothing
+   the register, the type or the type of the constructor; a name that the program does not define, or a
+   name of another target, finds nothing. The Sail definitions only need to be distinct: the register
+   stands for the enum's as well.
 *)
 let test_reference_targets =
   "references find the definitions of the instance or register they name" >:: fun _ -> begin
@@ -359,7 +361,7 @@ let test_reference_targets =
       in
       let program : Ast.Program.t =
         {
-          type_definitions           = [];
+          type_definitions           = [ (register_sail, Enum { identifier = id "E"; cases = [ id "A"; id "B" ] }) ];
           registers                  = [ (register_sail, { identifier = id "flag"; typ = Bool; initial_value = NoneSpecified }) ];
           value_definitions          = [];
           functions                  = [ (function_sail, { identifier = id "f"; original = function_sail; instances }) ];
@@ -382,7 +384,11 @@ let test_reference_targets =
       assert_finds None                     Function "f";
       assert_finds (Some [ register_sail ]) Register "flag";
       assert_finds None                     Function "flag";
-      assert_finds None                     Register "f_8"
+      assert_finds None                     Register "f_8";
+      assert_finds (Some [ register_sail ]) Type "E";
+      assert_finds (Some [ register_sail ]) Constructor "B";
+      assert_finds None                     Type "A";
+      assert_finds None                     Constructor "E"
     end
 
 

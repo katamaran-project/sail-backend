@@ -52,11 +52,32 @@ let record_field_projection_name
 
 
 (*
+   A printed name, marked as a reference to the definition of identifier, for the source map. The name
+   can differ from the identifier: an enum E is printed as its reified name Ee in ty.enum Ee.
+*)
+let annotate_reference
+    ~(target    : SourceOrigin.Target.t)
+    (identifier : Identifier.t          )
+    (printed    : PP.t                  ) : PP.t
+  =
+  PP.annotate_origin (Reference { target; name = Identifier.to_string identifier }) printed
+
+
+(*
    The identifier, marked as a reference to the definition it names, for the source map: a function
-   (in a call, its Fun constructor or its case in FunDef) or a register (read or written)
+   (in a call, its Fun constructor or its case in FunDef), a register (read or written), a type or a
+   constructor
 *)
 let pp_reference
     ~(target    : SourceOrigin.Target.t)
     (identifier : Identifier.t          ) : PP.t
   =
-  PP.annotate_origin (Reference { target; name = Identifier.to_string identifier }) @@ pp identifier
+  annotate_reference ~target identifier @@ pp identifier
+
+
+(* The reified name of a type (ty.enum Ee, ty.union Uu, ty.record Rr), as a reference to the type *)
+let pp_reified_type_reference
+    (reified_name : Identifier.t -> Identifier.t)
+    (identifier   : Identifier.t                ) : PP.t
+  =
+  annotate_reference ~target:Type identifier @@ pp @@ reified_name identifier

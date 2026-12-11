@@ -136,8 +136,8 @@ class SourceMapCheckTests(unittest.TestCase):
 
     def test_reference_to_another_kind(self):
         def change(source_map):
-            source_map['definitions'][0]['kind'] = 'type'
-        self.assert_problem(self.changed(change), 'refers to a type')
+            source_map['definitions'][0]['kind'] = 'value'
+        self.assert_problem(self.changed(change), 'refers to a value')
 
     def test_sail_range_of_another_kind(self):
         def change(source_map):

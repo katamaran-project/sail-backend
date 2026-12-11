@@ -40,7 +40,8 @@
    - A statement span points at the definition whose span encloses it. A statement whose location
      is unknown gets no span: it falls back to the enclosing statement's, which the editor finds.
    - A reference span (a called function, a register read or written, a function's Fun constructor
-     and FunDef case) points at the definition it refers to; a name the program does not define has none.
+     and FunDef case, a type, a constructor of an enum or a union) points at the definition it refers
+     to; a name the program does not define has none.
    - Spans are sorted by output, then by position, enclosing spans first.
 
 *)
@@ -251,22 +252,41 @@ let sail_range_to_json
 
 
 (*
-   The Sail definitions that the names of references refer to (see SourceOrigin.Reference): each
-   instance of a function (a monomorph f_8 has its own) and each register, by its muSail identifier
+   The Sail definitions that the names of references refer to (see SourceOrigin.Reference), by their
+   muSail identifiers: each instance of a function (a monomorph f_8 has its own), each register, each
+   type, and each constructor of an enum or a union (which refers to its type's definition)
 *)
 let reference_targets (program : Ast.Program.t) : SourceOrigin.Target.t -> string -> Sail.sail_definition list option =
-  let functions = Base.Hashtbl.create (module String)
-  and registers = Base.Hashtbl.create (module String)
+  let functions    = Base.Hashtbl.create (module String)
+  and registers    = Base.Hashtbl.create (module String)
+  and types        = Base.Hashtbl.create (module String)
+  and constructors = Base.Hashtbl.create (module String)
+  in
+  let add table (identifier : Identifier.t) (originals : Sail.sail_definition list) : unit =
+    Base.Hashtbl.set table ~key:(Identifier.to_string identifier) ~data:originals
   in
   List.iter program.functions ~f:(fun ((_, function_) : Sail.sail_definition * Ast.Fun.t) ->
       List.iter function_.instances ~f:(fun (instance : Ast.Fun.definition) ->
-          Base.Hashtbl.set functions ~key:(Identifier.to_string instance.declaration.identifier) ~data:instance.originals));
+          add functions instance.declaration.identifier instance.originals));
   List.iter program.registers ~f:(fun ((sail_definition, register) : Sail.sail_definition * Ast.Reg.t) ->
-      Base.Hashtbl.set registers ~key:(Identifier.to_string register.identifier) ~data:[ sail_definition ]);
+      add registers register.identifier [ sail_definition ]);
+  List.iter program.type_definitions ~f:(fun ((sail_definition, type_definition) : Sail.sail_definition * Ast.TypeDef.t) ->
+      add types (Ast.TypeDef.identifier type_definition) [ sail_definition ];
+      let type_constructors : Identifier.t list =
+        match type_definition with
+        | Enum enum           -> enum.cases
+        | Variant variant     -> List.map variant.constructors ~f:fst
+        | Sum sum             -> [ sum.left.constructor_identifier; sum.right.constructor_identifier ]
+        | Abbreviation _      -> []
+        | Record _            -> []
+      in
+      List.iter type_constructors ~f:(fun constructor -> add constructors constructor [ sail_definition ]));
   fun (target : SourceOrigin.Target.t) (name : string) ->
     match target with
-    | Function -> Base.Hashtbl.find functions name
-    | Register -> Base.Hashtbl.find registers name
+    | Function    -> Base.Hashtbl.find functions name
+    | Register    -> Base.Hashtbl.find registers name
+    | Type        -> Base.Hashtbl.find types name
+    | Constructor -> Base.Hashtbl.find constructors name
 
 
 (* The source map of the program, whose outputs are given with their spans *)

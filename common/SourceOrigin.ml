@@ -48,18 +48,24 @@ end
 (* What a reference refers to *)
 module Target = struct
   type t =
-    | Function    (* a function of the program: a call, its Fun constructor, its case in FunDef *)
-    | Register    (* a register read or written *)
+    | Function     (* a function of the program: a call, its Fun constructor, its case in FunDef *)
+    | Register     (* a register read or written *)
+    | Type         (* a type: an enum, union, record or abbreviation, in a type or as a tag *)
+    | Constructor  (* a constructor of an enum or a union, in a value or a pattern *)
 
   let equal
       (target_1 : t)
       (target_2 : t) : bool
     =
     match target_1, target_2 with
-    | Function, Function -> true
-    | Register, Register -> true
-    | Function, Register -> false
-    | Register, Function -> false
+    | Function,    Function    -> true
+    | Register,    Register    -> true
+    | Type,        Type        -> true
+    | Constructor, Constructor -> true
+    | Function,    (Register | Type | Constructor) -> false
+    | Register,    (Function | Type | Constructor) -> false
+    | Type,        (Function | Register | Constructor) -> false
+    | Constructor, (Function | Register | Type)     -> false
 end
 
 

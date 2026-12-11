@@ -42,12 +42,12 @@ let rec pp_value (value : Ast.Val.t) : PP.t GC.t =
       GC.return @@ PP.annotate [%here] @@ Coq.pp_record_value pp_fields
     end
   | Enum { constructor } -> begin
-      GC.return @@ PP.annotate [%here] @@ RocqIdentifier.pp constructor
+      GC.return @@ PP.annotate [%here] @@ RocqIdentifier.pp_reference ~target:Constructor constructor
     end
   | Union { constructor; fields } -> begin
       let* pp_fields = GC.map ~f:pp_value fields
       in
-      let pp_constructor = RocqIdentifier.pp constructor
+      let pp_constructor = RocqIdentifier.pp_reference ~target:Constructor constructor
       in
       match pp_fields with
       | [] -> GC.return @@ PP.annotate [%here] @@ pp_constructor

@@ -2,7 +2,7 @@
 
 With [`(source-map FILE)`](usage.md#source-maps), the plugin writes a JSON file that links the generated Rocq to the Sail code it comes from:
 which Sail definition each function body, type, register and value in the `.v` files is translated from, which Sail code each statement of a body comes from,
-and which definition each call and register access refers to.
+and which definition each call, register access, type and constructor refers to.
 It is meant for tools, such as an editor extension that shows the Rocq of a Sail function, the Sail of a Rocq statement, or the definition of a called function.
 The generated Rocq is the same with or without it.
 
@@ -139,12 +139,13 @@ Where something in an output comes from.
 | `register` | A register's constructor in `Inductive Reg`, `\| flag : Reg (ty.bool)`. |
 | `value` | A top-level value, `Definition limit : Z := ... .` |
 | `statement` | A statement of a body. Statements nest: a `stm_seq` encloses the statements it sequences. |
-| `reference` | A name that refers to a function or a register: the callee of a call (`stm_call f`, `call f`), the register of `stm_read_register` and `stm_write_register`, and in the declarations a function's `Fun` constructor and both names of its `FunDef` case (`f => fun_f`). |
+| `reference` | A name that refers to a definition: the callee of a call (`stm_call f`, `call f`); the register of `stm_read_register` and `stm_write_register`; a type (`EE` in `ty.enum EE`, `UU` and `RR` in `ty.union UU` and `ty.record RR`, also as a tag, and the notation `ty.word` of an abbreviation); a constructor of an enum or a union, in a value (`exp_union UU KC ...`) or a pattern (`\| A => ...`); and in the declarations a function's `Fun` constructor and both names of its `FunDef` case (`f => fun_f`). |
 
 A statement whose Sail location is not known (a rewrite made it without one) has no span: the innermost enclosing statement's span stands for it.
 With `(source-map-statements false)`, the map has no statement spans.
 
-A reference points at the definition of what it names: for a monomorph `f_8`, the definition of the instance (which it shares with the other monomorphs of `f`).
+A reference points at the definition of what it names: for a monomorph `f_8`, the definition of the instance (which it shares with the other monomorphs of `f`);
+for a constructor, the definition of its enum or union.
 Its span lies inside the span of the statement or declaration it is part of, so a tool looks for the innermost span at a position.
 Names that the program does not define, such as foreign functions and Katamaran's own functions, have no reference span.
 To find the uses of a definition, collect the reference spans that point at it.
@@ -157,7 +158,8 @@ The Sail definitions that have no Rocq counterpart.
 
 ## What has no span
 
-- References to types, union and enum constructors, and record fields (only functions and registers have reference spans).
+- References in the base module's own declarations of types: the inductive types, their `EqDec` instances, and the kits that list the types and constructors (`TypeDeclKit`, `TypeDefKit`).
+- Record fields, and the constructors of a union translated as a sum (`inl`, `inr`).
 - The text of templates, and of template outputs that are not Rocq definitions: `program-requires`, `ignored-definitions`, `untranslated-definitions` (a comment), and the HTML outputs.
 - The comments the translation adds, such as `(include-original-code)`'s.
 
@@ -193,8 +195,8 @@ Measured on the two case studies (Sail 0.20.3; two runs each, on a laptop):
 | Generated Rocq | 133,203 lines | 48,474 lines |
 | Translation without a map | 218.1 s, 218.3 s | 9.3 s, 9.1 s |
 | Translation with a map | 218.4 s, 218.3 s | 9.3 s, 9.3 s |
-| Map | 10.9 MB: 39,393 statement spans, 13,214 references, 2,191 others | 3.7 MB: 12,629 statement spans, 4,591 references, 1,084 others |
-| Map with `(source-map-statements false)` | 2.8 MB | 1.1 MB |
+| Map | 12.7 MB: 39,393 statement spans, 28,453 references, 2,191 others | 4.5 MB: 12,629 statement spans, 11,134 references, 1,084 others |
+| Map with `(source-map-statements false)` | 4.6 MB | 1.9 MB |
 
 Writing the map takes no measurable time, and the memory it takes is within the variation between runs.
-Statement spans make up most of the map, and references most of the rest; even with both, it is about 11 MB, so they are on by default.
+Statement spans and references make up most of the map; even with both, it is about 13 MB, so they are on by default.

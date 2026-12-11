@@ -15,7 +15,7 @@ let parenthesize =
 
 (* The tag of a union or record type: Ures_bool, or (Ures_bits _) for a family (see Exp.tag) *)
 let pp_tag (reified_name : Identifier.t -> Identifier.t) (tag : Ast.Exp.tag) : PP.t =
-  Types.Families.tag_argument tag.parameters (RocqIdentifier.pp @@ reified_name tag.type_identifier)
+  Types.Families.tag_argument tag.parameters (RocqIdentifier.pp_reified_type_reference reified_name tag.type_identifier)
 
 
 (*
@@ -130,7 +130,7 @@ and pp_match_enum
      Reified enum type
   *)
   let pp_matched_type : PP.t =
-    PP.annotate [%here] @@ RocqIdentifier.pp @@ RocqIdentifier.reified_enum_name enum_identifier
+    PP.annotate [%here] @@ RocqIdentifier.pp_reified_type_reference RocqIdentifier.reified_enum_name enum_identifier
   in
   (* Statement whose value is being matched, in parentheses *)
   let* pp_matched_statement = parenthesize @@ pp_stm matched
@@ -170,7 +170,7 @@ and pp_match_enum
           (clause_statement       : Stm.t           ) : PP.t GC.t
         =
         let pp_pattern =
-          RocqIdentifier.pp constructor_identifier
+          RocqIdentifier.pp_reference ~target:Constructor constructor_identifier
         in
         let* pp_clause =
           pp_stm clause_statement
@@ -256,7 +256,7 @@ and pp_match_enum
           (clause_statement       : Stm.t           ) : (PP.t * PP.t) GC.t
         =
         let pp_constructor =
-          PP.annotate [%here] @@ RocqIdentifier.pp constructor_identifier
+          PP.annotate [%here] @@ RocqIdentifier.pp_reference ~target:Constructor constructor_identifier
         in
         let* pp_clause =
           pp_stm clause_statement
@@ -330,7 +330,8 @@ and pp_match_union
       =
       let pp_constructor =
         PP.annotate [%here] begin
-          RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_id
+          RocqIdentifier.annotate_reference ~target:Constructor constructor_id @@
+            RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_id
         end
       and pp_bindings =
         List.map ~f:RocqIdentifier.pp bindings

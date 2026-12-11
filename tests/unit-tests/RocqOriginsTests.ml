@@ -234,6 +234,40 @@ let test_function =
       (Rocq.ProgramModule.pp_program_module program)
 
 
+(*
+   Types and constructors are references: the reified name of an enum, union or record type, the
+   notation of an abbreviation, and the constructor of an enum or union value
+*)
+let test_type_and_constructor_references =
+  "references to types and constructors" >::: [
+    "the reified names of types, and an abbreviation" >:: (fun _ ->
+        assert_spans
+          [
+            (reference_origin Type "E", "EE");
+            (reference_origin Type "U", "UU");
+            (reference_origin Type "R", "RR");
+            (reference_origin Type "word", "ty.word");
+          ]
+          (Rocq.Typ.pp_ty @@ Tuple [ Enum (id "E"); Union { identifier = id "U"; index = None }; Record { identifier = id "R"; index = None }; Alias (id "word") ]));
+
+    "an enum value: its type and its constructor" >:: (fun _ ->
+        assert_spans
+          [
+            (reference_origin Type "E", "EE");
+            (reference_origin Constructor "A", "A");
+          ]
+          (Rocq.Expressions.pp_exp @@ Enum { type_identifier = id "E"; constructor_identifier = id "A" }));
+
+    "a union value: its tag and its constructor" >:: (fun _ ->
+        assert_spans
+          [
+            (reference_origin Type "U", "UU");
+            (reference_origin Constructor "C", "KC");
+          ]
+          (Rocq.Expressions.pp_exp @@ Union { tag = { type_identifier = id "U"; parameters = [] }; constructor_identifier = id "C"; field = Unit }));
+  ]
+
+
 (* The HTML output shows the OCaml locations of a part as a tooltip, and nothing for its origins *)
 let test_html =
   "an origin adds no tooltip to the HTML output" >:: fun _ ->
@@ -270,5 +304,6 @@ let test_suite =
     test_types_and_register;
     test_value;
     test_function;
+    test_type_and_constructor_references;
     test_html;
   ]

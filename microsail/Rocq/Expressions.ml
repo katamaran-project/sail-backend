@@ -177,9 +177,9 @@ let rec pp_exp (expression : Ast.Exp.t) : PP.t GC.t =
     | Value { typ; value }             -> pp_with_type typ (ValueDefinitions.pp_value value)
     | TopLevelValue { typ; rocq_name } -> GC.lift ~f:(PP.annotate [%here]) @@ pp_with_type typ (GC.return @@ RocqIdentifier.pp rocq_name)
     | Enum { type_identifier; constructor_identifier } -> begin
-        let enum_type = Coq.pp_application (PP.string "ty.enum") [ RocqIdentifier.pp @@ RocqIdentifier.reified_enum_name type_identifier ]
+        let enum_type = Coq.pp_application (PP.string "ty.enum") [ RocqIdentifier.pp_reified_type_reference RocqIdentifier.reified_enum_name type_identifier ]
         in
-        GC.return @@ PP.annotate [%here] @@ MuSail.Expression.pp_value ~typ:enum_type ~value:(RocqIdentifier.pp constructor_identifier)
+        GC.return @@ PP.annotate [%here] @@ MuSail.Expression.pp_value ~typ:enum_type ~value:(RocqIdentifier.pp_reference ~target:Constructor constructor_identifier)
       end
     | BitvectorLiteral { size; value } -> GC.return @@ MuSail.Expression.pp_bitvector ~size ~value
     | Zeros width -> begin
@@ -236,7 +236,7 @@ let rec pp_exp (expression : Ast.Exp.t) : PP.t GC.t =
     | Record { type_identifier; indices; fields } -> begin
         (* Rs, or (Rs w) for a record family at the width w, which Rocq cannot infer from 8 * w *)
         let* pp_record_type =
-          let tag = RocqIdentifier.pp @@ RocqIdentifier.reified_record_name type_identifier
+          let tag = RocqIdentifier.pp_reified_type_reference RocqIdentifier.reified_record_name type_identifier
           in
           match indices with
           | []     -> GC.return tag
@@ -253,9 +253,10 @@ let rec pp_exp (expression : Ast.Exp.t) : PP.t GC.t =
       end
     | Union { tag; constructor_identifier; field } -> begin
         let pp_tag =
-          Types.Families.tag_argument tag.parameters (RocqIdentifier.pp @@ RocqIdentifier.reified_variant_name tag.type_identifier)
+          Types.Families.tag_argument tag.parameters (RocqIdentifier.pp_reified_type_reference RocqIdentifier.reified_variant_name tag.type_identifier)
         and pp_constructor =
-          RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_identifier
+          RocqIdentifier.annotate_reference ~target:Constructor constructor_identifier @@
+            RocqIdentifier.pp @@ RocqIdentifier.reified_variant_constructor_name constructor_identifier
         in
         let* pp_field = pp_parenthesized field
         in
