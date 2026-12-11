@@ -14,19 +14,19 @@
        "outputs": [ "base.v", "machine.v" ],
        "definitions": [
          { "name": "execute_ADD", "kind": "function",
-           "sail": [ { "source": 0, "start": [110, 0], "end": [110, 40], "kind": "val" },
-                     { "source": 0, "start": [120, 0], "end": [134, 1], "kind": "function" } ] }
+           "sail": [ { "source": 0, "start": { "line": 110, "column": 0 }, "end": { "line": 110, "column": 40 }, "kind": "val" },
+                     { "source": 0, "start": { "line": 120, "column": 0 }, "end": { "line": 134, "column": 1 }, "kind": "function" } ] }
        ],
        "spans": [
-         { "output": 1, "start": [512, 0], "end": [540, 0], "role": "body", "definition": 0 },
-         { "output": 1, "start": [518, 4], "end": [519, 30], "role": "statement", "definition": 0,
-           "sail": { "source": 0, "start": [125, 4], "end": [125, 31] } }
+         { "output": 1, "start": { "line": 512, "column": 0 }, "end": { "line": 540, "column": 0 }, "role": "body", "definition": 0 },
+         { "output": 1, "start": { "line": 518, "column": 4 }, "end": { "line": 519, "column": 30 }, "role": "statement", "definition": 0,
+           "sail": { "source": 0, "start": { "line": 125, "column": 4 }, "end": { "line": 125, "column": 31 } } }
        ],
        "untranslated": [ { "definition": 3, "reason": "...", "at": "Function.ml:1583" } ],
        "ignored": [ 4, 5 ]
      }
 
-   Positions are [line, column]: lines from 1, columns from 0 in bytes, ends exclusive. A Sail range
+   Positions are { "line": ..., "column": ... }: lines from 1, columns from 0 in bytes, ends exclusive. A Sail range
    that a rewrite or Sail made from the code at that range has "generated": true. A definition's kind
    is that of its last Sail definition; each of its ranges has the kind of its own.
 
@@ -220,12 +220,12 @@ end
 
 
 let position_to_json (position : SourceLocation.Position.t) : Yojson.Safe.t =
-  `List [ `Int position.line; `Int position.column ]
+  `Assoc [ ("line", `Int position.line); ("column", `Int position.column) ]
 
 
 (* A position of an output: Span counts lines from 0 *)
 let output_position_to_json (position : Document.Span.Position.t) : Yojson.Safe.t =
-  `List [ `Int (position.line + 1); `Int position.column ]
+  `Assoc [ ("line", `Int (position.line + 1)); ("column", `Int position.column) ]
 
 
 let sail_range_to_json

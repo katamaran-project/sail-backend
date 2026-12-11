@@ -41,18 +41,18 @@ at line 85, and `base.v` with `| flag : Reg (ty.bool)` at line 236. Its map, ind
   "outputs": [ "machine.v", "base.v" ],
   "definitions": [
     { "name": "flag", "kind": "register",
-      "sail": [ { "source": 0, "start": [1, 0], "end": [1, 20], "kind": "register" } ] },
+      "sail": [ { "source": 0, "start": { "line": 1, "column": 0 }, "end": { "line": 1, "column": 20 }, "kind": "register" } ] },
     { "name": "f", "kind": "function",
-      "sail": [ { "source": 0, "start": [3, 0], "end": [3, 20], "kind": "val" },
-                { "source": 0, "start": [4, 0], "end": [4, 19], "kind": "function" } ] },
+      "sail": [ { "source": 0, "start": { "line": 3, "column": 0 }, "end": { "line": 3, "column": 20 }, "kind": "val" },
+                { "source": 0, "start": { "line": 4, "column": 0 }, "end": { "line": 4, "column": 19 }, "kind": "function" } ] },
     { "name": "__id", "kind": "val", "sail": [] },
     ...
   ],
   "spans": [
-    { "output": 0, "start": [85, 2], "end": [92, 47], "role": "body", "definition": 1 },
-    { "output": 0, "start": [89, 4], "end": [92, 46], "role": "statement", "definition": 1,
-      "sail": { "source": 0, "start": [4, 15], "end": [4, 19], "generated": true } },
-    { "output": 1, "start": [236, 6], "end": [236, 28], "role": "register", "definition": 0 }
+    { "output": 0, "start": { "line": 85, "column": 2 }, "end": { "line": 92, "column": 47 }, "role": "body", "definition": 1 },
+    { "output": 0, "start": { "line": 89, "column": 4 }, "end": { "line": 92, "column": 46 }, "role": "statement", "definition": 1,
+      "sail": { "source": 0, "start": { "line": 4, "column": 15 }, "end": { "line": 4, "column": 19 }, "generated": true } },
+    { "output": 1, "start": { "line": 236, "column": 6 }, "end": { "line": 236, "column": 28 }, "role": "register", "definition": 0 }
   ],
   "untranslated": [],
   "ignored": [ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 ]
@@ -67,7 +67,7 @@ at line 85, and `base.v` with `| flag : Reg (ty.bool)` at line 236. Its map, ind
 
 ### Conventions
 
-- **Positions** are `[line, column]`: lines count from 1, columns from 0 in bytes of UTF-8, and the end of a range is exclusive (the position just after its last character).
+- **Positions** are objects `{ "line": 4, "column": 15 }`: lines count from 1, columns from 0 in bytes of UTF-8, and the end of a range is exclusive (the position just after its last character).
   Editors that count columns in UTF-16 units, such as VS Code, convert them.
 - **Indices.** Spans refer to outputs, definitions and sources by their index in those lists, from 0.
 - **Order.** The map is deterministic: the same translation gives the same map.
@@ -180,8 +180,8 @@ Measured on the two case studies (Sail 0.20.3; two runs each, on a laptop):
 | Generated Rocq | 133,203 lines | 48,474 lines |
 | Translation without a map | 218.1 s, 218.3 s | 9.3 s, 9.1 s |
 | Translation with a map | 218.4 s, 218.3 s | 9.3 s, 9.3 s |
-| Map | 6.4 MB: 39,393 statement spans, 2,191 others | 2.2 MB: 12,629 statement spans, 1,084 others |
-| Map with `(source-map-statements false)` | 0.76 MB | 0.38 MB |
+| Map | 9.1 MB: 39,393 statement spans, 2,191 others | 3.1 MB: 12,629 statement spans, 1,084 others |
+| Map with `(source-map-statements false)` | 0.96 MB | 0.49 MB |
 
 Writing the map takes no measurable time, and the memory it takes is within the variation between runs.
-Statement spans make up most of the map, but even with them it is a few MB, so they are on by default.
+Statement spans make up most of the map, but even with them it is under 10 MB, so they are on by default.

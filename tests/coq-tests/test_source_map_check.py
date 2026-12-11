@@ -31,6 +31,10 @@ Definition fun_f : Stm [] (ty.bool) :=
           (stm_read_register flag).
 '''
 
+def at(line, column):
+    return {'line': line, 'column': column}
+
+
 # Correct: every position is checked against the two texts above
 MAP = {
     'version': 1,
@@ -41,16 +45,16 @@ MAP = {
     'outputs': ['machine.v'],
     'definitions': [
         {'name': 'flag', 'kind': 'register',
-         'sail': [{'source': 0, 'start': [3, 0], 'end': [3, 20], 'kind': 'register'}]},
+         'sail': [{'source': 0, 'start': at(3, 0), 'end': at(3, 20), 'kind': 'register'}]},
         {'name': 'f', 'kind': 'function',
-         'sail': [{'source': 0, 'start': [5, 0], 'end': [5, 20], 'kind': 'val'},
-                  {'source': 0, 'start': [6, 0], 'end': [6, 19], 'kind': 'function'}]},
+         'sail': [{'source': 0, 'start': at(5, 0), 'end': at(5, 20), 'kind': 'val'},
+                  {'source': 0, 'start': at(6, 0), 'end': at(6, 19), 'kind': 'function'}]},
     ],
     'spans': [
-        {'output': 0, 'start': [2, 2], 'end': [2, 24], 'role': 'register', 'definition': 0},
-        {'output': 0, 'start': [4, 0], 'end': [6, 35], 'role': 'body', 'definition': 1},
-        {'output': 0, 'start': [5, 2], 'end': [6, 34], 'role': 'statement', 'definition': 1,
-         'sail': {'source': 0, 'start': [6, 15], 'end': [6, 19]}},
+        {'output': 0, 'start': at(2, 2), 'end': at(2, 24), 'role': 'register', 'definition': 0},
+        {'output': 0, 'start': at(4, 0), 'end': at(6, 35), 'role': 'body', 'definition': 1},
+        {'output': 0, 'start': at(5, 2), 'end': at(6, 34), 'role': 'statement', 'definition': 1,
+         'sail': {'source': 0, 'start': at(6, 15), 'end': at(6, 19)}},
     ],
     'untranslated': [],
     'ignored': [],
@@ -88,12 +92,12 @@ class SourceMapCheckTests(unittest.TestCase):
 
     def test_span_one_line_off(self):
         def change(source_map):
-            source_map['spans'][1]['start'] = [3, 0]
+            source_map['spans'][1]['start'] = at(3, 0)
         self.assert_problem(self.changed(change), 'not a Definition fun_')
 
     def test_span_outside_output(self):
         def change(source_map):
-            source_map['spans'][0]['end'] = [2, 80]
+            source_map['spans'][0]['end'] = at(2, 80)
         self.assert_problem(self.changed(change), 'outside its output')
 
     def test_missing_body_span(self):
@@ -110,7 +114,7 @@ class SourceMapCheckTests(unittest.TestCase):
 
     def test_statement_outside_body(self):
         def change(source_map):
-            source_map['spans'][2]['start'] = [1, 0]
+            source_map['spans'][2]['start'] = at(1, 0)
         self.assert_problem(self.changed(change), 'not inside a body of its definition')
 
     def test_statement_of_another_definition(self):
@@ -120,7 +124,7 @@ class SourceMapCheckTests(unittest.TestCase):
 
     def test_sail_range_of_another_kind(self):
         def change(source_map):
-            source_map['definitions'][1]['sail'][1]['start'] = [5, 0]
+            source_map['definitions'][1]['sail'][1]['start'] = at(5, 0)
         self.assert_problem(self.changed(change), 'does not start with function')
 
     def test_sail_range_without_the_name(self):
@@ -130,7 +134,7 @@ class SourceMapCheckTests(unittest.TestCase):
 
     def test_sail_range_outside_file(self):
         def change(source_map):
-            source_map['spans'][2]['sail']['end'] = [60, 0]
+            source_map['spans'][2]['sail']['end'] = at(60, 0)
         self.assert_problem(self.changed(change), 'outside model.sail')
 
     def test_missing_source(self):

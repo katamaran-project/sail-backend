@@ -248,9 +248,7 @@ module J = Yojson.Safe.Util
 (* The text of a file between two positions of the map: lines from 1, columns from 0 in bytes, the end exclusive *)
 let text_between (contents : string) (start : Yojson.Safe.t) (stop : Yojson.Safe.t) : string =
   let position (json : Yojson.Safe.t) : Span.Position.t =
-    match J.to_list json with
-    | [ line; column ] -> { line = J.to_int line - 1; column = J.to_int column }
-    | _                -> assert_failure "a position is [line, column]"
+    { line = J.to_int (J.member "line" json) - 1; column = J.to_int (J.member "column" json) }
   in
   Shared.text_of_span contents { origin = (); start = position start; stop = position stop }
 

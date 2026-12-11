@@ -55,9 +55,14 @@ REGISTER_CONSTRUCTOR = re.compile(rb'^\s*\| \S+\s+: Reg ')
 FUNCTION_BODY = re.compile(rb'^\s*Definition fun_')
 
 
+def position(position):
+    """A position {"line": ..., "column": ...} as a pair, which compares in text order."""
+    return (position['line'], position['column'])
+
+
 def text_at(lines, start, end):
-    """The text between two positions [line, column] (lines from 1, columns in bytes, end exclusive), or None if outside."""
-    (start_line, start_column), (end_line, end_column) = start, end
+    """The text between two positions {"line": ..., "column": ...} (lines from 1, columns in bytes, end exclusive), or None if outside."""
+    (start_line, start_column), (end_line, end_column) = position(start), position(end)
     if not (1 <= start_line <= end_line <= len(lines)):
         return None
     if start_column > len(lines[start_line - 1]) or end_column > len(lines[end_line - 1]):
@@ -145,7 +150,7 @@ def check_map(directory):
             return None
         text = text_at(lines, sail_range['start'], sail_range['end'])
         if text is None:
-            problems.append(f'{where}: Sail range {sail_range["start"]}-{sail_range["end"]} outside '
+            problems.append(f'{where}: Sail range {position(sail_range["start"])}-{position(sail_range["end"])} outside '
                             f'{source_map["sources"][sail_range["source"]]["path"]}')
         return text
 
@@ -169,7 +174,7 @@ def check_map(directory):
         lines = outputs[span['output']]
         if lines is None:
             continue
-        where = f'{source_map["outputs"][span["output"]]}:{span["start"][0]} {span["role"]} span'
+        where = f'{source_map["outputs"][span["output"]]}:{span["start"]["line"]} {span["role"]} span'
         text = text_at(lines, span['start'], span['end'])
         if text is None or not text.strip():
             problems.append(f'{where}: outside its output, or empty')
@@ -189,7 +194,8 @@ def check_map(directory):
             if 'definition' not in span:
                 problems.append(f'{where}: no definition')
             elif not any(body['definition'] == span['definition']
-                         and body['start'] <= span['start'] and span['end'] <= body['end']
+                         and position(body['start']) <= position(span['start'])
+                         and position(span['end']) <= position(body['end'])
                          for body in bodies.get(span['output'], [])):
                 problems.append(f'{where}: not inside a body of its definition')
             sail_text(where, span['sail'])
@@ -200,7 +206,7 @@ def check_map(directory):
     for index, lines in enumerate(outputs):
         if lines is None:
             continue
-        starts = {(span['start'][0], span['role']) for span in source_map['spans'] if span['output'] == index}
+        starts = {(span['start']['line'], span['role']) for span in source_map['spans'] if span['output'] == index}
         for number, line in enumerate(lines, start=1):
             for pattern, role in ((FUNCTION_BODY, 'body'), (REGISTER_CONSTRUCTOR, 'register')):
                 if pattern.match(line) and (number, role) not in starts:
